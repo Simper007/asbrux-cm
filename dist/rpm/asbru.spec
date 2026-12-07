@@ -135,13 +135,9 @@ cp -a res/asbru-logo-256.png %{buildroot}/%{_datadir}/icons/hicolor/256x256/apps
 cp -a res/asbru-logo.svg %{buildroot}/%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 # Copy the remaining resources and libraries
-for ext in png pl glade svg; do
-  for f in res/*.$ext; do
-    [ -e "$f" ] || continue
-    cp -a "$f" %{buildroot}/%{_datadir}/%{name}/res/
-  done
-done
-cp -ar res/themes %{buildroot}/%{_datadir}/%{name}/res/
+# Copy the whole res tree: themes, icons, the default configuration and the
+# compiled translations (res/locale/<lang>/LC_MESSAGES/asbru-cm.mo).
+cp -ar res/. %{buildroot}/%{_datadir}/%{name}/res/
 cp -a lib/* %{buildroot}/%{_datadir}/%{name}/lib/
 cp -a utils/*.pl %{buildroot}/%{_datadir}/%{name}/utils/
 
