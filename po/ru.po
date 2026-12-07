@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbru-cm\n"
 "Report-Msgid-Bugs-To: https://github.com/asbru-cm/asbru-cm/issues\n"
-"POT-Creation-Date: 2026-12-06 10:54+0500\n"
+"POT-Creation-Date: 2026-12-07 09:22+0500\n"
 "PO-Revision-Date: 2026-12-06 11:00+0500\n"
 "Last-Translator: Russian translation\n"
 "Language-Team: Russian\n"
@@ -530,6 +530,11 @@ msgstr "_Запустить подключение"
 msgid "_Cancel Quick connect"
 msgstr "_Отменить быстрое подключение"
 
+#: lib/PACEdit.pm:145
+#, perl-format
+msgid "Quick Connect : %s (v%s)"
+msgstr "Быстрое подключение : %s (v%s)"
+
 #: lib/PACEdit.pm:147
 msgid "_Save and Close"
 msgstr "_Сохранить и закрыть"
@@ -537,6 +542,11 @@ msgstr "_Сохранить и закрыть"
 #: lib/PACEdit.pm:149
 msgid "_Close without saving"
 msgstr "_Закрыть без сохранения"
+
+#: lib/PACEdit.pm:151
+#, perl-format
+msgid "Editing '%s' : %s (v%s)"
+msgstr "Редактирование «%s» : %s (v%s)"
 
 #: lib/PACEdit.pm:442 lib/PACEdit.pm:443
 msgid ""
@@ -3794,7 +3804,7 @@ msgstr "Вырезать"
 msgid "Delete"
 msgstr "Удалить"
 
-#: lib/edit/PACExpectEntry.pm:655 lib/edit/PACExpectEntry.pm:658
+#: lib/edit/PACExpectEntry.pm:655
 msgid "<command prompt>"
 msgstr "<приглашение командной строки>"
 

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbru-cm 7.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/asbru-cm/asbru-cm/issues\n"
-"POT-Creation-Date: 2026-12-06 10:54+0500\n"
+"POT-Creation-Date: 2026-12-07 09:22+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -493,12 +493,22 @@ msgstr ""
 msgid "_Cancel Quick connect"
 msgstr ""
 
+#: lib/PACEdit.pm:145
+#, perl-format
+msgid "Quick Connect : %s (v%s)"
+msgstr ""
+
 #: lib/PACEdit.pm:147
 msgid "_Save and Close"
 msgstr ""
 
 #: lib/PACEdit.pm:149
 msgid "_Close without saving"
+msgstr ""
+
+#: lib/PACEdit.pm:151
+#, perl-format
+msgid "Editing '%s' : %s (v%s)"
 msgstr ""
 
 #: lib/PACEdit.pm:442 lib/PACEdit.pm:443
@@ -3452,7 +3462,7 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-#: lib/edit/PACExpectEntry.pm:655 lib/edit/PACExpectEntry.pm:658
+#: lib/edit/PACExpectEntry.pm:655
 msgid "<command prompt>"
 msgstr ""
 
