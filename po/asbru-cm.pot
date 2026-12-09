@@ -6335,3 +6335,12 @@ msgstr ""
 
 msgid "SPAWNED: %s"
 msgstr ""
+
+msgid "Language:"
+msgstr ""
+
+msgid "System (automatic)"
+msgstr ""
+
+msgid "Interface language. Takes effect after restart."
+msgstr ""

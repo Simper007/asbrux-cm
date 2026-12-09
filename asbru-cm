@@ -81,6 +81,81 @@ BEGIN {
         ###################################################################
         $ENV{"ASBRU_CFG"} = "$ENV{'HOME'}/.config/asbru";
     }
+
+    # Choose the interface language before PACUtils loads gettext.  The saved
+    # preference is read directly from the configuration (frozen Storable or
+    # YAML) because the regular config loader starts later.
+    {
+        my $cfg;
+        my $frozen = "$ENV{'ASBRU_CFG'}/asbru.nfreeze";
+        if (-f $frozen) {
+            eval {
+                require Storable;
+                $cfg = Storable::retrieve($frozen);
+            };
+        }
+        if (ref($cfg) ne 'HASH') {
+            my $yaml = "$ENV{'ASBRU_CFG'}/asbru.yml";
+            if (-f $yaml) {
+                eval {
+                    require YAML;
+                    $cfg = YAML::LoadFile($yaml);
+                };
+            }
+        }
+
+        my $saved = ref($cfg) eq 'HASH' ? ($cfg->{defaults}{language} // '') : '';
+        my $sys = $ENV{'LC_ALL'} || $ENV{'LC_MESSAGES'} || $ENV{'LANG'} || '';
+        my $env_hint = $ENV{'ASBRU_UI_LANG'} // '';
+
+        my $code;
+        if ($saved =~ /^(ru|it|en)$/) {
+            $code = $saved;
+        } elsif ($env_hint =~ /^(ru|it|en)(?:[_.]|$)/i) {
+            $code = lc($1);
+        } elsif ($sys =~ /^ru/i) {
+            $code = 'ru';
+        } elsif ($sys =~ /^it/i) {
+            $code = 'it';
+        } else {
+            $code = 'en';
+        }
+
+        $ENV{'ASBRU_LANGUAGE'} = $code;
+        my %locale = (ru => 'ru_RU.UTF-8', it => 'it_IT.UTF-8', en => 'en_US.UTF-8');
+        my $sys_matches = ($code eq 'ru' && $sys =~ /^ru/i) ||
+                          ($code eq 'it' && $sys =~ /^it/i) ||
+                          ($code eq 'en' && $sys =~ /^en/i);
+        # The catalogs are UTF-8; keep the system name only when it is too.
+        my $target = ($sys_matches && $sys ne '' && $sys =~ /utf-?8/i)
+                     ? $sys : $locale{$code};
+
+        # GTK applies the environment locale when it initializes, so put the
+        # chosen language into LANG and drop the LC_* overrides that would
+        # otherwise win over it.  The main program later forces LANG to
+        # en_US.UTF-8 for child processes.  Validate the locale name first so
+        # a missing locale does not leave the GUI in the C locale.
+        require POSIX;
+        my @candidates = ($target);
+        push(@candidates, 'ru_RU.utf8') if $code eq 'ru';
+        push(@candidates, 'it_IT.utf8') if $code eq 'it';
+        push(@candidates, 'en_US.UTF-8', 'en_US.utf8');
+        push(@candidates, 'C.UTF-8');
+        my $chosen;
+        for my $loc (@candidates) {
+            next if !defined $loc || $loc eq '';
+            if (POSIX::setlocale(POSIX::LC_ALL(), $loc)) { $chosen = $loc; last; }
+        }
+        $chosen //= 'C.UTF-8';
+
+        delete $ENV{$_} foreach grep { /^LC_/ } keys %ENV;
+        # LANGUAGE would override the locale chosen above (and would also
+        # leak into ssh, translating its diagnostics); drop it.
+        delete $ENV{'LANGUAGE'};
+        $ENV{'LANG'} = $chosen;
+        $ENV{'ASBRU_UI_LANG'} = $chosen;
+    }
+
     # Workaround to unexpected SSH disconnections due to wrong handling of the WINCH event in some Gnome versions
     # See https://www.perlmonks.org/?node_id=11109454
     delete $ENV{'GTK_OVERLAY_SCROLLING'};
@@ -159,8 +234,8 @@ foreach my $arg (@ARGV) {
     }
 }
 
-# Detect language
-print STDERR "INFO: Language detected : $ENV{'LANG'}, forcing to ${ASBRU_LANG}\n";
+# Report the interface language chosen above (see the BEGIN block).
+print STDERR "INFO: Interface language '$ENV{'ASBRU_LANGUAGE'}', forcing child LANG to ${ASBRU_LANG}\n";
 # Keep the user's locale for helper processes (asbru_conn) that print
 # user-facing messages; LANG itself is forced to C/English below so command
 # output parsing stays stable.

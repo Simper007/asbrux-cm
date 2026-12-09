@@ -14,6 +14,7 @@ defaults:
   hide on connect: ''
   force split tabs to 50%: 0
   intro reconnects: ''
+  language: auto
   minimize to tray: ''
   new data color: '#00008888ffff'
   only one instance: 1

@@ -436,11 +436,24 @@ our $HAS_GETTEXT = eval { require Locale::gettext; 1 } // 0;
 if ($HAS_GETTEXT) {
     Locale::gettext::bindtextdomain($TEXT_DOMAIN, $LOCALE_DIR);
     Locale::gettext::bind_textdomain_codeset($TEXT_DOMAIN, 'UTF-8');
-    # Activate the user's locale now: asbru-cm overrides LANG for its child
-    # processes, which would otherwise leave the interface in English.
+    # Activate the selected UI locale now: asbru-cm overrides LANG for its
+    # child processes, which would otherwise leave the interface in English.
     # Helper processes receive the original locale in ASBRU_UI_LANG.
+    # LANGUAGE selects the message catalog, while setlocale() needs any real
+    # non-C locale; fall back through common names if the exact one is not
+    # generated on this machine.
     my $ui_locale = $ENV{'ASBRU_UI_LANG'} // '';
-    setlocale(LC_ALL, $ui_locale ne '' ? $ui_locale : '');
+    my $selected = $ENV{'ASBRU_LANGUAGE'} // '';
+    my @candidates;
+    push(@candidates, $ui_locale) if $ui_locale ne '';
+    push(@candidates, 'ru_RU.UTF-8', 'ru_RU.utf8') if $selected eq 'ru';
+    push(@candidates, 'it_IT.UTF-8', 'it_IT.utf8') if $selected eq 'it';
+    push(@candidates, 'en_US.UTF-8', 'en_US.utf8', 'ru_RU.UTF-8', 'ru_RU.utf8', 'C.UTF-8');
+    my %seen;
+    for my $loc (@candidates) {
+        next if $loc eq '' || $seen{$loc}++;
+        last if setlocale(LC_ALL, $loc);
+    }
 }
 
 # END: Define GLOBAL CLASS variables
@@ -2326,6 +2339,9 @@ sub _cfgSanityCheck {
     my $cfg = shift;
 
     defined $$cfg{'defaults'} or $$cfg{'defaults'} = {};
+    # Interface language: 'auto' follows the system locale (Russian when the
+    # system is Russian, English otherwise); 'ru'/'it'/'en' force a catalog.
+    $$cfg{'defaults'}{'language'} //= 'auto';
     # Ensure new theming keys exist (system theming support)
     $$cfg{'defaults'}{'theme'} //= 'default';
     # Don't invent a value for the override; only keep if already set

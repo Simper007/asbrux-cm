@@ -977,6 +977,33 @@ sub _updateGUIPreferences {
             $combo_layout->set_active_id($current_layout);
         };
     }
+
+    # Interface language selector (next to layout/theme).
+    if (my $box_layout = eval { _($self, 'boxLayout') }) {
+        if (!$self->{_combo_language}) {
+            my $hbox = Gtk3::Box->new('horizontal', 9);
+            my $lbl = Gtk3::Label->new();
+            $lbl->set_markup('<b>' . _t('Language:') . '</b>');
+            $lbl->set_xalign(0);
+            $hbox->pack_start($lbl, 0, 0, 0);
+
+            my $combo = Gtk3::ComboBoxText->new();
+            $combo->append('auto', _t('System (automatic)'));
+            $combo->append('ru', 'Русский');
+            $combo->append('en', 'English');
+            $combo->append('it', 'Italiano');
+            $combo->set_tooltip_text(_t('Interface language. Takes effect after restart.'));
+            $hbox->pack_start($combo, 0, 0, 0);
+
+            PACWidgetUtils::safe_pack_start($box_layout, $hbox, 0, 0, 4);
+            $hbox->show_all();
+            $self->{_combo_language} = $combo;
+        }
+        my $lang = $$cfg{'defaults'}{'language'} // 'auto';
+        $lang = 'auto' unless $lang =~ /^(?:auto|en|ru|it)$/;
+        eval { $self->{_combo_language}->set_active_id($lang); };
+    }
+
     if (!defined $$cfg{'defaults'}{'bold is brigth'}) {
         $$cfg{'defaults'}{'bold is brigth'} = 0;
     }
@@ -1551,6 +1578,9 @@ sub _saveConfiguration {
     $$self{_CFG}{'defaults'}{'allow more instances'} = _($self, 'cbCfgAllowMoreInstances')->get_active();
     $$self{_CFG}{'defaults'}{'show favourites in unity'} = _($self, 'cbCfgShowFavOnUnity')->get_active();
     $$self{_CFG}{'defaults'}{'layout'} = _($self, 'comboLayout')->get_active_id() // 'Traditional';
+    if ($self->{_combo_language}) {
+        $$self{_CFG}{'defaults'}{'language'} = $self->{_combo_language}->get_active_id() // 'auto';
+    }
     $$self{_CFG}{'defaults'}{'theme'} = _($self, 'comboTheme')->get_active_text();
     if ($$self{_CFG}{'defaults'}{'theme'} eq 'system') {
         my $combo_sys = eval { _($self, 'comboSystemIconTheme') };
