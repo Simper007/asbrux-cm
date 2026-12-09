@@ -161,6 +161,11 @@ foreach my $arg (@ARGV) {
 
 # Detect language
 print STDERR "INFO: Language detected : $ENV{'LANG'}, forcing to ${ASBRU_LANG}\n";
+# Keep the user's locale for helper processes (asbru_conn) that print
+# user-facing messages; LANG itself is forced to C/English below so command
+# output parsing stays stable.
+$ENV{'ASBRU_UI_LANG'} = $ENV{'LC_ALL'} || $ENV{'LC_MESSAGES'} || $ENV{'LANG'} || ''
+    if !defined $ENV{'ASBRU_UI_LANG'} || $ENV{'ASBRU_UI_LANG'} eq '';
 $ENV{'LANG'} = $ASBRU_LANG;
 
 # Display server detection (Wayland vs X11) - modernization 2025

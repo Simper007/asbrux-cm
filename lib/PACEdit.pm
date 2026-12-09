@@ -937,7 +937,12 @@ sub _updateGUIPreferences {
     }
     _($self, 'entryIP')->set_text($$self{_CFG}{'environments'}{$uuid}{'ip'});
     _($self, 'entryPort')->set_value($$self{_CFG}{'environments'}{$uuid}{'port'});
-    _($self, 'entryUser')->set_text($$self{_CFG}{'environments'}{$uuid}{'user'});
+    my $cfg_user = $$self{_CFG}{'environments'}{$uuid}{'user'} // '';
+    if ($cfg_user eq '' && ($$self{_CFG}{'environments'}{$uuid}{'auth type'} // '') ne 'publickey') {
+        # No user configured: default to the current local account.
+        $cfg_user = _currentUsername();
+    }
+    _($self, 'entryUser')->set_text($cfg_user);
     _($self, 'entryPassword')->set_text($$self{_CFG}{'environments'}{$uuid}{'pass'});
     _($self, 'cbCfgAuthFallback')->set_active(! $$self{_CFG}{'environments'}{$uuid}{'auth fallback'});
     _($self, 'comboMethod')->set_active($$self{_METHODS}{$$self{_CFG}{'environments'}{$uuid}{'method'}}{'position'} // 4);
@@ -1121,7 +1126,12 @@ sub _saveConfiguration {
     $$self{_CFG}{'environments'}{$uuid}{'session logs amount'} = _($self, 'spEditSaveSessionLogs')->get_text();
     $$self{_CFG}{'environments'}{$uuid}{'ip'} = _($self, 'entryIP')->get_chars(0, -1);
     $$self{_CFG}{'environments'}{$uuid}{'port'} = _($self, 'entryPort')->get_chars(0, -1);
-    $$self{_CFG}{'environments'}{$uuid}{'user'} = _($self, 'entryUser')->get_chars(0, -1);
+    my $cfg_user = _($self, 'entryUser')->get_chars(0, -1);
+    if ($cfg_user eq '') {
+        # Empty user name means "use the current local user".
+        $cfg_user = _currentUsername();
+    }
+    $$self{_CFG}{'environments'}{$uuid}{'user'} = $cfg_user;
     $$self{_CFG}{'environments'}{$uuid}{'pass'} = _($self, 'entryPassword')->get_property('text');
     $$self{_CFG}{'environments'}{$uuid}{'method'} = _($self, 'comboMethod')->get_active_text();
     $$self{_CFG}{'environments'}{$uuid}{'title'} = _($self, 'entryTabWindowTitle')->get_chars(0, -1) || "$$self{_CFG}{'environments'}{$uuid}{'name'} ";

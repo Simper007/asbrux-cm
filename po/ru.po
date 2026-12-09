@@ -935,7 +935,7 @@ msgstr "Открыть консоль управления скриптами"
 #: lib/PACMain.pm:1192 lib/PACTray.pm:237 lib/PACTrayCosmic.pm:532
 #: lib/PACTrayCosmic.pm:713 lib/PACTrayUnity.pm:173
 msgid "PCC"
-msgstr "PCC"
+msgstr "КК"
 
 #: lib/PACMain.pm:1197
 msgid ""
@@ -5759,7 +5759,7 @@ msgstr ""
 msgid ""
 "  (see <b>Host-key</b> and <b>Remote host key</b> on TAB '<i>Advanced</i>')"
 msgstr ""
-"  (см. <b>Host-key</b> и <b>Remote host key</b> на вкладке "
+"  (см. <b>ключ хоста</b> и <b>ключ удалённого хоста</b> на вкладке "
 "«<i>Дополнительно</i>»)"
 
 #: res/asbru.glade:3943
@@ -6620,3 +6620,297 @@ msgstr "<b>Сочетания клавиш</b>"
 #: res/asbru.glade:9567
 msgid "Keybindings"
 msgstr "Сочетания клавиш"
+
+#: lib/PACUtils.pm:1868
+msgid "Renaming node <b>%s</b>"
+msgstr "Переименование узла <b>%s</b>"
+
+#: lib/PACUtils.pm:1873
+#, perl-format
+msgid "Adding new node into <b>%s</b>"
+msgstr "Добавление нового узла в <b>%s</b>"
+
+#: lib/PACUtils.pm:1871
+msgid "ROOT"
+msgstr "КОРЕНЬ"
+
+#: lib/PACUtils.pm:1771 lib/PACUtils.pm:1880
+msgid "Enter data"
+msgstr "Ввод данных"
+
+#: lib/PACUtils.pm:2588
+#, perl-format
+msgid "Connection with '%s'"
+msgstr "Подключение к «%s»"
+
+#: lib/PACMain.pm:1872
+#, perl-format
+msgid "Connection group '%s'"
+msgstr "Группа подключений «%s»"
+
+#: lib/PACMain.pm:2336
+msgid "Quick Connection"
+msgstr "Быстрое подключение"
+
+#: lib/PACLogger.pm:44
+msgid "START:"
+msgstr "СТАРТ:"
+
+#: lib/asbru_conn:1804
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr "Установка подключения %s..."
+
+#: lib/PACTerminal.pm:473
+msgid "CONNECTING WITH"
+msgstr "ПОДКЛЮЧЕНИЕ К"
+
+#: lib/PACTerminal.pm:473
+msgid "RECONNECTING WITH"
+msgstr "ПЕРЕПОДКЛЮЧЕНИЕ К"
+
+#: lib/PACTerminal.pm:471
+msgid "LAUNCHING"
+msgstr "ЗАПУСК"
+
+#: lib/PACTerminal.pm:471
+msgid "RELAUNCHING"
+msgstr "ПЕРЕЗАПУСК"
+
+#: lib/PACTerminal.pm:485
+msgid "attempt:"
+msgstr "попытка:"
+
+#: lib/PACTerminal.pm:1825
+msgid "DISCONNECTED (PRESS <ENTER> TO RECONNECT)"
+msgstr "ОТКЛЮЧЕНО (НАЖМИТЕ <ENTER> ДЛЯ ПЕРЕПОДКЛЮЧЕНИЯ)"
+
+#: lib/PACTerminal.pm:1829
+msgid "THIS CONNECTION IS NOT AVAILABLE ANYMORE"
+msgstr "ЭТО ПОДКЛЮЧЕНИЕ БОЛЬШЕ НЕДОСТУПНО"
+
+#: lib/PACTerminal.pm:1831
+msgid "EXECUTION FINISHED (PRESS <ENTER> TO EXECUTE AGAIN)"
+msgstr "ВЫПОЛНЕНИЕ ЗАВЕРШЕНО (НАЖМИТЕ <ENTER> ДЛЯ ПОВТОРНОГО ЗАПУСКА)"
+
+#: lib/PACTerminal.pm:2971
+msgid "CONNECTED"
+msgstr "ПОДКЛЮЧЕНО"
+
+#: lib/PACTerminal.pm:2971
+msgid "DISCONNECTED"
+msgstr "ОТКЛЮЧЕНО"
+
+#: lib/PACTerminal.pm:2971
+msgid "CONNECTING"
+msgstr "ПОДКЛЮЧЕНИЕ"
+
+#: lib/PACTerminal.pm:2971
+msgid "DISCONNECTING"
+msgstr "ОТКЛЮЧЕНИЕ"
+
+#: lib/PACTerminal.pm:2986
+msgid "(... older status skipped...)"
+msgstr "(... предыдущие статусы пропущены...)"
+
+#: lib/PACTerminal.pm:2993
+#, perl-format
+msgid "[IN CLUSTER: %s] - Status: %s"
+msgstr "[В КЛАСТЕРЕ: %s] - Статус: %s"
+
+#: lib/PACTerminal.pm:2995
+#, perl-format
+msgid "Status: %s"
+msgstr "Статус: %s"
+
+msgid "Favourites Tree"
+msgstr "Дерево избранного"
+
+msgid "History Tree"
+msgstr "Дерево истории"
+
+msgid "Clusters Tree"
+msgstr "Дерево кластеров"
+
+msgid "Connections Tree"
+msgstr "Дерево подключений"
+
+msgid "Main Window"
+msgstr "Главное окно"
+
+msgid "Action"
+msgstr "Действие"
+
+msgid "Keybind"
+msgstr "Сочетание клавиш"
+
+msgid "Add connection to favourites"
+msgstr "Добавить подключение в избранное"
+
+msgid "Close all tabs"
+msgstr "Закрыть все вкладки"
+
+msgid "Close current Tab"
+msgstr "Закрыть текущую вкладку"
+
+msgid "Close disconnected sessions"
+msgstr "Закрыть отключённые сеансы"
+
+msgid "Collapse tree completely"
+msgstr "Полностью свернуть дерево"
+
+msgid "Connect selected node"
+msgstr "Подключиться к выбранному узлу"
+
+msgid "Copy selection to clipboard"
+msgstr "Копировать выделение в буфер обмена"
+
+msgid "Disconnect Terminal"
+msgstr "Отключить терминал"
+
+msgid "Edit selected node"
+msgstr "Изменить выбранный узел"
+
+msgid "Exit Ásbrú"
+msgstr "Выйти из Ásbrú"
+
+msgid "Expand tree completely"
+msgstr "Полностью развернуть дерево"
+
+msgid "Find Terminal"
+msgstr "Найти терминал"
+
+msgid "Find in connection tree"
+msgstr "Найти в дереве подключений"
+
+msgid "Go full screen"
+msgstr "Полноэкранный режим"
+
+msgid "Got to Info Tab"
+msgstr "Перейти на вкладку «Информация»"
+
+msgid "Guess hostname"
+msgstr "Определить имя хоста"
+
+msgid "Last focused Tab"
+msgstr "Последняя активная вкладка"
+
+msgid "Next Tab"
+msgstr "Следующая вкладка"
+
+msgid "Open SFTP session"
+msgstr "Открыть сеанс SFTP"
+
+msgid "Open a local shell"
+msgstr "Открыть локальную оболочку"
+
+msgid "Paste and regex delete"
+msgstr "Вставить и удалить по регулярному выражению"
+
+msgid "Paste clipboard into terminal"
+msgstr "Вставить буфер обмена в терминал"
+
+msgid "Paste selection into terminal"
+msgstr "Вставить выделение в терминал"
+
+msgid "Paste terminal password"
+msgstr "Вставить пароль терминала"
+
+msgid "Previous Tab"
+msgstr "Предыдущая вкладка"
+
+msgid "Remove connection from favourites"
+msgstr "Удалить подключение из избранного"
+
+msgid "Remove terminal from cluster"
+msgstr "Удалить терминал из кластера"
+
+msgid "Rename node"
+msgstr "Переименовать узел"
+
+msgid "Reset Terminal"
+msgstr "Сбросить терминал"
+
+msgid "Reset Terminal and Clear window"
+msgstr "Сбросить терминал и очистить окно"
+
+msgid "Restart connection (close and start)"
+msgstr "Перезапустить подключение (закрыть и запустить)"
+
+msgid "Send Cisco interrupt keypress"
+msgstr "Отправить прерывание Cisco"
+
+msgid "Show the Info tab"
+msgstr "Показать вкладку «Информация»"
+
+msgid "Show/Hide connections list"
+msgstr "Показать/скрыть список подключений"
+
+msgid "Start Terminal"
+msgstr "Запустить терминал"
+
+msgid "Toggle protection"
+msgstr "Переключить защиту"
+
+msgid "Zoom in text"
+msgstr "Увеличить текст"
+
+msgid "Zoom out text"
+msgstr "Уменьшить текст"
+
+msgid "Zoom reset text"
+msgstr "Сбросить масштаб текста"
+
+msgid "Traditional"
+msgstr "Классический"
+
+msgid "Compact"
+msgstr "Компактный"
+
+msgid "License"
+msgstr "Лицензия"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Website"
+msgstr "Сайт"
+
+msgid "Copyright © 2025 Anton Isaiev"
+msgstr "Авторские права © 2025 Anton Isaiev"
+
+msgid "Copyright © 2017-2022 Ásbrú Connection Manager team"
+msgstr "Авторские права © 2017-2022 Ásbrú Connection Manager team"
+
+msgid "Copyright © 2010-2016 David Torrejón Vaquerizas"
+msgstr "Авторские права © 2010-2016 David Torrejón Vaquerizas"
+
+msgid "Ásbrú Connection Manager (Modernized Fork)"
+msgstr "Ásbrú Connection Manager (модернизированная версия)"
+
+msgid "Copyright © 2025 Anton Isaiev <totoshko88@gmail.com>"
+msgstr "Авторские права © 2025 Anton Isaiev <totoshko88@gmail.com>"
+
+msgid "Copyright © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>"
+msgstr "Авторские права © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>"
+
+msgid "This program is free software: you can redistribute it and/or modify\nit under the terms of the GNU General Public License as published by\nthe Free Software Foundation, either version 3 of the License, or\n(at your option) any later version."
+msgstr "Эта программа является свободным программным обеспечением: вы можете распространять её и/или изменять\nна условиях GNU General Public License, опубликованной Free Software Foundation,\nлибо версии 3, либо (по вашему выбору) любой более поздней версии."
+
+msgid "This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details."
+msgstr "Эта программа распространяется в надежде, что она будет полезной,\nно БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ; даже без подразумеваемой гарантии\nТОВАРНОЙ ПРИГОДНОСТИ или ПРИГОДНОСТИ ДЛЯ КОНКРЕТНОЙ ЦЕЛИ.\nПодробности см. в GNU General Public License."
+
+msgid "You should have received a copy of the GNU General Public License\nalong with this program.  If not, see <http://www.gnu.org/licenses/>."
+msgstr "Вы должны были получить копию GNU General Public License вместе с этой\nпрограммой.  Если нет, см. <http://www.gnu.org/licenses/>."
+
+msgid "Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland"
+msgstr "Современный менеджер подключений SSH/Telnet, оптимизированный для PopOS 24.04 и Wayland"
+
+msgid "GitHub: https://github.com/totoshko88/asbru-cm"
+msgstr "GitHub: https://github.com/totoshko88/asbru-cm"
+
+msgid "Features: KeePassXC integration, session recording, modern UI themes"
+msgstr "Возможности: интеграция с KeePassXC, запись сеансов, современные темы интерфейса"
+
+msgid "SPAWNED: %s"
+msgstr "Запущено: %s"

@@ -360,7 +360,22 @@ sub new {
     print STDERR "INFO: Theme directory is '$$self{_THEME}'\n";
     if ($$self{_VERBOSE}) { print STDERR "DIAG: Startup profile so far -> " . join(' | ', @{$self->{_PROFILE}}) . "\n"; }
 
-    # _registerPACIcons($THEME_DIR); # Removed - will be restored in PACUtils.pm
+    # Register the bundled icon set for every theme mode.  Without this the
+    # asbru-* stock names used by toolbars and context menus resolve to
+    # "image-missing" (or nothing at all).
+    eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR); };
+    _registerPACIcons($THEME_DIR);
+
+    # GTK3 hides button/menu images by default on many themes.  Asbru uses
+    # icon-only buttons and stock icons in context menus, so force them on.
+    eval {
+        my $settings = Gtk3::Settings::get_default();
+        if ($settings) {
+            $settings->set_property('gtk-button-images', 1);
+            $settings->set_property('gtk-menu-images', 1);
+        }
+    };
+
     $AUTOCLUSTERICON = _pixBufFromFile("$THEME_DIR/asbru_cluster_auto.svg");
     $CLUSTERICON = _pixBufFromFile("$THEME_DIR/asbru_cluster_connection.svg");
     # Scale root group icon to 16x16 to match other group icons
@@ -867,9 +882,9 @@ sub _initGUI {
     $$self{_GUI}{connEditBtn}->get_style_context()->add_class("button-cp");
     $$self{_GUI}{connEditBtn}->set_tooltip_text(_t('Edit the currently selected node'));
 
-    # Create "Rename" button (reuse edit symbolic if no direct icon)
+    # Create "Rename" button (text caret icon, distinct from the Edit pencil)
     $$self{_GUI}{nodeRenBtn} = create_button();
-    $$self{_GUI}{nodeRenBtn}->set_image(PACIcons::icon_image('edit','gtk-spell-check'));
+    $$self{_GUI}{nodeRenBtn}->set_image(PACIcons::icon_image('rename','insert-text-symbolic'));
     $$self{_GUI}{hbuttonbox1}->pack_start($$self{_GUI}{nodeRenBtn}, 1, 1, 0);
     $$self{_GUI}{nodeRenBtn}->set('can-focus' => 0);
     $$self{_GUI}{nodeRenBtn}->get_style_context()->add_class("button-cp");
@@ -1869,7 +1884,7 @@ sub _setupCallbacks {
         $$self{_CFG}{'environments'}{$txt_uuid}{'_is_group'} = 1;
         $$self{_CFG}{'environments'}{$txt_uuid}{'name'} = $new_group;
         $$self{_CFG}{'environments'}{$txt_uuid}{'uuid'} = $txt_uuid;
-        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = "Connection group '$new_group'";
+        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = sprintf(_t("Connection group '%s'"), $new_group);
         $$self{_CFG}{'environments'}{$txt_uuid}{'screenshots'} = [];
         $$self{_CFG}{'environments'}{$txt_uuid}{'children'} = {};
         $$self{_CFG}{'environments'}{$txt_uuid}{'parent'} = $group_uuid // '__PAC__ROOT__';
@@ -1914,7 +1929,20 @@ sub _setupCallbacks {
         my $gui_name = $self->__treeBuildNodeName($node_uuid,$new_name);
 
         $model->set($modelsort->convert_iter_to_child_iter($modelsort->get_iter($path)), 1, $gui_name);
-        $$self{_CFG}{'environments'}{$node_uuid}{'description'} =~ s/^Connection with \'$$self{_CFG}{environments}{$node_uuid}{name}\'/Connection with \'$new_name\'/go;
+
+        # Keep auto-generated descriptions in sync with the new name, in both
+        # the current locale and the legacy English form.
+        my $old_name = $$self{_CFG}{'environments'}{$node_uuid}{'name'};
+        my $old_desc = $$self{_CFG}{'environments'}{$node_uuid}{'description'} // '';
+        my $is_group = $$self{_CFG}{'environments'}{$node_uuid}{'_is_group'};
+        my $old_conn_desc  = sprintf(_t("Connection with '%s'"), $old_name);
+        my $old_group_desc = sprintf(_t("Connection group '%s'"), $old_name);
+        if ($old_desc eq $old_conn_desc || $old_desc eq "Connection with '$old_name'") {
+            $$self{_CFG}{'environments'}{$node_uuid}{'description'} = sprintf(_t("Connection with '%s'"), $new_name);
+        } elsif ($is_group && ($old_desc eq $old_group_desc || $old_desc eq "Connection group '$old_name'")) {
+            $$self{_CFG}{'environments'}{$node_uuid}{'description'} = sprintf(_t("Connection group '%s'"), $new_name);
+        }
+
         $$self{_CFG}{'environments'}{$node_uuid}{'name'} = $new_name;
         if (!$$self{_CFG}{'environments'}{$node_uuid}{'_is_group'}) {
             $$self{_CFG}{'environments'}{$node_uuid}{'title'} = $new_title;
@@ -2291,7 +2319,7 @@ sub _setupCallbacks {
         $$self{_CFG}{'environments'}{$txt_uuid}{'_is_group'} = 0;
         $$self{_CFG}{'environments'}{$txt_uuid}{'name'} = $new_conn;
         $$self{_CFG}{'environments'}{$txt_uuid}{'parent'} = $group_uuid;
-        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = "Connection with '$new_conn'";
+        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = sprintf(_t("Connection with '%s'"), $new_conn);
         $$self{_CFG}{'environments'}{$txt_uuid}{'screenshots'} = [];
         $$self{_CFG}{'environments'}{$txt_uuid}{'title'} = $new_title;
         $$self{_CFG}{'environments'}{$txt_uuid}{'method'} = 'ssh';
@@ -2333,7 +2361,7 @@ sub _setupCallbacks {
         $$self{_CFG}{'environments'}{$txt_uuid}{'_is_group'} = 0;
         $$self{_CFG}{'environments'}{$txt_uuid}{'name'} = 'Quick Connect';
         $$self{_CFG}{'environments'}{$txt_uuid}{'parent'} = '__PAC__ROOT__';
-        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = 'Quick Connection';
+        $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = _t('Quick Connection');
         $$self{_CFG}{'environments'}{$txt_uuid}{'screenshots'} = [];
         $$self{_CFG}{'environments'}{$txt_uuid}{'title'} = 'Quick Connect';
         $$self{_CFG}{'environments'}{$txt_uuid}{'method'} = 'ssh';
@@ -3817,49 +3845,122 @@ sub _treeConnections_menu {
     return 1;
 }
 
+sub _aboutWidgetText {
+    my $widget = shift;
+    return '' unless $widget;
+
+    if ($widget->isa('Gtk3::Label')) {
+        return $widget->get_text() // '';
+    }
+    if ($widget->isa('Gtk3::Container')) {
+        for my $child ($widget->get_children()) {
+            my $text = _aboutWidgetText($child);
+            return $text if $text ne '';
+        }
+    }
+    return '';
+}
+
+sub _aboutSetLabelText {
+    my ($widget, $text) = @_;
+    return 0 unless $widget;
+
+    if ($widget->isa('Gtk3::Label')) {
+        $widget->set_text($text);
+        return 1;
+    }
+    if ($widget->isa('Gtk3::Container')) {
+        for my $child ($widget->get_children()) {
+            return 1 if _aboutSetLabelText($child, $text);
+        }
+    }
+    return 0;
+}
+
+sub _translateAboutDialog {
+    my $widget = shift;
+    return unless $widget;
+
+    if ($widget->isa('Gtk3::AboutDialog')) {
+        # GtkAboutDialog resets the title to "About <program name>" when it is
+        # realized, so set our translated title only after show_all().
+        $widget->set_title(_t('About'));
+    }
+
+    if ($widget->isa('Gtk3::RadioButton')) {
+        my $text = _aboutWidgetText($widget);
+        if ($text =~ /^(?:Credits|Авторы|Благодарности|Участники)$/i) {
+            # The Credits page is empty for this application: remove its tab.
+            $widget->set_no_show_all(1);
+            $widget->hide();
+            return;
+        } elsif ($text =~ /^(?:About|О программе)$/i) {
+            _aboutSetLabelText($widget, _t('About'));
+        } elsif ($text =~ /^(?:License|Лицензия)$/i) {
+            _aboutSetLabelText($widget, _t('License'));
+        }
+    }
+
+    if ($widget->isa('Gtk3::LinkButton')) {
+        my $label = $widget->get_label() // '';
+        $widget->set_label(_t('Website')) if $label eq 'Website';
+    } elsif ($widget->isa('Gtk3::Button') && !$widget->isa('Gtk3::RadioButton')) {
+        my $label = $widget->get_label() // '';
+        if ($label =~ /^_?License$/i) {
+            $widget->set_label(_t('License'));
+        } elsif ($label =~ /^_?Close$/i) {
+            $widget->set_label(_t('Close'));
+        }
+    }
+
+    if ($widget->isa('Gtk3::Container')) {
+        for my $child ($widget->get_children()) {
+            _translateAboutDialog($child);
+        }
+    }
+}
+
 sub _showAboutWindow {
     my $self = shift;
 
         my $version_txt = PACUtils::emoji('🚀 ') . "v$APPVERSION";
         my $copyright = PACUtils::_maybe_strip_emojis(
-                "🌟 Copyright © 2025 Anton Isaiev\n"
-            . "📡 Copyright © 2017-2022 Ásbrú Connection Manager team\n"
-            . "⚡ Copyright © 2010-2016 David Torrejón Vaquerizas"
+                _t("Copyright © 2025 Anton Isaiev") . "\n"
+            . _t("Copyright © 2017-2022 Ásbrú Connection Manager team") . "\n"
+            . _t("Copyright © 2010-2016 David Torrejón Vaquerizas")
         );
         my $license_txt = PACUtils::_maybe_strip_emojis(
-                "\n🚀 Ásbrú Connection Manager (Modernized Fork)\n\n"
-            . "👨‍💻 Copyright © 2025 Anton Isaiev <totoshko88\@gmail.com>\n"
-            . "🌐 Copyright © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>\n"
-            . "⚡ Copyright © 2010-2016 David Torrejón Vaquerizas\n\n"
-            . "📜 This program is free software: you can redistribute it and/or modify\n"
-            . "it under the terms of the GNU General Public License as published by\n"
-            . "the Free Software Foundation, either version 3 of the License, or\n"
-            . "(at your option) any later version.\n\n"
-            . "🔒 This program is distributed in the hope that it will be useful,\n"
-            . "but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
-            . "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
-            . "GNU General Public License for more details.\n\n"
-            . "📖 You should have received a copy of the GNU General Public License\n"
-            . "along with this program.  If not, see <http://www.gnu.org/licenses/>.\n\n"
-            . "✨ Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland\n"
-            . "🔗 GitHub: https://github.com/totoshko88/asbru-cm\n"
-            . "🌟 Features: KeePassXC integration, session recording, modern UI themes"
+                "\n" . _t('Ásbrú Connection Manager (Modernized Fork)') . "\n\n"
+            . _t('Copyright © 2025 Anton Isaiev <totoshko88@gmail.com>') . "\n"
+            . _t('Copyright © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>') . "\n"
+            . _t('Copyright © 2010-2016 David Torrejón Vaquerizas') . "\n\n"
+            . _t("This program is free software: you can redistribute it and/or modify\nit under the terms of the GNU General Public License as published by\nthe Free Software Foundation, either version 3 of the License, or\n(at your option) any later version.") . "\n\n"
+            . _t("This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details.") . "\n\n"
+            . _t("You should have received a copy of the GNU General Public License\nalong with this program.  If not, see <http://www.gnu.org/licenses/>.") . "\n\n"
+            . _t('Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland') . "\n"
+            . _t('GitHub: https://github.com/totoshko88/asbru-cm') . "\n"
+            . _t('Features: KeePassXC integration, session recording, modern UI themes')
         );
 
-    Gtk3::show_about_dialog(
-        $$self{_GUI}{main},(
-                "program_name" => '',  # name is shown in the logo
-                "version" => $version_txt,
-                "logo" => _pixBufFromFile("$RES_DIR/asbru-logo-400.png"),
-                # Modernized fork attribution (2025)
-                "copyright" => $copyright,
-                "website" => 'https://github.com/totoshko88/asbru-cm',
-        # Keep dialog size stable and avoid jitter when showing license
-        "license" => $license_txt,
-        "wrap-license" => 1,
-        "default-width" => 640,
-        "default-height" => 480,
-        ));
+    my $dialog = Gtk3::AboutDialog->new();
+    $dialog->set_transient_for($$self{_GUI}{main});
+    $dialog->set_modal(1);
+    $dialog->set_title(_t('About'));
+    $dialog->set_program_name('');
+    $dialog->set_version($version_txt);
+    $dialog->set_logo(_pixBufFromFile("$RES_DIR/asbru-logo-400.png"));
+    $dialog->set_copyright($copyright);
+    $dialog->set_website('https://github.com/totoshko88/asbru-cm');
+    $dialog->set_website_label(_t('Website'));
+    # Keep dialog size stable and avoid jitter when showing license
+    $dialog->set_license($license_txt);
+    $dialog->set_wrap_license(1);
+    $dialog->set_default_size(640, 480);
+
+    $dialog->show_all();
+    _translateAboutDialog($dialog);
+    $dialog->run();
+    $dialog->destroy();
 
     return 1;
 }
@@ -4904,7 +5005,7 @@ sub _apply_internal_theme {
     $$self{_CFG}{'defaults'}{'theme'} = $theme;
     delete $$self{_CFG}{'defaults'}{'system icon theme override'}; # clear system override when switching to internal theme
     $$self{_THEME} = $dir;
-    # PACIcons module removed - icon registration will be handled by PACUtils
+    eval { require PACIcons; PACIcons::set_theme_dir($dir, force => 1); };
     _registerPACIcons($dir);
     
     # Reload CSS styling for theme

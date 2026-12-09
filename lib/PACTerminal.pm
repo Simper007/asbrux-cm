@@ -458,7 +458,6 @@ sub start {
     my $name = $$self{_CFG}{'environments'}{$$self{_UUID}}{'name'};
     my $title = $$self{_TITLE};
     my $method = $$self{_CFG}{'environments'}{$$self{_UUID}}{'method'};
-    my $reconnect_msg = '';
     my $reconnect_count = '';
 
     # Check that session information is still valid
@@ -478,10 +477,19 @@ sub start {
     }
 
     if ($$self{'_RECONNECTS'}) {
-        $reconnect_msg = 'RE';
-        $reconnect_count = " ${COL_RED}attempt:$$self{'_RECONNECTS'}${COL_RESET}";
+        $reconnect_count = " ${COL_RED}" . _t('attempt:') . "$$self{'_RECONNECTS'}${COL_RESET}";
     }
-    my $string = $method eq 'generic' ? encode('UTF-8', "${COL_GREEN}${reconnect_msg}LAUNCHING${COL_RESET} ${COL_YELL}$title${COL_RESET}") : encode('UTF-8', "${COL_GREEN}${reconnect_msg}CONNECTING WITH${COL_RESET} ${COL_YELL}$title${COL_RESET}");
+    my $verb;
+    if ($method eq 'generic') {
+        $verb = $$self{'_RECONNECTS'} ? _t('RELAUNCHING') : _t('LAUNCHING');
+    } else {
+        $verb = $$self{'_RECONNECTS'} ? _t('RECONNECTING WITH') : _t('CONNECTING WITH');
+    }
+    # Keep the whole line as a Perl character string and let _vteFeed()
+    # encode it once.  Encoding here and concatenating the (character based)
+    # reconnect suffix afterwards double-encoded the header and produced
+    # mojibake such as "ÐÐ ÐÐÐ®ÐÐÐ Ð" on reconnect attempts.
+    my $string = "${COL_GREEN}${verb}${COL_RESET} ${COL_YELL}$title${COL_RESET}";
     if ($$self{_GUI}{_VTE}) {
         _vteFeed($$self{_GUI}{_VTE}, "\r\n$string (" . (localtime(time)) . ")$reconnect_count\r\n\n");
     } else {
@@ -647,6 +655,11 @@ sub start {
         $spawn_env = "";
     }
     $spawn_env .= " ASBRU_SUB_CWD='$subCwd'";
+    # Keep the GUI locale available to asbru_conn so its user-facing messages
+    # are translated even though LANG is forced to English for parsing.
+    if (($method // '') ne 'PACShell' && ($ENV{'ASBRU_UI_LANG'} // '') ne '') {
+        $spawn_env .= " ASBRU_UI_LANG='$ENV{'ASBRU_UI_LANG'}'";
+    }
     # Ensure essential runtime env is present for AppImage children (always add/merge)
     if ($ENV{ASBRU_IS_APPIMAGE}) {
         # Build a robust child LD_LIBRARY_PATH which includes CORE and all bundled lib dirs, CORE first
@@ -754,6 +767,18 @@ sub start {
 }
 
 # Converts env vars string list to array
+sub _setStatusIconFromPACIcons {
+    my ($widget, $logical, $fallback) = @_;
+
+    return 0 unless $widget;
+
+    my $image = PACIcons::icon_image($logical, $fallback);
+    my $pixbuf = $image ? $image->get_pixbuf : undef;
+    $widget->set_from_pixbuf($pixbuf) if $pixbuf;
+
+    return $pixbuf ? 1 : 0;
+}
+
 sub _convertEnv {
     my $self = shift;
     my $env_string = shift;
@@ -1799,7 +1824,7 @@ sub _setupCallbacks {
     # Append VTE's connection finalization with CLOSE event
     $$self{_GUI}{_VTE}->signal_connect ('child_exited' => sub {
         if (defined $$self{_GUI}{statusIcon}) {
-            $$self{_GUI}{statusIcon}->set_from_icon_name(PACIcons::icon_image('status_disconnected','network-offline')->get_icon_name,'button');
+            _setStatusIconFromPACIcons($$self{_GUI}{statusIcon}, 'status_disconnected', 'network-offline');
         }
         if (defined $$self{_GUI}{statusIcon}) {
             $$self{_GUI}{statusIcon}->set_tooltip_text(_t('Disconnected'));
@@ -1822,12 +1847,12 @@ sub _setupCallbacks {
         $$self{CONNECTING} = 0;
 
         # Show a "reconnect" message
-        my $string = "DISCONNECTED (PRESS <ENTER> TO RECONNECT)";
+        my $string = _t('DISCONNECTED (PRESS <ENTER> TO RECONNECT)');
         if (!defined($$self{_CFG}{'environments'}{$$self{_UUID}}{'method'})) {
             # Likely the session has been deleted from 'environments', there is no way to restart this session
-            $string = "THIS CONNECTION IS NOT AVAILABLE ANYMORE";
+            $string = _t('THIS CONNECTION IS NOT AVAILABLE ANYMORE');
         } elsif ($$self{_CFG}{'environments'}{$$self{_UUID}}{'method'} eq 'generic') {
-            $string = "EXECUTION FINISHED (PRESS <ENTER> TO EXECUTE AGAIN)";
+            $string = _t('EXECUTION FINISHED (PRESS <ENTER> TO EXECUTE AGAIN)');
         }
         if (defined $$self{_GUI}{_VTE}) {
             _vteFeed($$self{_GUI}{_VTE}, "\r\n${COL_RED}$string (" . (localtime(time)) . ")${COL_RESET}\r\n\n");
@@ -1911,7 +1936,7 @@ sub _watchConnectionData {
         }
 
         if ($data eq 'CONNECTED') {
-            $$self{_GUI}{statusIcon}->set_from_icon_name(PACIcons::icon_image('status_connected','network-transmit-receive')->get_icon_name,'button');
+            _setStatusIconFromPACIcons($$self{_GUI}{statusIcon}, 'status_connected', 'network-transmit-receive');
             $$self{_GUI}{statusIcon}->set_tooltip_text(_t('Connected'));
             $$self{_GUI}{statusExpect}->clear();
             $$self{CONNECTED} = 1;
@@ -2025,7 +2050,7 @@ sub _watchConnectionData {
             $$self{_RESTART} = 1;
         } elsif ($data =~ /^CHAIN:(.+):(.+):(.+):(.+)/go) {
             my ($chain_name, $chain_uuid, $exp_partial, $exp_total) = ($1, $2, $3, $4);
-            $$self{_GUI}{statusExpect}->set_from_icon_name(PACIcons::icon_image('status_expect','media-playback-start')->get_icon_name,'button');
+            _setStatusIconFromPACIcons($$self{_GUI}{statusExpect}, 'status_expect', 'media-playback-start');
             $$self{_GUI}{statusExpect}->set_tooltip_text(sprintf(_t('Expect / Execute: %s / %s'), $1, $2));
             $$self{_PULSE} = 0;
             if (! defined $$self{_GUI}{pb}) {
@@ -2075,7 +2100,7 @@ sub _watchConnectionData {
             $$self{_BADEXIT} = $$self{CONNECTING};
             $self->_disconnectTerminal();
         } elsif ($data =~ /^EXPECT:WAITING:(.+)/go) {
-            $$self{_GUI}{statusExpect}->set_from_icon_name(PACIcons::icon_image('status_expect','media-playback-start')->get_icon_name,'button');
+            _setStatusIconFromPACIcons($$self{_GUI}{statusExpect}, 'status_expect', 'media-playback-start');
             $$self{_GUI}{statusExpect}->set_tooltip_text(sprintf(_t("Expecting '%s'"), $1));
             $$self{_PULSE} = 0;
             $$self{_GUI}{pb}->set_fraction(++$$self{_EXPECTED} / $$self{_TOTAL});
@@ -2955,6 +2980,23 @@ sub _setTabColour {
     return 1;
 }
 
+sub _statusLabel {
+    my $status = shift // '';
+
+    my %known = (
+        'CONNECTED' => _t('CONNECTED'),
+        'DISCONNECTED' => _t('DISCONNECTED'),
+        'CONNECTING' => _t('CONNECTING'),
+        'DISCONNECTING' => _t('DISCONNECTING'),
+    );
+
+    if ($status =~ /^SPAWNED:'(.*?)'\s*\(PID:\d+\)$/s) {
+        return sprintf(_t('SPAWNED: %s'), $1);
+    }
+
+    return exists $known{$status} ? $known{$status} : $status;
+}
+
 sub _updateStatus {
     my $self = shift;
     my $forward_ports = '';
@@ -2979,16 +3021,20 @@ sub _updateStatus {
         return 1;
     }
     if ($$self{_STATUS_COUNT}++ >= 15) {
-        splice(@{$$self{_HISTORY}}, 0, 2, ('(... older status skipped...)'));
+        splice(@{$$self{_HISTORY}}, 0, 2, (_t('(... older status skipped...)')));
     }
-    push(@{$$self{_HISTORY}}, $$self{_LAST_STATUS});
+    my $status_label = _statusLabel($$self{_LAST_STATUS});
+    push(@{$$self{_HISTORY}}, $status_label);
 
     # Control CLUSTER status
+    my $status_line;
     if ($$self{_CLUSTER} ne '') {
-        $$self{_GUI}{status}->push(0, "[IN CLUSTER: $$self{_CLUSTER}] - Status: $$self{_LAST_STATUS} $forward_ports");
+        $status_line = sprintf(_t('[IN CLUSTER: %s] - Status: %s'), $$self{_CLUSTER}, $status_label);
     } else {
-        $$self{_GUI}{status}->push(0, "Status: $$self{_LAST_STATUS} $forward_ports");
+        $status_line = sprintf(_t('Status: %s'), $status_label);
     }
+    $status_line .= " $forward_ports" if $forward_ports ne '';
+    $$self{_GUI}{status}->push(0, $status_line);
 
     if (defined $$self{_GUI}{status}) {
         $$self{_GUI}{status}->set_property('tooltip-text', join("\n", @{$$self{_HISTORY}}));

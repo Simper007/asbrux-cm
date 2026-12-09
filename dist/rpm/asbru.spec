@@ -49,6 +49,8 @@ Requires:   perl(utf8)
 Requires:   perl(vars)
 Requires:   perl(warnings)
 Requires:   vte291
+Requires:   adwaita-icon-theme
+Requires:   librsvg2
 Requires:   bash
 Requires:   perl-Crypt-CBC
 Requires:   perl-Crypt-Rijndael
@@ -65,6 +67,11 @@ Requires: telnet
 Requires: ftp
 %else
 Recommends: keepassxc
+%if 0%{?suse_version}
+Recommends: noto-coloremoji-fonts
+%else
+Recommends: google-noto-color-emoji-fonts
+%endif
 Suggests: freerdp or rdesktop
 Suggests: tigervnc or tightvnc
 Suggests: mosh

@@ -121,7 +121,7 @@ sub update {
     _updateWidgetColor($self, $cfg, $$self{gui}{colorBold}, 'bold color', $$cfg{'text color'} // '#cc62cc62cc62');
     $$self{gui}{cbBoldAsText}->set_active($$cfg{'bold color like text'} // 1);
     $$self{gui}{colorBold}->set_sensitive(! $$self{gui}{cbBoldAsText}->get_active);
-    $$self{gui}{fontTerminal}->set_font_name($$cfg{'terminal font'} // 'Monospace 9');
+    $$self{gui}{fontTerminal}->set_font_name($$cfg{'terminal font'} // 'DejaVu Sans Mono 11');
     $$self{gui}{comboCursorShape}->set_active($CURSOR_SHAPE{$$cfg{'cursor shape'} // 'block'});
     $$self{gui}{spCfgTerminalScrollback}->set_value($$cfg{'terminal scrollback lines'} // -2);
     $$self{gui}{spCfgTerminalTransparency}->set_value($$cfg{'terminal transparency'} // 0);

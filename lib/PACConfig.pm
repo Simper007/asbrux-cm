@@ -592,7 +592,7 @@ sub _setupCallbacks {
 
     # Layout signal
     _($self, 'comboLayout')->signal_connect('changed' => sub {
-        if (_($self, 'comboLayout')->get_active_text() eq 'Traditional') {
+        if ((_($self, 'comboLayout')->get_active_id() // '') eq 'Traditional') {
             _($self, 'frameTabsInMainWindow')->show();
             _($self, 'frameTabsInMainWindow')->show();
             _($self, 'cbCfgStartMainMaximized')->show();
@@ -965,6 +965,18 @@ sub _updateGUIPreferences {
     if (!defined $layout{$$cfg{'defaults'}{'layout'}}) {
         $layout{$$cfg{'defaults'}{'layout'}} = 0;
     }
+
+    # Keep machine-readable ids ('Traditional'/'Compact') while showing
+    # translated labels.  The rest of the code reads the id, never the label.
+    if (my $combo_layout = eval { _($self, 'comboLayout') }) {
+        my $current_layout = eval { $combo_layout->get_active_id() } // $$cfg{'defaults'}{'layout'} // 'Traditional';
+        eval {
+            $combo_layout->remove_all();
+            $combo_layout->append('Traditional', _t('Traditional'));
+            $combo_layout->append('Compact', _t('Compact'));
+            $combo_layout->set_active_id($current_layout);
+        };
+    }
     if (!defined $$cfg{'defaults'}{'bold is brigth'}) {
         $$cfg{'defaults'}{'bold is brigth'} = 0;
     }
@@ -1056,7 +1068,7 @@ sub _updateGUIPreferences {
     _($self, 'cbCfgShowFavOnUnity')->set_active($$cfg{'defaults'}{'show favourites in unity'});
     my $layout_idx = exists $layout{$$cfg{'defaults'}{'layout'}} ? $layout{$$cfg{'defaults'}{'layout'}} : 0;
     my $theme_key = $$cfg{'defaults'}{'theme'} // 'default';
-    _($self, 'comboLayout')->set_active($layout_idx);
+    _($self, 'comboLayout')->set_active_id($$cfg{'defaults'}{'layout'} // 'Traditional');
     # Robust theme selection: search combo entries by text instead of trusting index
     if (my $combo_theme = eval { _($self, 'comboTheme') }) {
         my $model = eval { $combo_theme->get_model }; my $iter = ($model && eval { $model->can('get_iter_first') }) ? $model->get_iter_first : undef;
@@ -1538,7 +1550,7 @@ sub _saveConfiguration {
     $$self{_CFG}{'defaults'}{'log timestamp'} = _($self, 'cbCfgLogTimestam')->get_active();
     $$self{_CFG}{'defaults'}{'allow more instances'} = _($self, 'cbCfgAllowMoreInstances')->get_active();
     $$self{_CFG}{'defaults'}{'show favourites in unity'} = _($self, 'cbCfgShowFavOnUnity')->get_active();
-    $$self{_CFG}{'defaults'}{'layout'} = _($self, 'comboLayout')->get_active_text();
+    $$self{_CFG}{'defaults'}{'layout'} = _($self, 'comboLayout')->get_active_id() // 'Traditional';
     $$self{_CFG}{'defaults'}{'theme'} = _($self, 'comboTheme')->get_active_text();
     if ($$self{_CFG}{'defaults'}{'theme'} eq 'system') {
         my $combo_sys = eval { _($self, 'comboSystemIconTheme') };

@@ -562,9 +562,9 @@ sub _buildGUI {
     $w{vbox}->pack_start($w{scroll}, 1, 1, 1);
 
     $w{keylist} = PACTree->new(
-        'Window'   => 'markup',
-        'Action'   => 'text',
-        'Keybind'  => 'text',
+        _t('Window')   => 'markup',
+        _t('Action')   => 'text',
+        _t('Keybind')  => 'text',
         'kbaction' => 'hidden',
         'pacwin'   => 'hidden',
     );

@@ -1335,7 +1335,7 @@ if (defined $METHOD) {
         } elsif ($PORT != 22) {
             $CONNECT_OPTS .= " --ssh=\"ssh -p $PORT\"";
         }
-        $connection_cmd = "$METHOD $CONNECT_OPTS ${USER}\@$IP";
+        $connection_cmd = "$METHOD $CONNECT_OPTS " . ($USER ? "${USER}\@$IP" : $IP);
         $connection_txt = $connection_cmd;
     } elsif (($METHOD =~ /^.*sftp.*$/) || ($METHOD eq 'SFTP')) {
         _setProxy('ssh');
@@ -1801,7 +1801,7 @@ if (defined $$CFG{'tmp'}{'xid'} && $$CFG{'tmp'}{'xid'} ne '') {
 }
 
 if (!$ENV{ASBRU_DEBUG}) {
-    PACLogger::log_start("Establishing $METHOD connection...");
+    PACLogger::log_start(sprintf(_t('Establishing %s connection...'), $METHOD));
 }
 # Validate SSH destination when applicable to avoid confusing ssh usage output
 if ($METHOD =~ /^(?:ssh|autossh)$/i) {

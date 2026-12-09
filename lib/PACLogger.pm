@@ -53,8 +53,9 @@ sub log_debug {
 sub log_start {
     my ($msg) = @_;
     my $emoji = PACUtils::emoji('🚀 ');
+    my $prefix = PACUtils::_t('START:');
     my $colored_msg = $USE_COLORS ? colored(['bright_magenta'], $msg) : $msg;
-    print STDERR "${emoji}START: ${colored_msg}\n";
+    print STDERR "${emoji}${prefix} ${colored_msg}\n";
 }
 
 1;

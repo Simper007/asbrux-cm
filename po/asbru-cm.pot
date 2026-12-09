@@ -6041,3 +6041,297 @@ msgstr ""
 #: res/asbru.glade:9567
 msgid "Keybindings"
 msgstr ""
+
+#: lib/PACUtils.pm:1868
+msgid "Renaming node <b>%s</b>"
+msgstr ""
+
+#: lib/PACUtils.pm:1873
+#, perl-format
+msgid "Adding new node into <b>%s</b>"
+msgstr ""
+
+#: lib/PACUtils.pm:1871
+msgid "ROOT"
+msgstr ""
+
+#: lib/PACUtils.pm:1771 lib/PACUtils.pm:1880
+msgid "Enter data"
+msgstr ""
+
+#: lib/PACUtils.pm:2588
+#, perl-format
+msgid "Connection with '%s'"
+msgstr ""
+
+#: lib/PACMain.pm:1872
+#, perl-format
+msgid "Connection group '%s'"
+msgstr ""
+
+#: lib/PACMain.pm:2336
+msgid "Quick Connection"
+msgstr ""
+
+#: lib/PACLogger.pm:44
+msgid "START:"
+msgstr ""
+
+#: lib/asbru_conn:1804
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr ""
+
+#: lib/PACTerminal.pm:473
+msgid "CONNECTING WITH"
+msgstr ""
+
+#: lib/PACTerminal.pm:473
+msgid "RECONNECTING WITH"
+msgstr ""
+
+#: lib/PACTerminal.pm:471
+msgid "LAUNCHING"
+msgstr ""
+
+#: lib/PACTerminal.pm:471
+msgid "RELAUNCHING"
+msgstr ""
+
+#: lib/PACTerminal.pm:485
+msgid "attempt:"
+msgstr ""
+
+#: lib/PACTerminal.pm:1825
+msgid "DISCONNECTED (PRESS <ENTER> TO RECONNECT)"
+msgstr ""
+
+#: lib/PACTerminal.pm:1829
+msgid "THIS CONNECTION IS NOT AVAILABLE ANYMORE"
+msgstr ""
+
+#: lib/PACTerminal.pm:1831
+msgid "EXECUTION FINISHED (PRESS <ENTER> TO EXECUTE AGAIN)"
+msgstr ""
+
+#: lib/PACTerminal.pm:2971
+msgid "CONNECTED"
+msgstr ""
+
+#: lib/PACTerminal.pm:2971
+msgid "DISCONNECTED"
+msgstr ""
+
+#: lib/PACTerminal.pm:2971
+msgid "CONNECTING"
+msgstr ""
+
+#: lib/PACTerminal.pm:2971
+msgid "DISCONNECTING"
+msgstr ""
+
+#: lib/PACTerminal.pm:2986
+msgid "(... older status skipped...)"
+msgstr ""
+
+#: lib/PACTerminal.pm:2993
+#, perl-format
+msgid "[IN CLUSTER: %s] - Status: %s"
+msgstr ""
+
+#: lib/PACTerminal.pm:2995
+#, perl-format
+msgid "Status: %s"
+msgstr ""
+
+msgid "Favourites Tree"
+msgstr ""
+
+msgid "History Tree"
+msgstr ""
+
+msgid "Clusters Tree"
+msgstr ""
+
+msgid "Connections Tree"
+msgstr ""
+
+msgid "Main Window"
+msgstr ""
+
+msgid "Action"
+msgstr ""
+
+msgid "Keybind"
+msgstr ""
+
+msgid "Add connection to favourites"
+msgstr ""
+
+msgid "Close all tabs"
+msgstr ""
+
+msgid "Close current Tab"
+msgstr ""
+
+msgid "Close disconnected sessions"
+msgstr ""
+
+msgid "Collapse tree completely"
+msgstr ""
+
+msgid "Connect selected node"
+msgstr ""
+
+msgid "Copy selection to clipboard"
+msgstr ""
+
+msgid "Disconnect Terminal"
+msgstr ""
+
+msgid "Edit selected node"
+msgstr ""
+
+msgid "Exit Ásbrú"
+msgstr ""
+
+msgid "Expand tree completely"
+msgstr ""
+
+msgid "Find Terminal"
+msgstr ""
+
+msgid "Find in connection tree"
+msgstr ""
+
+msgid "Go full screen"
+msgstr ""
+
+msgid "Got to Info Tab"
+msgstr ""
+
+msgid "Guess hostname"
+msgstr ""
+
+msgid "Last focused Tab"
+msgstr ""
+
+msgid "Next Tab"
+msgstr ""
+
+msgid "Open SFTP session"
+msgstr ""
+
+msgid "Open a local shell"
+msgstr ""
+
+msgid "Paste and regex delete"
+msgstr ""
+
+msgid "Paste clipboard into terminal"
+msgstr ""
+
+msgid "Paste selection into terminal"
+msgstr ""
+
+msgid "Paste terminal password"
+msgstr ""
+
+msgid "Previous Tab"
+msgstr ""
+
+msgid "Remove connection from favourites"
+msgstr ""
+
+msgid "Remove terminal from cluster"
+msgstr ""
+
+msgid "Rename node"
+msgstr ""
+
+msgid "Reset Terminal"
+msgstr ""
+
+msgid "Reset Terminal and Clear window"
+msgstr ""
+
+msgid "Restart connection (close and start)"
+msgstr ""
+
+msgid "Send Cisco interrupt keypress"
+msgstr ""
+
+msgid "Show the Info tab"
+msgstr ""
+
+msgid "Show/Hide connections list"
+msgstr ""
+
+msgid "Start Terminal"
+msgstr ""
+
+msgid "Toggle protection"
+msgstr ""
+
+msgid "Zoom in text"
+msgstr ""
+
+msgid "Zoom out text"
+msgstr ""
+
+msgid "Zoom reset text"
+msgstr ""
+
+msgid "Traditional"
+msgstr ""
+
+msgid "Compact"
+msgstr ""
+
+msgid "License"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Website"
+msgstr ""
+
+msgid "Copyright © 2025 Anton Isaiev"
+msgstr ""
+
+msgid "Copyright © 2017-2022 Ásbrú Connection Manager team"
+msgstr ""
+
+msgid "Copyright © 2010-2016 David Torrejón Vaquerizas"
+msgstr ""
+
+msgid "Ásbrú Connection Manager (Modernized Fork)"
+msgstr ""
+
+msgid "Copyright © 2025 Anton Isaiev <totoshko88@gmail.com>"
+msgstr ""
+
+msgid "Copyright © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>"
+msgstr ""
+
+msgid "This program is free software: you can redistribute it and/or modify\nit under the terms of the GNU General Public License as published by\nthe Free Software Foundation, either version 3 of the License, or\n(at your option) any later version."
+msgstr ""
+
+msgid "This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details."
+msgstr ""
+
+msgid "You should have received a copy of the GNU General Public License\nalong with this program.  If not, see <http://www.gnu.org/licenses/>."
+msgstr ""
+
+msgid "Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland"
+msgstr ""
+
+msgid "GitHub: https://github.com/totoshko88/asbru-cm"
+msgstr ""
+
+msgid "Features: KeePassXC integration, session recording, modern UI themes"
+msgstr ""
+
+msgid "SPAWNED: %s"
+msgstr ""

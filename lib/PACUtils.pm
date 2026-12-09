@@ -109,6 +109,15 @@ use vars qw($VERSION @ISA @EXPORT @EXPORT_OK);
 
 my %_WHICH_CACHE;
 
+sub _currentUsername {
+    my $user = $ENV{'USER'} || $ENV{'LOGNAME'} || $ENV{'USERNAME'};
+    if (!$user) {
+        my ($name) = getpwuid($<);
+        $user = $name if defined $name;
+    }
+    return $user // '';
+}
+
 sub which_cached {
     my $bin = shift // return undef;
     return $_WHICH_CACHE{$bin} if exists $_WHICH_CACHE{$bin};
@@ -282,6 +291,7 @@ require Exporter;
     _setWindowPaintable
     _setDefaultRGBA
     _doShellEscape
+    _currentUsername
 ); # Functions/variables to export
 
 @EXPORT_OK  = qw();
@@ -418,14 +428,19 @@ our $DEFAULT_REMOTEHOSTCHANGED_PROMPT = '.*ffending .*key in (.+?)\:(\d+).*';
 # compiled from po/*.po.
 our $TEXT_DOMAIN = 'asbru-cm';
 # Locale::gettext is optional: without it the interface stays in English.
-our $LOCALE_DIR = -d "$RealBin/res/locale" ? "$RealBin/res/locale" : '/usr/share/locale';
+our $LOCALE_DIR =
+    -d "$RealBin/res/locale"      ? "$RealBin/res/locale" :
+    -d "$RealBin/../res/locale"   ? "$RealBin/../res/locale" :
+                                    '/usr/share/locale';
 our $HAS_GETTEXT = eval { require Locale::gettext; 1 } // 0;
 if ($HAS_GETTEXT) {
     Locale::gettext::bindtextdomain($TEXT_DOMAIN, $LOCALE_DIR);
     Locale::gettext::bind_textdomain_codeset($TEXT_DOMAIN, 'UTF-8');
     # Activate the user's locale now: asbru-cm overrides LANG for its child
     # processes, which would otherwise leave the interface in English.
-    setlocale(LC_ALL, '');
+    # Helper processes receive the original locale in ASBRU_UI_LANG.
+    my $ui_locale = $ENV{'ASBRU_UI_LANG'} // '';
+    setlocale(LC_ALL, $ui_locale ne '' ? $ui_locale : '');
 }
 
 # END: Define GLOBAL CLASS variables
@@ -1014,9 +1029,8 @@ sub _getMethods {
             if (! _($self, 'entryIP')->get_chars(0, -1)) {
                 push(@faults, 'IP/Hostname cannot be empty');
             }
-            if (_($self, 'rbCfgAuthUserPass')->get_active() && !_($self, 'entryUser')->get_chars(0, -1)) {
-                push(@faults, 'User name cannot be empty if User/Password authentication method selected');
-            }
+            # User name is optional: when left empty the current local user
+            # name is used (ssh does the same when no user is supplied).
 
             return @faults;
         },
@@ -1768,7 +1782,7 @@ sub _wEnterValue {
         $stock_icon = 'asbru-help';
     }
     # Create the dialog window,
-    $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME : Enter data", $parent, 'modal');
+    $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME : " . _t('Enter data'), $parent, 'modal');
     my $btn_cancel = Gtk3::Button->new(); $btn_cancel->set_image(_createIcon('window-close-symbolic','gtk-cancel')); $btn_cancel->set_always_show_image(1); $btn_cancel->set_label(_t('Cancel')); my $btn_ok = Gtk3::Button->new(); $btn_ok->set_image(_createIcon('emblem-ok-symbolic','gtk-ok')); $btn_ok->set_always_show_image(1); $btn_ok->set_label(_t('OK')); $w{window}{data}->add_action_widget($btn_cancel,'cancel'); $w{window}{data}->add_action_widget($btn_ok,'ok');
     # and setup some dialog properties.
     $w{window}{data}->set_decorated(0);
@@ -1863,12 +1877,13 @@ sub _wAddRenameNode {
         $name = $$cfg{'environments'}{$uuid}{'name'};
         $parent_name = $$cfg{'environments'}{$$cfg{'environments'}{$uuid}{'parent'}}{'name'} // '';
         $title = $$cfg{'environments'}{$uuid}{'title'};
-        $lblup = "Renaming node <b>@{[__($name)]}</b>";
+        $lblup = sprintf(_t('Renaming node <b>%s</b>'), __($name));
     } elsif ($action eq 'add') {
         $name = '';
         $parent_name = $$cfg{'environments'}{$uuid}{'name'};
         $title = $uuid eq '__PAC__ROOT__' || ! $$cfg{defaults}{'append group name'} ? '' : ($parent_name eq '' ? '' : " - $parent_name");
-        $lblup = "Adding new node into <b>" . ($uuid eq '__PAC__ROOT__' ? 'ROOT' : __($parent_name)) . "</b>";
+        my $parent_label = $uuid eq '__PAC__ROOT__' ? _t('ROOT') : __($parent_name);
+        $lblup = sprintf(_t('Adding new node into <b>%s</b>'), $parent_label);
     }
 
     my %w;
@@ -1876,7 +1891,7 @@ sub _wAddRenameNode {
     my $new_title;
 
     # Create the dialog window,
-    $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME : Enter data", $PACMain::FUNCS{_MAIN}{_GUI}{main}, 'modal');
+    $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME : " . _t('Enter data'), $PACMain::FUNCS{_MAIN}{_GUI}{main}, 'modal');
     my $btn_cancel2 = Gtk3::Button->new(); $btn_cancel2->set_image(_createIcon('window-close-symbolic','gtk-cancel')); $btn_cancel2->set_always_show_image(1); $btn_cancel2->set_label(_t('Cancel')); my $btn_ok2 = Gtk3::Button->new(); $btn_ok2->set_image(_createIcon('emblem-ok-symbolic','gtk-ok')); $btn_ok2->set_always_show_image(1); $btn_ok2->set_label(_t('OK')); $w{window}{data}->add_action_widget($btn_cancel2,'cancel'); $w{window}{data}->add_action_widget($btn_ok2,'ok');
     # and setup some dialog properties.
     $w{window}{data}->set_decorated(0);
@@ -2380,7 +2395,13 @@ sub _cfgSanityCheck {
     $$cfg{'defaults'}{'terminal backspace'} //= 'auto';
     $$cfg{'defaults'}{'terminal transparency'} //= 0;
     $$cfg{'defaults'}{'terminal support transparency'} //= $$cfg{'defaults'}{'terminal transparency'} > 0;
-    $$cfg{'defaults'}{'terminal font'} //= 'Monospace 9';
+    # DejaVu Sans Mono renders both Cyrillic and Latin and is available on
+    # virtually every Linux distribution.
+    $$cfg{'defaults'}{'terminal font'} //= 'DejaVu Sans Mono 11';
+    # Migrate the old cramped default so existing configurations also benefit.
+    if (($$cfg{'defaults'}{'terminal font'} // '') =~ /^\s*monospace\s+9\s*$/i) {
+        $$cfg{'defaults'}{'terminal font'} = 'DejaVu Sans Mono 11';
+    }
     $$cfg{'defaults'}{'terminal character encoding'} //= 'UTF-8';
     $$cfg{'defaults'}{'terminal scrollback lines'} //= 5000;
     $$cfg{'defaults'}{'terminal windows hsize'} //= 800;
@@ -2523,7 +2544,7 @@ sub _cfgSanityCheck {
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'password prompt'} //= $DEFAULT_PASSWORD_PROMPT;
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'cursor shape'} //= 'block';
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'open in tab'} //= 1;
-    $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'terminal font'} //= 'Monospace 9';
+    $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'terminal font'} //= 'DejaVu Sans Mono 11';
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'terminal backspace'} //= 'auto';
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'terminal select words'} //= '-.:_/';
     $$cfg{'environments'}{'__PAC_SHELL__'}{'terminal options'}{'terminal character encoding'} //= 'UTF-8';
@@ -2585,7 +2606,21 @@ sub _cfgSanityCheck {
 
         $$cfg{'environments'}{$uuid}{'_protected'} //= 0;
         $$cfg{'environments'}{$uuid}{'parent'} //= '__PAC__ROOT__';
-        $$cfg{'environments'}{$uuid}{'description'} //= "Connection with '$$cfg{'environments'}{$uuid}{'name'}'";
+        $$cfg{'environments'}{$uuid}{'description'} //= sprintf(_t("Connection with '%s'"), $$cfg{'environments'}{$uuid}{'name'});
+
+        # Older versions always stored the English default text.  Translate it
+        # on load so existing connections also show a localized description.
+        my $auto_name = $$cfg{'environments'}{$uuid}{'name'};
+        my $auto_desc = $$cfg{'environments'}{$uuid}{'description'};
+        if (defined $auto_desc && defined $auto_name) {
+            my $localized_conn  = sprintf(_t("Connection with '%s'"), $auto_name);
+            my $localized_group = sprintf(_t("Connection group '%s'"), $auto_name);
+            if ($auto_desc eq "Connection with '$auto_name'" && $localized_conn ne $auto_desc) {
+                $$cfg{'environments'}{$uuid}{'description'} = $localized_conn;
+            } elsif ($auto_desc eq "Connection group '$auto_name'" && $localized_group ne $auto_desc) {
+                $$cfg{'environments'}{$uuid}{'description'} = $localized_group;
+            }
+        }
         $$cfg{'environments'}{$uuid}{'title'} //= $$cfg{'environments'}{$uuid}{'name'};
         $$cfg{'environments'}{$uuid}{'ip'} //= '';
         $$cfg{'environments'}{$uuid}{'port'} = defined $$cfg{'environments'}{$uuid}{'port'} ? $$cfg{'environments'}{$uuid}{'port'} || '0' : 22;
@@ -2820,7 +2855,7 @@ sub _cfgSanityCheck {
             $$cfg{'environments'}{$uuid}{'terminal options'}{'password prompt'} = $DEFAULT_PASSWORD_PROMPT;
             $$cfg{'environments'}{$uuid}{'terminal options'}{'cursor shape'}  = 'block';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'open in tab'} = 1;
-            $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} = 'Monospace 9';
+            $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} = 'DejaVu Sans Mono 11';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal select words'} = '-.:_/';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal backspace'} = 'auto';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal character encoding'} = 'UTF-8';
@@ -2843,7 +2878,7 @@ sub _cfgSanityCheck {
             $$cfg{'environments'}{$uuid}{'terminal options'}{'password prompt'} //= $DEFAULT_PASSWORD_PROMPT;
             $$cfg{'environments'}{$uuid}{'terminal options'}{'cursor shape'} //= 'block';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'open in tab'} //= 1;
-            $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} //= 'Monospace 9';
+            $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} //= 'DejaVu Sans Mono 11';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal select words'} //= '-.:_/';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal backspace'} //= 'auto';
             $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal character encoding'} //= 'UTF-8';
@@ -2858,6 +2893,11 @@ sub _cfgSanityCheck {
             $$cfg{'environments'}{$uuid}{'terminal options'}{'timeout connect'} //= 40;
             $$cfg{'environments'}{$uuid}{'terminal options'}{'use personal settings'} //= 0;
             $$cfg{'environments'}{$uuid}{'terminal options'}{'audible bell'} //= 0;
+        }
+
+        # Upgrade the old default font saved by older versions.
+        if (($$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} // '') =~ /^\s*monospace\s+9\s*$/i) {
+            $$cfg{'environments'}{$uuid}{'terminal options'}{'terminal font'} = 'DejaVu Sans Mono 11';
         }
     }
 
@@ -4104,6 +4144,11 @@ sub _getSelectedRows {
 sub _vteFeed {
     my $vte = shift;
     my $str = shift;
+
+    # VTE expects raw UTF-8 bytes; translated strings are Perl character
+    # strings, so encode them before unpacking to bytes.
+    utf8::encode($str) if utf8::is_utf8($str);
+
     my @arr = unpack ('C*', $str);
     $vte->feed(\@arr);
 }

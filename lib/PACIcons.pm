@@ -41,6 +41,7 @@ use Gtk3 '-init';
 our @EXPORT = qw(
     icon_image
     clear_cache
+    set_theme_dir
     get_icon_theme
     has_icon
     load_icon_from_theme
@@ -53,6 +54,50 @@ our @EXPORT = qw(
 our $ICON_CACHE = {};
 our $THEME_CACHE = {};
 our $ICON_THEME = undef;
+our $THEME_DIR = undef;
+our %FILE_INDEX = ();
+
+# Logical names that do not map 1:1 to a bundled file name.  They are used
+# before falling back to the system icon theme (modern Adwaita only ships
+# symbolic variants for many legacy names).
+our %ICON_FILE_ALIASES = (
+    'add' => 'asbru-node-add',
+    'delete' => 'asbru-node-del',
+    'edit' => 'gtk-edit',
+    'search' => 'gtk-find',
+    'find' => 'gtk-find',
+    'connect' => 'asbru-quick-connect',
+    'quick' => 'asbru-quick-connect',
+    'group' => 'asbru-group',
+    'folder' => 'asbru-group',
+    'cluster' => 'asbru-cluster-manager2',
+    'favourite_on' => 'asbru-favourite-on',
+    'favourite_off' => 'asbru-favourite-off',
+    'history' => 'asbru-history',
+    'preferences' => 'asbru-preferences',
+    'settings' => 'asbru-preferences',
+    'help' => 'asbru-help',
+    'scripts' => 'asbru-script',
+    'shell' => 'asbru-shell',
+    'keepass' => 'asbru-keepass',
+    'protected' => 'asbru-protected',
+    'buttonbar_show' => 'asbru-buttonbar-show',
+    'buttonbar_hide' => 'asbru-buttonbar-hide',
+    'previous' => 'go-previous',
+    'next' => 'go-next',
+
+    # Connection method labels keep spaces/slashes, while the bundled files
+    # use short underscore names.
+    'asbru-method-WebDAV' => 'asbru-method-cadaver',
+    'asbru-method-IBM 3270/5250' => 'asbru-method-3270',
+    'asbru-method-Serial (cu)' => 'asbru-method-cu',
+    'asbru-method-Serial (remote-tty)' => 'asbru-method-remote-tty',
+    'asbru-method-Generic Command' => 'asbru-method-generic',
+    'asbru-method-RDP (Windows)' => 'asbru-method-rdesktop',
+    'asbru-method-RDP (rdesktop)' => 'asbru-method-rdesktop',
+    'asbru-method-RDP (xfreerdp)' => 'asbru-method-rdesktop',
+    'asbru-method-VNC' => 'asbru-method-vncviewer',
+);
 
 # Icon mappings - logical name to system icon name
 our %ICON_MAP = (
@@ -196,6 +241,29 @@ sub clear_cache {
     $ICON_CACHE = {};
     $THEME_CACHE = {};
     $ICON_THEME = undef;
+    %FILE_INDEX = ();
+}
+
+=head2 set_theme_dir($directory, %options)
+
+Points PACIcons at the directory that contains the bundled Asbru icon files
+(SVG/PNG).  This is required because GTK icon factories are not visible to
+Gtk3::IconTheme lookups, so asbru-* names would otherwise fall back to the
+generic "image-missing" icon.
+
+=cut
+
+sub set_theme_dir {
+    my ($dir, %opts) = @_;
+
+    return 0 unless defined $dir && length $dir && -d $dir;
+    return 1 if defined $THEME_DIR && $THEME_DIR eq $dir && !$opts{'force'};
+
+    $THEME_DIR = $dir;
+    %FILE_INDEX = ();
+    $ICON_CACHE = {};
+
+    return 1;
 }
 
 =head2 get_icon_theme()
@@ -272,9 +340,14 @@ sub load_icon_from_theme {
     
     my $pixbuf;
     eval {
-        # First try to check if icon exists to avoid warnings
-        if ($theme->has_icon($icon_name)) {
-            $pixbuf = $theme->load_icon($icon_name, $size, 'GTK_ICON_LOOKUP_USE_BUILTIN');
+        # Modern Adwaita only provides symbolic variants for many legacy
+        # icon names, so try both the plain and the -symbolic name.
+        my @names = ($icon_name);
+        push @names, "$icon_name-symbolic" unless $icon_name =~ /-symbolic$/;
+        foreach my $name (@names) {
+            next unless $theme->has_icon($name);
+            $pixbuf = $theme->load_icon($name, $size, 'GTK_ICON_LOOKUP_USE_BUILTIN');
+            last if $pixbuf;
         }
     };
     
@@ -317,6 +390,64 @@ sub get_fallback_icon {
 
 ###################################################################
 # Private Functions
+
+sub _norm_icon_name {
+    my ($name) = @_;
+    return '' unless defined $name && length $name;
+
+    $name = lc $name;
+    $name =~ s/\.(?:svg|png)$//i;
+    $name =~ s/[\s_\-]+//g;
+    $name =~ s/\d+x\d+$//;   # e.g. asbru_group_add_16x16 -> asbrugroupadd
+    $name =~ s/[^\w]//g;
+
+    return $name;
+}
+
+sub _build_file_index {
+    return if %FILE_INDEX;
+    return unless defined $THEME_DIR && -d $THEME_DIR;
+
+    my $dh;
+    return unless opendir($dh, $THEME_DIR);
+
+    while (my $file = readdir($dh)) {
+        next unless $file =~ /\.(?:svg|png)$/i;
+        my $key = _norm_icon_name($file);
+        next unless $key;
+
+        # Prefer SVG (scales cleanly) over PNG for the same logical name.
+        if (!exists $FILE_INDEX{$key} || $file =~ /\.svg$/i) {
+            $FILE_INDEX{$key} = "$THEME_DIR/$file";
+        }
+    }
+    closedir($dh);
+
+    return;
+}
+
+sub _find_theme_file {
+    my ($name) = @_;
+    return undef unless defined $name && length $name;
+
+    _build_file_index();
+    return undef unless %FILE_INDEX;
+
+    my @candidates = ($name);
+    push @candidates, $ICON_FILE_ALIASES{$name} if $ICON_FILE_ALIASES{$name};
+    push @candidates, $ICON_MAP{$name} if $ICON_MAP{$name};
+
+    foreach my $candidate (@candidates) {
+        my $key = _norm_icon_name($candidate);
+        next unless $key;
+        return $FILE_INDEX{$key} if $FILE_INDEX{$key};
+
+        # Allow "favourite-on" style names to find "asbru_favourite_on.svg"
+        return $FILE_INDEX{"asbru$key"} if $FILE_INDEX{"asbru$key"};
+    }
+
+    return undef;
+}
 
 sub _create_icon_pixbuf {
     my ($logical_name, $fallback_name, $size) = @_;
@@ -368,10 +499,18 @@ sub _create_icon_pixbuf {
         push @icon_candidates, @{$generic_fallbacks{$logical_name}};
     }
     
-    # Try each candidate
+    # Try each candidate.  Bundled files come first so Asbru icons look the
+    # same on every desktop and do not depend on a legacy icon theme name.
     my $pixbuf;
     foreach my $candidate (@icon_candidates) {
         next unless $candidate;
+
+        my $file = _find_theme_file($candidate);
+        if ($file) {
+            $pixbuf = eval { Gtk3::Gdk::Pixbuf->new_from_file_at_scale($file, $icon_size, $icon_size, 0); };
+            last if $pixbuf;
+        }
+
         $pixbuf = load_icon_from_theme($candidate, $icon_size);
         last if $pixbuf;
     }
