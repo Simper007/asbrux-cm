@@ -21,8 +21,9 @@ LANG=ru_RU.UTF-8 asbru-cm
 ```
 
 `PACUtils.pm` calls `setlocale()` while the original environment is still
-intact; the main script later forces `LANG=en_US.UTF-8` only for the child
-processes it spawns (terminals, ssh, ...). Russian (`po/ru.po`) and Italian
+intact; the main script later forces `LANG` to an installed UTF-8 locale
+(preferring `C.UTF-8`) for the child processes it spawns (terminals, ssh, ...),
+so command output parsing stays language independent without locale warnings. Russian (`po/ru.po`) and Italian
 (`po/it.po`) catalogs are included.
 
 ## Updating

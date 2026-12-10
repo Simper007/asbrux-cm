@@ -695,8 +695,11 @@ sub start {
         }
         # LC_ALL only if non-empty
         if (defined $ENV{LC_ALL} && $ENV{LC_ALL} ne '') { $spawn_env .= " LC_ALL='$ENV{LC_ALL}'"; }
-        # Ensure LANG always has a sane default to avoid locale warnings
-        if (index($spawn_env, " LANG=") < 0) { $spawn_env .= " LANG='C.UTF-8'"; }
+        # Ensure LANG always has a sane installed default to avoid locale warnings
+        if (index($spawn_env, " LANG=") < 0) {
+            my $child_lang = $ENV{'ASBRU_CHILD_LANG'} // 'C.UTF-8';
+            $spawn_env .= " LANG='$child_lang'";
+        }
     # Finally, set the merged LD_LIBRARY_PATH (CORE first)
     if ($ld_child ne '') { $spawn_env .= " LD_LIBRARY_PATH='$ld_child'"; }
     }
@@ -2988,10 +2991,25 @@ sub _statusLabel {
         'DISCONNECTED' => _t('DISCONNECTED'),
         'CONNECTING' => _t('CONNECTING'),
         'DISCONNECTING' => _t('DISCONNECTING'),
+        'HIDE_TERMINAL' => _t('Terminal hidden'),
+        'UNHIDE_TERMINAL' => _t('Terminal shown'),
+        'RESTART' => _t('Restarting...'),
     );
 
+    if ($status =~ /^SPAWNING:(.*)$/s) {
+        return sprintf(_t('SPAWNING: %s'), $1);
+    }
     if ($status =~ /^SPAWNED:'(.*?)'\s*\(PID:\d+\)$/s) {
         return sprintf(_t('SPAWNED: %s'), $1);
+    }
+    if ($status =~ /^CHAIN:(.+?):(.+?):/) {
+        return sprintf(_t('Expect / Execute: %s / %s'), $1, $2);
+    }
+    if ($status =~ /^EXPECT:WAITING:(.+)$/s) {
+        return sprintf(_t("Expecting '%s'"), $1);
+    }
+    if ($status =~ /^WENTER\|/) {
+        return _t('Waiting for input');
     }
 
     return exists $known{$status} ? $known{$status} : $status;

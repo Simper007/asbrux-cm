@@ -132,15 +132,14 @@ BEGIN {
 
         # GTK applies the environment locale when it initializes, so put the
         # chosen language into LANG and drop the LC_* overrides that would
-        # otherwise win over it.  The main program later forces LANG to
-        # en_US.UTF-8 for child processes.  Validate the locale name first so
-        # a missing locale does not leave the GUI in the C locale.
+        # otherwise win over it.  Validate the locale name first so a missing
+        # locale does not leave the GUI in the C locale.
         require POSIX;
         my @candidates = ($target);
         push(@candidates, 'ru_RU.utf8') if $code eq 'ru';
         push(@candidates, 'it_IT.utf8') if $code eq 'it';
         push(@candidates, 'en_US.UTF-8', 'en_US.utf8');
-        push(@candidates, 'C.UTF-8');
+        push(@candidates, 'C.UTF-8', 'C.utf8');
         my $chosen;
         for my $loc (@candidates) {
             next if !defined $loc || $loc eq '';
@@ -148,12 +147,25 @@ BEGIN {
         }
         $chosen //= 'C.UTF-8';
 
+        # Child processes (asbru_conn and the commands it spawns) must receive
+        # an installed UTF-8 locale as well, otherwise Perl and GTK print
+        # "Setting locale failed" warnings on every connection.  Prefer C.UTF-8
+        # so command output parsing stays language independent.
+        my $child_locale;
+        for my $loc ('C.UTF-8', 'C.utf8', 'en_US.UTF-8', 'en_US.utf8') {
+            if (POSIX::setlocale(POSIX::LC_ALL(), $loc)) { $child_locale = $loc; last; }
+        }
+        # Restore the GUI locale (the probe above changed it).
+        POSIX::setlocale(POSIX::LC_ALL(), $chosen);
+        $child_locale //= $chosen;
+
         delete $ENV{$_} foreach grep { /^LC_/ } keys %ENV;
         # LANGUAGE would override the locale chosen above (and would also
         # leak into ssh, translating its diagnostics); drop it.
         delete $ENV{'LANGUAGE'};
         $ENV{'LANG'} = $chosen;
         $ENV{'ASBRU_UI_LANG'} = $chosen;
+        $ENV{'ASBRU_CHILD_LANG'} = $child_locale;
     }
 
     # Workaround to unexpected SSH disconnections due to wrong handling of the WINCH event in some Gnome versions
@@ -207,7 +219,7 @@ our $CFG_FILE_OLD   = "pac.yml";
 our $CFG_FILE       = "$CFG_DIR/$CFG_FILE_NAME";
 our $BACKUP_DIR     = "bak";
 our $APP_NAME       = PACUtils::_appName();
-our $ASBRU_LANG     = 'en_US.UTF-8'; # forced LANG for child processes; the GUI uses the user's locale
+our $ASBRU_LANG     = $ENV{'ASBRU_CHILD_LANG'} // 'C.UTF-8'; # forced LANG for child processes; the GUI uses the user's locale
 our $ASBRU;
 our $VERBOSE        = 0;
 # END: Define GLOBAL variables
@@ -237,8 +249,8 @@ foreach my $arg (@ARGV) {
 # Report the interface language chosen above (see the BEGIN block).
 print STDERR "INFO: Interface language '$ENV{'ASBRU_LANGUAGE'}', forcing child LANG to ${ASBRU_LANG}\n";
 # Keep the user's locale for helper processes (asbru_conn) that print
-# user-facing messages; LANG itself is forced to C/English below so command
-# output parsing stays stable.
+# user-facing messages; LANG itself is forced to an installed UTF-8 locale
+# below so command output parsing stays stable and no locale warnings appear.
 $ENV{'ASBRU_UI_LANG'} = $ENV{'LC_ALL'} || $ENV{'LC_MESSAGES'} || $ENV{'LANG'} || ''
     if !defined $ENV{'ASBRU_UI_LANG'} || $ENV{'ASBRU_UI_LANG'} eq '';
 $ENV{'LANG'} = $ASBRU_LANG;

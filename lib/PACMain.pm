@@ -860,7 +860,7 @@ sub _initGUI {
 
     # Create "Add Group" button (symbolic)
     $$self{_GUI}{groupAddBtn} = create_button();
-    $$self{_GUI}{groupAddBtn}->set_image(PACIcons::icon_image('folder','asbru-group-add'));
+    $$self{_GUI}{groupAddBtn}->set_image(PACIcons::icon_image('asbru-group-add'));
     $$self{_GUI}{hbuttonbox1}->pack_start($$self{_GUI}{groupAddBtn}, 1, 1, 0);
     $$self{_GUI}{groupAddBtn}->set('can-focus' => 0);
     $$self{_GUI}{groupAddBtn}->get_style_context()->add_class("button-cp");
@@ -914,7 +914,7 @@ sub _initGUI {
     
     # Fix GTK critical error: ensure icon has no parent before packing
     eval {
-        my $tree_icon = PACIcons::icon_image('folder','asbru-treelist');
+        my $tree_icon = PACIcons::icon_image('asbru-tab');
         if ($tree_icon) {
             # Check if icon already has a parent and remove it if necessary
             if (my $parent = $tree_icon->get_parent()) {
@@ -1090,7 +1090,7 @@ sub _initGUI {
     if ($$self{_CFG}{'defaults'}{'layout'} ne 'Compact') {
         $$self{_GUI}{btneditclu} = create_button(_t(' Manage Clusters'));
         $$self{_GUI}{vboxclu}->pack_start($$self{_GUI}{btneditclu}, 0, 1, 0);
-    $$self{_GUI}{btneditclu}->set_image(PACIcons::icon_image('group','asbru-cluster-manager2'));
+    $$self{_GUI}{btneditclu}->set_image(PACIcons::icon_image('asbru-cluster-manager2'));
         $$self{_GUI}{btneditclu}->set('can-focus', 0);
     }
 
@@ -1101,7 +1101,7 @@ sub _initGUI {
     
     # Fix GTK critical error for cluster icon
     eval {
-        my $clu_icon = PACIcons::icon_image('group','asbru-cluster-manager');
+        my $clu_icon = PACIcons::icon_image('asbru-cluster-manager');
         if ($clu_icon) {
             if (my $parent = $clu_icon->get_parent()) {
                 $parent->remove($clu_icon);
@@ -1181,7 +1181,7 @@ sub _initGUI {
         $$self{_GUI}{clusterBtn} = create_button(_t('Clusters'));
     }
     $$self{_GUI}{hboxclusters}->pack_start($$self{_GUI}{clusterBtn}, 1, 1, 0);
-    $$self{_GUI}{clusterBtn}->set_image(PACIcons::icon_image('group','asbru-cluster-manager2'));
+    $$self{_GUI}{clusterBtn}->set_image(PACIcons::icon_image('asbru-cluster-manager2'));
     $$self{_GUI}{clusterBtn}->set('can-focus' => 0);
     $$self{_GUI}{clusterBtn}->set_tooltip_text(_t('Open the Clusters Administration Console'));
 
@@ -1296,7 +1296,7 @@ sub _initGUI {
 
     # Create "Hide command panel" button
     $$self{_GUI}{showConnBtn} = Gtk3::ToggleButton->new();
-    $$self{_GUI}{showConnBtn}->set_image(PACIcons::icon_image('folder','asbru-treelist'));
+    $$self{_GUI}{showConnBtn}->set_image(PACIcons::icon_image('asbru-treelist'));
     $$self{_GUI}{showConnBtn}->set_active(1);
     $$self{_GUI}{showConnBtn}->set('can-focus' => 0);
     $$self{_GUI}{showConnBtn}->set_tooltip_text(_t('Show/Hide connections tree panel'));
@@ -3889,12 +3889,7 @@ sub _translateAboutDialog {
 
     if ($widget->isa('Gtk3::RadioButton')) {
         my $text = _aboutWidgetText($widget);
-        if ($text =~ /^(?:Credits|Авторы|Благодарности|Участники)$/i) {
-            # The Credits page is empty for this application: remove its tab.
-            $widget->set_no_show_all(1);
-            $widget->hide();
-            return;
-        } elsif ($text =~ /^(?:About|О программе)$/i) {
+        if ($text =~ /^(?:About|О программе)$/i) {
             _aboutSetLabelText($widget, _t('About'));
         } elsif ($text =~ /^(?:License|Лицензия)$/i) {
             _aboutSetLabelText($widget, _t('License'));
@@ -3918,6 +3913,37 @@ sub _translateAboutDialog {
             _translateAboutDialog($child);
         }
     }
+}
+
+sub _removeAboutCredits {
+    my $widget = shift;
+    return 0 unless $widget;
+
+    # GtkAboutDialog uses a GtkStack plus a GtkStackSwitcher.  It always
+    # creates the three pages About, Credits and License; the Credits page is
+    # empty here because no authors/credits are configured.  Remove the middle
+    # page before show_all(): GtkStackSwitcher drops its matching button too.
+    my $stack;
+    my $find_stack;
+    $find_stack = sub {
+        my $w = shift;
+        return if $stack || !$w;
+        if ($w->isa('Gtk3::Stack')) {
+            $stack = $w;
+            return;
+        }
+        if ($w->isa('Gtk3::Container')) {
+            $find_stack->($_) for $w->get_children;
+        }
+    };
+    $find_stack->($widget);
+    return 0 unless $stack;
+
+    my @pages = $stack->get_children;
+    return 0 unless @pages == 3;
+    eval { $stack->remove($pages[1]); };
+
+    return 1;
 }
 
 sub _showAboutWindow {
@@ -3956,6 +3982,9 @@ sub _showAboutWindow {
     $dialog->set_license($license_txt);
     $dialog->set_wrap_license(1);
     $dialog->set_default_size(640, 480);
+
+    # Drop the empty "Credits" page before it is shown.
+    _removeAboutCredits($dialog);
 
     $dialog->show_all();
     _translateAboutDialog($dialog);
