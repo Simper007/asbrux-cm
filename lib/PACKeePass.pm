@@ -390,6 +390,7 @@ sub listEntries {
     $w{window}{data}->add_action_widget($btn_cancel,'cancel'); 
     $w{window}{data}->add_action_widget($btn_ok,'ok');
     # and setup some dialog properties.
+    $btn_ok->set_can_default(1);
     $w{window}{data}->set_default_response('ok');
     $w{window}{data}->set_icon_name('asbru-app-big');
     $w{window}{data}->set_decorated(0);

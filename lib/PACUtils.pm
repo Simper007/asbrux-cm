@@ -1810,6 +1810,7 @@ sub _wEnterValue {
     # and setup some dialog properties.
     $w{window}{data}->set_decorated(0);
     $w{window}{data}->get_style_context()->add_class('w-entervalue');
+    $btn_ok->set_can_default(1);
     $w{window}{data}->set_default_response('ok');
     if (!$parent) {
         $w{window}{data}->set_position('center');
@@ -1919,6 +1920,7 @@ sub _wAddRenameNode {
     # and setup some dialog properties.
     $w{window}{data}->set_decorated(0);
     $w{window}{data}->get_style_context()->add_class('w-renamenode');
+    $btn_ok2->set_can_default(1);
     $w{window}{data}->set_default_response('ok');
     $w{window}{data}->set_icon_name('asbru-app-big');
     $w{window}{data}->set_resizable(0);
@@ -3435,6 +3437,7 @@ sub _wakeOnLan {
     $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME (v$APPVERSION) : " . _t('Wake On LAN'), undef, 'modal');
     my $btn_cancel3 = Gtk3::Button->new(); $btn_cancel3->set_image(_createIcon('window-close-symbolic','gtk-cancel')); $btn_cancel3->set_always_show_image(1); $btn_cancel3->set_label(_t('Cancel')); my $btn_ok3 = Gtk3::Button->new(); $btn_ok3->set_image(_createIcon('object-select-symbolic','gtk-ok')); $btn_ok3->set_always_show_image(1); $btn_ok3->set_label(_t('OK')); $w{window}{data}->add_action_widget($btn_cancel3,'cancel'); $w{window}{data}->add_action_widget($btn_ok3,'ok');
     # and setup some dialog properties.
+    $btn_ok3->set_can_default(1);
     $w{window}{data}->set_default_response('ok');
     $w{window}{data}->set_position('center');
     $w{window}{data}->set_icon_name('asbru-app-big');

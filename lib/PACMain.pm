@@ -680,7 +680,13 @@ sub start {
         PACCompat::startTreeThemeMonitoring();
         
         if ($$self{_GUI}{hpane}) {
-            my $alloc = $$self{_GUI}{hpane}->get_allocation; my $tw=$alloc->{width}||0; if ($tw>200){ my $pos=int($tw*30/100); $pos = 120 if $pos < 120; eval { $$self{_GUI}{hpane}->set_position($pos); }; }
+            $self->_applyPanePosition();
+            Glib::Idle->add(sub { $self->_applyPanePosition(); return 0; });
+            # The window is resized to its saved geometry shortly after being
+            # shown; GtkPaned then rescales its children, so restore the saved
+            # splitter ratio once more after the geometry has settled.
+            Glib::Timeout->add(500, sub { $self->_applyPanePosition(); return 0; });
+            Glib::Timeout->add(1500, sub { $self->_applyPanePosition(); return 0; });
         }
         # If system icon theme application was deferred, apply now (after realization) to reduce Gtk criticals
         if (defined $$self{_DEFER_SYSTEM_ICON_THEME}) {
@@ -1224,9 +1230,6 @@ sub _initGUI {
         $$self{_GUI}{hpane}->pack2($$self{_GUI}{vboxConnectionPanel}, 1, 0);
     }
     $$self{_GUI}{vboxConnectionPanel}->show_all();
-    # Basic initial splitter positioning (no verbose debug)
-    my $desired_fraction = 0.30;
-    Glib::Idle->add(sub { my $alloc=$$self{_GUI}{hpane}->get_allocation; my $w=$alloc->{width}||0; if($w>200){ my $pos=int($w*$desired_fraction); eval { $$self{_GUI}{hpane}->set_position($pos); }; } 0; });
 
     # Create a notebook for info tab and connections - AI-assisted modernization: Updated for GTK4 compatibility
     $$self{_GUI}{nbConnectionPanel} = create_notebook();
@@ -1558,7 +1561,8 @@ sub _initGUI {
             $$self{_GUI}{main}->show_all();
         }
     }
-    $$self{_GUI}{hpane}->set_position($$self{_GUI}{hpanepos} // -1);
+    # The splitter is positioned after the window has a real allocation; see
+    # start(), which calls _applyPanePosition() for both layouts.
     $$self{_GUI}{_vboxSearch}->hide();
 
     $self->_updateGUIPreferences();
@@ -2835,8 +2839,8 @@ sub _setupCallbacks {
     });
     $$self{_GUI}{main}->signal_connect('destroy' => sub { exit 0; });
 
-    # Save GUI size/position/... *before* it hides
-    $$self{_GUI}{main}->signal_connect('unmap_event' => sub { $self->_saveGUIData(); return 0; });
+    # GUI size/position are saved explicitly by _quitProgram() while the
+    # window is still mapped; saving on unmap stores wrong splitter widths.
 
     $$self{_GUI}{_vboxSearch}->signal_connect('map' => sub { $$self{_GUI}{_vboxSearch}->hide() unless $$self{_SHOWFINDTREE}; });
 
@@ -3915,37 +3919,6 @@ sub _translateAboutDialog {
     }
 }
 
-sub _removeAboutCredits {
-    my $widget = shift;
-    return 0 unless $widget;
-
-    # GtkAboutDialog uses a GtkStack plus a GtkStackSwitcher.  It always
-    # creates the three pages About, Credits and License; the Credits page is
-    # empty here because no authors/credits are configured.  Remove the middle
-    # page before show_all(): GtkStackSwitcher drops its matching button too.
-    my $stack;
-    my $find_stack;
-    $find_stack = sub {
-        my $w = shift;
-        return if $stack || !$w;
-        if ($w->isa('Gtk3::Stack')) {
-            $stack = $w;
-            return;
-        }
-        if ($w->isa('Gtk3::Container')) {
-            $find_stack->($_) for $w->get_children;
-        }
-    };
-    $find_stack->($widget);
-    return 0 unless $stack;
-
-    my @pages = $stack->get_children;
-    return 0 unless @pages == 3;
-    eval { $stack->remove($pages[1]); };
-
-    return 1;
-}
-
 sub _showAboutWindow {
     my $self = shift;
 
@@ -3983,10 +3956,11 @@ sub _showAboutWindow {
     $dialog->set_wrap_license(1);
     $dialog->set_default_size(640, 480);
 
-    # Drop the empty "Credits" page before it is shown.
-    _removeAboutCredits($dialog);
-
-    $dialog->show_all();
+    # Do NOT call show_all() here.  GtkAboutDialog keeps its "Credits" page
+    # and matching button hidden when no authors/credits are configured; a
+    # recursive show would reveal that button.  show() displays the dialog and
+    # the widgets already enabled by the setters above, leaving Credits hidden.
+    $dialog->show();
     _translateAboutDialog($dialog);
     $dialog->run();
     $dialog->destroy();
@@ -4210,6 +4184,9 @@ sub _quitProgram {
     }
 
     print "INFO: Finishing ($Script) with pid $$\n";
+
+    # Persist the window size and connections-list ratio before hiding widgets.
+    eval { $self->_saveGUIData(); };
 
     # Disconnect some events (to avoid side effects when closing/hiding)
     $$self{_GUI}{main}->signal_handler_disconnect($$self{_SIGNALS}{_WINDOWSTATEVENT}) if $$self{_SIGNALS}{_WINDOWSTATEVENT};
@@ -4670,9 +4647,28 @@ sub _saveGUIData {
     }
     print F "\n";
 
-    # Save connections list width
-    my $treepos = $$self{_GUI}{hpane}->get_position();
-    print F $treepos . "\n";
+    # Save the width of the connections panel (not of the splitter handle),
+    # as a fraction of the whole splitter.  The splitter position is the width
+    # of the "other" panel and is inverted when the connection tree is on the
+    # right, which is the default layout.
+    # Only trust the splitter while it is actually mapped: when the window is
+    # hidden (tray/minimize) the allocation no longer matches the real width
+    # and would store a bogus ratio.
+    my $connfrac = 0.25;
+    if ($$self{_GUI}{hpane} && $$self{_GUI}{hpane}->get_mapped()) {
+        my $panepos = $$self{_GUI}{hpane}->get_position();
+        my $alloc = $$self{_GUI}{hpane}->get_allocation();
+        my $panewidth = $alloc->{width} // 0;
+        if ($panewidth > 200 && $panepos > 0) {
+            $connfrac = $$self{_CFG}{defaults}{'tree on right side'}
+                ? ($panewidth - $panepos) / $panewidth
+                : $panepos / $panewidth;
+        }
+        print STDERR "DEBUG: Saving pane pos=$panepos width=$panewidth conn_ratio=$connfrac mapped=" . ($$self{_GUI}{hpane}->get_mapped() ? 1 : 0) . "\n" if $$self{_VERBOSE};
+    }
+    # Never persist an absurd width; 10%..60% is the sane range.
+    $connfrac = 0.25 if $connfrac < 0.10 || $connfrac > 0.60;
+    print F sprintf("conn:%.6f\n", $connfrac);
 
     close F;
 
@@ -4701,13 +4697,48 @@ sub _loadGUIData {
         print STDERR "DEBUG: Starting window position = ($$self{_GUI}{posx}, $$self{_GUI}{posy}} ; window size ($$self{_GUI}{sw}, $$self{_GUI}{sh})\n";
     }
 
-    # Read connections list width
-    my $tree = <F> // '-1';
+    # Read the connections list width.  New files store
+    # "conn:<fraction>"; older files stored the raw splitter position, which
+    # was captured at unstable moments (tray/minimize) and is unreliable, so
+    # they are ignored and the panel falls back to its default width.
+    my $tree = <F> // '';
     chomp $tree;
-    $$self{_GUI}{hpanepos} = $tree;
+    $$self{_GUI}{connfrac} = 0.25;
+    if ($tree =~ /^conn:(\d*\.\d+)$/ && $1 >= 0.10 && $1 <= 0.60) {
+        $$self{_GUI}{connfrac} = $1 + 0;
+    }
 
     close F;
 
+    return 1;
+}
+
+# Apply the saved connections-list width once the splitter has a real size.
+# The connections panel is packed first when the tree is on the right side,
+# hence the splitter position must be mirrored in that case.
+sub _applyPanePosition {
+    my $self = shift;
+
+    return 0 unless $$self{_GUI}{hpane};
+
+    my $alloc = $$self{_GUI}{hpane}->get_allocation();
+    my $width = $alloc->{width} // 0;
+    return 0 if $width <= 200;
+
+    my $connfrac = $$self{_GUI}{connfrac};
+    $connfrac = 0.25 unless defined $connfrac && $connfrac >= 0.10 && $connfrac <= 0.60;
+
+    my $tree_on_right = $$self{_CFG}{defaults}{'tree on right side'} ? 1 : 0;
+    my $pos = $tree_on_right
+        ? int($width * (1 - $connfrac))
+        : int($width * $connfrac);
+
+    my $min = 120;
+    $pos = $min if $pos < $min;
+    $pos = $width - $min if $pos > $width - $min;
+
+    eval { $$self{_GUI}{hpane}->set_position($pos); };
+    print STDERR "DEBUG: Pane width=$width conn_ratio=$connfrac position=$pos actual=" . $$self{_GUI}{hpane}->get_position() . "\n" if $$self{_VERBOSE};
     return 1;
 }
 
@@ -5191,12 +5222,13 @@ sub _updateFavouritesList {
         }
         my $icon = $$self{_METHODS}{ $$self{_CFG}{'environments'}{$uuid}{'method'} }{'icon'};
         my $group = $$self{_CFG}{'environments'}{$uuid}{'parent'};
-        if ($group) {
+        my $group_name = $group ? ($$self{_CFG}{'environments'}{$group}{'name'} // '') : '';
+        if ($group && $group_name ne '') {
             $name = __($$self{_CFG}{'environments'}{$uuid}{'name'});
-            $group = __("$$self{_CFG}{'environments'}{$group}{'name'} : ");
+            $group = __("$group_name : ");
             $name = "$group$name";
         } else {
-            $name = __($$self{_CFG}{'environments'}{$uuid}{'name'});
+            $name = __($$self{_CFG}{'environments'}{$uuid}{'name'} // '');
         }
         push(@{ $$self{_GUI}{treeFavourites}{data} }, ({ value => [ $icon, $name, $uuid ] }));
     }
@@ -5255,6 +5287,9 @@ sub _showConnectionsList {
     if ($$self{_CMDLINETRAY} == 1) {
         $$self{_GUI}{main}->show_all();
         $$self{_CMDLINETRAY} = 2;
+        $self->_applyPanePosition();
+        Glib::Idle->add(sub { $self->_applyPanePosition(); return 0; });
+        Glib::Timeout->add(500, sub { $self->_applyPanePosition(); return 0; });
     }
 
 
@@ -5716,6 +5751,7 @@ sub _bulkEdit {
     $w{data}->set_position('center');
     $w{data}->set_icon_from_file($APPICON);
     $w{data}->set_resizable(0);
+    $btn_ok->set_can_default(1);
     $w{data}->set_default_response('ok');
 
     $w{gui}{hboxIconLabel} = create_box('horizontal', 5);

@@ -238,8 +238,9 @@ sub _initGUI {
     $$self{_WINDOWCLUSTER}{main} = Gtk3::Window->new;
     $$self{_WINDOWCLUSTER}{main}->set_position('center');
     $$self{_WINDOWCLUSTER}{main}->set_icon_name('asbru-app-big');
-    $$self{_WINDOWCLUSTER}{main}->set_size_request(650, 500);
-    $$self{_WINDOWCLUSTER}{main}->set_default_size(650, 500);
+    # Wider by ~20% so the longer Russian tab/label captions fit.
+    $$self{_WINDOWCLUSTER}{main}->set_size_request(780, 500);
+    $$self{_WINDOWCLUSTER}{main}->set_default_size(780, 500);
     $$self{_WINDOWCLUSTER}{main}->set_resizable(1);
     $$self{_WINDOWCLUSTER}{main}->set_transient_for($PACMain::FUNCS{_MAIN}{_GUI}{main});
     $$self{_WINDOWCLUSTER}{main}->set_modal(1);

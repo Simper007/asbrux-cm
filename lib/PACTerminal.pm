@@ -4260,6 +4260,7 @@ sub _wSelectChain {
         $w{window}{data}->add_action_widget($btn_cancel,'cancel');
         $w{window}{data}->add_action_widget($btn_ok,'ok');
         # and setup some dialog properties.
+        $btn_ok->set_can_default(1);
         $w{window}{data}->set_default_response('ok');
         $w{window}{data}->set_position('center');
         $w{window}{data}->set_icon_from_file($APPICON);

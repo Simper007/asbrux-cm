@@ -867,6 +867,11 @@ msgstr ""
 msgid "START:"
 msgstr ""
 
+#: lib/asbru_conn:1804
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr "Connessione %s in corso..."
+
 #: lib/PACMain.pm:216 lib/PACUtils.pm:514
 #, perl-format
 msgid "Starting %s (v%s)..."

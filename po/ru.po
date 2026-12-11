@@ -857,6 +857,11 @@ msgstr ""
 msgid "START:"
 msgstr "СТАРТ:"
 
+#: lib/asbru_conn:1804
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr "Установка подключения %s..."
+
 #: lib/PACMain.pm:216 lib/PACUtils.pm:514
 #, perl-format
 msgid "Starting %s (v%s)..."
@@ -6942,9 +6947,6 @@ msgid "Keybindings"
 msgstr "Сочетания клавиш"
 
 #, perl-format
-#~ msgid "Establishing %s connection..."
-#~ msgstr "Установка подключения %s..."
-
 #~ msgid "Favourites Tree"
 #~ msgstr "Дерево избранного"
 
