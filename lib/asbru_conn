@@ -60,6 +60,10 @@ use POSIX qw(strftime);
 use IO::Select;
 
 use Gtk3 '-init';
+# Gtk3 resets the locale to the forced child LANG (C.UTF-8).  Restore the
+# message locale so user-facing status lines are translated, while leaving
+# the other locale categories in C for command output parsing.
+PACUtils::init_message_locale();
 
 binmode STDOUT, ':utf8';
 binmode STDERR, ':utf8';
@@ -1813,7 +1817,14 @@ if ($METHOD =~ /^(?:ssh|autossh)$/i) {
     }
 }
 
-$EXP->spawn("$do_connection_cmd 2>&1") or die "Cannot spawn '$connection_cmd: $!\n";
+# The UI catalog uses LC_MESSAGES, but the spawned connection command must
+# keep C locale so ssh/telnet diagnostics stay parseable by the expect rules.
+{
+    local $ENV{'LC_ALL'} = 'C';
+    local $ENV{'LC_MESSAGES'} = 'C';
+    local $ENV{'LANGUAGE'} = '';
+    $EXP->spawn("$do_connection_cmd 2>&1") or die "Cannot spawn '$connection_cmd: $!\n";
+}
 ctrl("SPAWNED:'$connection_txt' (PID:$$)");
 
 $EXP->exp_internal($DEBUG); # EXPECT DEBUG!!

@@ -456,6 +456,32 @@ if ($HAS_GETTEXT) {
     }
 }
 
+# Gtk3's '-init' calls setlocale(LC_ALL, '') and would reset the locale to the
+# forced child LANG.  Helper processes that print user-facing messages call
+# this again after Gtk3 is initialised.  Only LC_MESSAGES is changed, so
+# command output (numbers, dates, ssh diagnostics) keeps the forced C locale.
+sub init_message_locale {
+    return 0 unless $HAS_GETTEXT;
+
+    Locale::gettext::bindtextdomain($TEXT_DOMAIN, $LOCALE_DIR);
+    Locale::gettext::bind_textdomain_codeset($TEXT_DOMAIN, 'UTF-8');
+
+    my $ui_locale = $ENV{'ASBRU_UI_LANG'} // '';
+    my $selected = $ENV{'ASBRU_LANGUAGE'} // '';
+    my @candidates;
+    push(@candidates, $ui_locale) if $ui_locale ne '';
+    push(@candidates, 'ru_RU.UTF-8', 'ru_RU.utf8') if $selected eq 'ru';
+    push(@candidates, 'it_IT.UTF-8', 'it_IT.utf8') if $selected eq 'it';
+    push(@candidates, 'en_US.UTF-8', 'en_US.utf8', 'ru_RU.UTF-8', 'ru_RU.utf8');
+
+    my %seen;
+    for my $loc (@candidates) {
+        next if $loc eq '' || $seen{$loc}++;
+        return 1 if setlocale(POSIX::LC_MESSAGES(), $loc);
+    }
+    return 0;
+}
+
 # END: Define GLOBAL CLASS variables
 ###################################################################
 

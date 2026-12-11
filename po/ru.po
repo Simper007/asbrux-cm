@@ -857,6 +857,20 @@ msgstr ""
 msgid "START:"
 msgstr "СТАРТ:"
 
+#: lib/PACTerminal.pm:3015
+msgid "Connection ended by remote peer!!"
+msgstr "Соединение разорвано удалённой стороной!!"
+
+#: lib/PACTerminal.pm:3018
+#, perl-format
+msgid "Connection closed: %s"
+msgstr "Соединение закрыто: %s"
+
+#: lib/PACTerminal.pm:3022
+#, perl-format
+msgid "Error: %s"
+msgstr "Ошибка: %s"
+
 #: lib/asbru_conn:1804
 #, perl-format
 msgid "Establishing %s connection..."

@@ -2986,6 +2986,10 @@ sub _setTabColour {
 sub _statusLabel {
     my $status = shift // '';
 
+    # Internal protocol messages are not user-facing statuses: hide them from
+    # the status bar and its tooltip instead of leaking tokens like GET_TITLE:
+    return '' if $status =~ /^(?:GET_TITLE|TITLE|EXEC:RECEIVE_OUT|SENDSLOW):?/;
+
     my %known = (
         'CONNECTED' => _t('CONNECTED'),
         'DISCONNECTED' => _t('DISCONNECTED'),
@@ -3010,6 +3014,18 @@ sub _statusLabel {
     }
     if ($status =~ /^WENTER\|/) {
         return _t('Waiting for input');
+    }
+    if ($status =~ /^CLOSE:(.*)$/s) {
+        my $msg = $1;
+        $msg =~ s/^\s+//;
+        if ($msg =~ /^Connection ended by remote peer!!(?:\s+(.*))?$/s) {
+            my $tail = $1 // '';
+            return _t('Connection ended by remote peer!!') . ($tail ne '' ? " $tail" : '');
+        }
+        return sprintf(_t('Connection closed: %s'), $msg);
+    }
+    if ($status =~ /^ERROR:(.*)$/s) {
+        return sprintf(_t('Error: %s'), $1);
     }
 
     return exists $known{$status} ? $known{$status} : $status;
@@ -3042,6 +3058,8 @@ sub _updateStatus {
         splice(@{$$self{_HISTORY}}, 0, 2, (_t('(... older status skipped...)')));
     }
     my $status_label = _statusLabel($$self{_LAST_STATUS});
+    # Do not replace the last meaningful status with an internal message.
+    return 1 if !defined $status_label || $status_label eq '';
     push(@{$$self{_HISTORY}}, $status_label);
 
     # Control CLUSTER status
