@@ -1,15 +1,14 @@
 #!/bin/bash
 
-# Check for GTK4 development packages
-echo "Checking for GTK4 development environment..."
-if ! pkg-config --exists gtk4; then
-    echo "Warning: GTK4 development packages not found. Falling back to GTK3 compatibility mode."
-    echo "For full GTK4 support, install: libgtk-4-dev libadwaita-1-dev"
+# Check for GTK3 development packages
+echo "Checking for GTK3 development environment..."
+if ! pkg-config --exists gtk+-3.0; then
+    echo "Warning: GTK3 development packages not found. Install: libgtk-3-dev libadwaita-1-dev"
 fi
 
-# Check for VTE GTK4 support
-if ! pkg-config --exists vte-2.91-gtk4; then
-    echo "Warning: VTE GTK4 bindings not found. Using GTK3 VTE compatibility."
+# Check for VTE 2.91 (GTK3) support
+if ! pkg-config --exists vte-2.91; then
+    echo "Warning: VTE 2.91 bindings not found. Install: libvte-2.91-dev"
 fi
 
 if [ -z "$TRAVIS_TAG" ]; then
