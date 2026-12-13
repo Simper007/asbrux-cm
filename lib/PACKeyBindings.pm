@@ -530,6 +530,66 @@ sub _getDefaultConfig {
     $$cfg{'terminal'}{'Ctrl+ampersand'}= ['Terminal',          'cisco',               'Send Cisco interrupt keypress'];
     $$cfg{'terminal'}{'AltCtrl+s'}     = ['Terminal',          'sftp',                'Open SFTP session'];
 
+    # The window names and action descriptions above are translated when the
+    # table is filled in.  Listing them here with literal _t() calls keeps
+    # them in po/asbru-cm.pot; without this xgettext cannot see them and
+    # msgmerge marks them obsolete, leaving the Keybindings window in English.
+    my @translatable_labels = (
+        _t('Favourites Tree'),
+        _t('Edit selected node'),
+        _t('Remove connection from favourites'),
+        _t('History Tree'),
+        _t('Clusters Tree'),
+        _t('Connections Tree'),
+        _t('Add connection to favourites'),
+        _t('Find in connection tree'),
+        _t('Expand tree completely'),
+        _t('Collapse tree completely'),
+        _t('Clone connection'),
+        _t('Copy node'),
+        _t('Cut node'),
+        _t('Paste node'),
+        _t('Toggle protection'),
+        _t('Rename node'),
+        _t('Connect selected node'),
+        _t('Tabs'),
+        _t('Close current Tab'),
+        _t('Last focused Tab'),
+        _t('Next Tab'),
+        _t('Previous Tab'),
+        _t('Got to Info Tab'),
+        _t('Main Window'),
+        _t('Exit AsbruX'),
+        _t('Open a local shell'),
+        _t('Show/Hide connections list'),
+        _t('Terminal'),
+        _t('Go full screen'),
+        _t('Start Terminal'),
+        _t('Reset Terminal'),
+        _t('Reset Terminal and Clear window'),
+        _t('Remove terminal from cluster'),
+        _t('Copy selection to clipboard'),
+        _t('Paste clipboard into terminal'),
+        _t('Paste selection into terminal'),
+        _t('Paste terminal password'),
+        _t('Paste and regex delete'),
+        _t('Guess hostname'),
+        _t('Close Terminal'),
+        _t('Disconnect Terminal'),
+        _t('Close all tabs'),
+        _t('Close disconnected sessions'),
+        _t('Duplicate connection'),
+        _t('Restart connection (close and start)'),
+        _t('Show the Info tab'),
+        _t('Find Terminal'),
+        _t('Edit connection'),
+        _t('Zoom in text'),
+        _t('Zoom out text'),
+        _t('Zoom reset text'),
+        _t('Send Cisco interrupt keypress'),
+        _t('Open SFTP session'),
+    );
+
     return $cfg;
 }
 

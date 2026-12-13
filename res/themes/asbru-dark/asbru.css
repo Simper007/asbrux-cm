@@ -1,11 +1,242 @@
+/* AsbruX dark theme.
+   The desktop GTK theme may not provide a dark variant, so style the whole
+   window chrome here instead of only the connection tree. */
 
-/* Connection tree styling */
-.asbru-connection-tree {
-    background-color: #ffffff;
-    color: #000000;
+@define-color asbru_dark_bg       #2b2b2b;
+@define-color asbru_dark_bg_alt   #333333;
+@define-color asbru_dark_base     #242424;
+@define-color asbru_dark_fg       #e6e6e6;
+@define-color asbru_dark_dim      #a8a8a8;
+@define-color asbru_dark_border   #474747;
+@define-color asbru_dark_accent   #3584e4;
+
+window,
+.background {
+    background-color: @asbru_dark_bg;
+    color: @asbru_dark_fg;
 }
 
-.asbru-connection-tree:selected {
-    background-color: #3584e4;
+headerbar,
+.titlebar,
+toolbar,
+.toolbar,
+menubar,
+statusbar {
+    background-image: none;
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_dim;
+}
+
+label {
+    color: @asbru_dark_fg;
+}
+
+label:disabled,
+button:disabled,
+entry:disabled {
+    color: @asbru_dark_dim;
+}
+
+button {
+    background-image: none;
+    background-color: #3a3a3a;
+    color: @asbru_dark_fg;
+    border: 1px solid @asbru_dark_border;
+    text-shadow: none;
+    box-shadow: none;
+}
+
+button:hover {
+    background-color: #484848;
+    border-color: #5c5c5c;
+}
+
+button:active,
+button:checked,
+button:focus {
+    background-color: @asbru_dark_accent;
+    color: #ffffff;
+    border-color: @asbru_dark_accent;
+}
+
+entry,
+spinbutton,
+combobox,
+.combo,
+textview text,
+textview,
+list,
+treeview,
+iconview {
+    background-color: @asbru_dark_base;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+}
+
+entry:focus,
+textview text:focus {
+    background-color: #1e1e1e;
+    border-color: @asbru_dark_accent;
+}
+
+menu,
+.menu,
+popover,
+popover.background {
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+}
+
+menuitem,
+menu > menuitem {
+    background-color: transparent;
+    color: @asbru_dark_fg;
+}
+
+menuitem:hover,
+menu > menuitem:hover {
+    background-color: @asbru_dark_accent;
+    color: #ffffff;
+}
+
+notebook,
+notebook > header,
+notebook > header > tabs {
+    background-color: @asbru_dark_bg;
+    border-color: @asbru_dark_border;
+}
+
+notebook tab {
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_dim;
+    border-color: @asbru_dark_border;
+}
+
+notebook tab:checked,
+notebook tab:active {
+    background-color: @asbru_dark_bg;
+    color: @asbru_dark_fg;
+}
+
+paned,
+paned > separator,
+separator {
+    background-color: @asbru_dark_bg;
+    border-color: @asbru_dark_border;
+}
+
+frame > border {
+    border-color: @asbru_dark_border;
+}
+
+scrolledwindow,
+viewport {
+    background-color: @asbru_dark_bg;
+}
+
+treeview,
+.asbru-connection-tree,
+treeview.view {
+    background-color: @asbru_dark_base;
+    color: @asbru_dark_fg;
+}
+
+treeview:selected,
+.asbru-connection-tree:selected,
+treeview.view:selected,
+list row:selected {
+    background-color: @asbru_dark_accent;
+    color: #ffffff;
+}
+
+treeview:hover,
+.asbru-connection-tree:hover {
+    background-color: #343434;
+}
+
+treeview:selected:hover,
+.asbru-connection-tree:selected:hover {
+    background-color: #4a90d9;
+}
+
+treeview text,
+.asbru-connection-tree text,
+treeview cell,
+.asbru-connection-tree cell {
+    color: @asbru_dark_fg;
+}
+
+treeview:selected text,
+.asbru-connection-tree:selected text,
+treeview:selected cell,
+.asbru-connection-tree:selected cell {
+    color: #ffffff;
+}
+
+treeview header button {
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+}
+
+checkbutton,
+radiobutton {
+    color: @asbru_dark_fg;
+}
+
+checkbutton:hover,
+radiobutton:hover {
+    color: #ffffff;
+}
+
+progressbar trough {
+    background-color: #1e1e1e;
+    border-color: @asbru_dark_border;
+}
+
+progressbar progress {
+    background-color: @asbru_dark_accent;
+}
+
+scrollbar {
+    background-color: @asbru_dark_bg;
+    border-color: @asbru_dark_border;
+}
+
+scrollbar slider {
+    background-color: #4a4a4a;
+    border-color: #4a4a4a;
+}
+
+scrollbar slider:hover {
+    background-color: #5a5a5a;
+}
+
+dialog,
+messagedialog {
+    background-color: @asbru_dark_bg;
+    color: @asbru_dark_fg;
+}
+
+tooltip {
+    background-color: #1e1e1e;
+    color: @asbru_dark_fg;
+    border: 1px solid @asbru_dark_border;
+}
+
+link {
+    color: #6cb6ff;
+}
+
+selection {
+    background-color: @asbru_dark_accent;
     color: #ffffff;
 }

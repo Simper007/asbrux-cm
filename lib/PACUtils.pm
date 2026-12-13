@@ -469,17 +469,39 @@ sub init_message_locale {
 
     my $ui_locale = $ENV{'ASBRU_UI_LANG'} // '';
     my $selected = $ENV{'ASBRU_LANGUAGE'} // '';
+    # The selected language drives the catalog; the locale below only has to
+    # be a real non-C UTF-8 locale for libintl to look the catalog up.
+    if ($selected !~ /^(?:ru|it|en)$/ && $ui_locale =~ /^(ru|it|en)(?:[_.]|$)/i) {
+        $selected = lc($1);
+    }
+    if ($selected =~ /^(?:ru|it|en)$/) {
+        $ENV{'LANGUAGE'} = $selected;
+    }
+
     my @candidates;
-    push(@candidates, $ui_locale) if $ui_locale ne '';
     push(@candidates, 'ru_RU.UTF-8', 'ru_RU.utf8') if $selected eq 'ru';
     push(@candidates, 'it_IT.UTF-8', 'it_IT.utf8') if $selected eq 'it';
-    push(@candidates, 'en_US.UTF-8', 'en_US.utf8', 'ru_RU.UTF-8', 'ru_RU.utf8');
+    push(@candidates, $ui_locale) if $ui_locale ne '';
+    push(@candidates, 'en_US.UTF-8', 'en_US.utf8',
+                      'en_GB.UTF-8', 'en_GB.utf8',
+                      'ru_RU.UTF-8', 'ru_RU.utf8',
+                      'it_IT.UTF-8', 'it_IT.utf8',
+                      'de_DE.UTF-8', 'fr_FR.UTF-8', 'es_ES.UTF-8');
+    push(@candidates, 'C.UTF-8', 'C.utf8');
 
     my %seen;
+    my $c_locale;
     for my $loc (@candidates) {
-        next if $loc eq '' || $seen{$loc}++;
+        next if !defined $loc || $loc eq '' || $seen{$loc}++;
+        # libintl does not translate when LC_MESSAGES is the C locale, even
+        # with LANGUAGE set, so keep C only as a last resort.
+        if ($loc =~ /^(?:C|POSIX)(?:\.|$)/i) {
+            $c_locale //= $loc;
+            next;
+        }
         return 1 if setlocale(POSIX::LC_MESSAGES(), $loc);
     }
+    return 1 if defined $c_locale && setlocale(POSIX::LC_MESSAGES(), $c_locale);
     return 0;
 }
 

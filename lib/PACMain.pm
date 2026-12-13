@@ -493,6 +493,9 @@ sub new {
     } else {
         print STDERR "INFO: Skipping app CSS to honor system theme palette\n" if $$self{_VERBOSE};
     }
+    # The gradient banner is part of the application identity: load it in
+    # every theme mode so it does not depend on the app CSS being active.
+    PACMain::_ensure_banner_css($self);
     # Load optional modern icon tweaks
     if (-f "$THEME_DIR/modern-icons.css") {
         my $css_icons = Gtk3::CssProvider->new();
@@ -5059,6 +5062,25 @@ sub _apply_system_icon_theme {
     return 1;
 }
 
+# Load the gradient banner provider once, for every theme mode.
+sub _ensure_banner_css {
+    my $self = shift;
+    return 1 if $$self{_BANNER_CSS_PROVIDER};
+    my $path = "$RES_DIR/themes/banner.css";
+    return 0 unless -f $path;
+    my $provider = Gtk3::CssProvider->new();
+    eval { $provider->load_from_path($path); } or return 0;
+    eval {
+        my $screen = Gtk3::Gdk::Screen::get_default();
+        if ($screen) {
+            Gtk3::StyleContext::add_provider_for_screen($screen, $provider, 605);
+            $$self{_BANNER_CSS_PROVIDER} = $provider;
+        }
+        1;
+    } or do { return 0; };
+    return 1;
+}
+
 # Apply internal (bundled) theme at runtime and refresh icons
 sub _apply_internal_theme {
     my ($self, $theme) = @_;
@@ -5070,20 +5092,37 @@ sub _apply_internal_theme {
     $$self{_THEME} = $dir;
     eval { require PACIcons; PACIcons::set_theme_dir($dir, force => 1); };
     _registerPACIcons($dir);
-    
-    # Reload CSS styling for theme
-    if (-f "$dir/asbru.css") {
+
+    # Keep GTK's own palette in sync with the chosen internal theme.
+    my $prefer_dark = $theme eq 'asbru-dark' ? 1 : 0;
+    if ($theme eq 'default') {
+        # Clear our own previous override first, otherwise detection would
+        # keep reporting dark after switching away from asbru-dark.
+        eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', 0); 1; };
+        eval { my ($n, $p, $info) = PACCompat::_detectSystemTheme(1); $prefer_dark = ($info && $info->{is_dark}) ? 1 : ($p ? 1 : 0); 1; };
+    }
+    if (defined $ENV{GTK_THEME} && $ENV{GTK_THEME} ne '') {
+        if ($ENV{GTK_THEME} =~ /dark/i) { $prefer_dark = 1; }
+        elsif ($ENV{GTK_THEME} =~ /light/i) { $prefer_dark = 0; }
+    }
+    eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; };
+
+    my $screen = eval { Gtk3::Gdk::Screen::get_default() };
+    # Remove the previously applied theme provider before installing a new one.
+    if ($screen && $$self{_THEME_CSS_PROVIDER}) {
+        eval { Gtk3::StyleContext::remove_provider_for_screen($screen, $$self{_THEME_CSS_PROVIDER}); };
+        delete $$self{_THEME_CSS_PROVIDER};
+    }
+
+    # 'default' means "follow the system palette", exactly like at startup;
+    # do not force the light stylesheet over a dark desktop.
+    $$self{_USE_APP_CSS} = ($theme eq 'default') ? 0 : 1;
+    if ($$self{_USE_APP_CSS} && -f "$dir/asbru.css") {
         my $css_provider = Gtk3::CssProvider->new();
         eval { $css_provider->load_from_path("$dir/asbru.css"); };
         unless ($@) {
             eval {
-                my $screen = Gtk3::Gdk::Screen::get_default();
                 if ($screen) {
-                    # Remove old theme provider if exists
-                    if ($$self{_THEME_CSS_PROVIDER}) {
-                        Gtk3::StyleContext::remove_provider_for_screen($screen, $$self{_THEME_CSS_PROVIDER});
-                    }
-                    # Add new theme provider  
                     Gtk3::StyleContext::add_provider_for_screen($screen, $css_provider, 600);
                     $$self{_THEME_CSS_PROVIDER} = $css_provider;
                 } else {
@@ -5095,7 +5134,10 @@ sub _apply_internal_theme {
             print STDERR "INFO: Reloaded CSS for theme '$theme'\n" if $ENV{ASBRU_DEBUG};
         }
     }
-    
+
+    # Keep the gradient banner no matter which theme was selected.
+    $self->_ensure_banner_css();
+
     eval { $self->_refresh_all_icons(); };
     eval { $self->_refresh_tree_colors(); };
     print STDERR "INFO: Applied internal icon theme '$theme'\n" if $ENV{ASBRU_DEBUG};

@@ -21,6 +21,13 @@
 ### 🌍 Localization and UI
 - Includes Russian localization fixes, translated status messages, About dialog cleanup and pane width persistence from the 7.1 development line.
 - Fixed the SSH connection start line so the whole `Establishing ... connection...` message is translated.
+- The Italian interface now loads even when the `it_IT` system locale is not generated: `LANGUAGE` selects the catalog independently of the base locale.
+- Translated the Keybindings window names, action descriptions and column headers, and the terminal tab menu entries **Add to Cluster** / **Change to Cluster**.
+
+### 🎨 Themes
+- The blue gradient banner is now shown in Preferences and Edit Connection for every theme, not only after switching themes.
+- `asbru-dark` now styles the whole window (header bar, notebook, menus, entries, dialogs) instead of only the connection tree.
+- Switching back to `default` follows the system palette again instead of forcing the light stylesheet.
 
 ### 📚 Documentation
 - Documented garbled Windows OpenSSH output (console code page mismatch) and the `conhost.exe` startup line.

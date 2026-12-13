@@ -14,6 +14,9 @@
   - Copyright © 2017-2022 Ásbrú Connection Manager team
   - Copyright © 2010-2016 David Torrejón Vaquerizas
 - Includes the Russian localization and UI fixes from the 7.1 development line.
+- Italian now works even when the `it_IT` locale is not installed.
+- Keybindings and cluster context-menu entries are fully translated.
+- The gradient banner is permanent, and `asbru-dark` covers the whole window.
 
 ## Compatibility
 

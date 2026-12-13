@@ -2405,7 +2405,7 @@ sub _vteMenu {
     # Add to cluster
     push(@vte_menu_items,
     {
-        label => ($$self{_CLUSTER} eq '' ? 'Add' : 'Change') . ' to Cluster',
+        label => ($$self{_CLUSTER} eq '' ? _t('Add to Cluster') : _t('Change to Cluster')),
     logical_icon => 'add', stockicon => 'gtk-add',
         sensitive => 1,
         submenu => \@submenu_cluster
@@ -3479,7 +3479,7 @@ sub _tabMenu {
     }
     push(@vte_menu_items,
     {
-        label => ($$self{_CLUSTER} eq '' ? 'Add' : 'Change') . ' to Cluster',
+        label => ($$self{_CLUSTER} eq '' ? _t('Add to Cluster') : _t('Change to Cluster')),
     stockicon => 'gtk-add', logical_icon => 'add',
         sensitive => 1,
         submenu => \@submenu_cluster

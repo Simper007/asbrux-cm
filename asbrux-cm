@@ -137,9 +137,15 @@ BEGIN {
         # locale does not leave the GUI in the C locale.
         require POSIX;
         my @candidates = ($target);
-        push(@candidates, 'ru_RU.utf8') if $code eq 'ru';
-        push(@candidates, 'it_IT.utf8') if $code eq 'it';
-        push(@candidates, 'en_US.UTF-8', 'en_US.utf8');
+        push(@candidates, 'ru_RU.UTF-8', 'ru_RU.utf8') if $code eq 'ru';
+        push(@candidates, 'it_IT.UTF-8', 'it_IT.utf8') if $code eq 'it';
+        # gettext needs a non-C base locale to consult the catalogs, so try
+        # commonly generated UTF-8 locales before falling back to C.
+        push(@candidates, 'en_US.UTF-8', 'en_US.utf8',
+                          'en_GB.UTF-8', 'en_GB.utf8',
+                          'ru_RU.UTF-8', 'ru_RU.utf8',
+                          'it_IT.UTF-8', 'it_IT.utf8',
+                          'de_DE.UTF-8', 'fr_FR.UTF-8', 'es_ES.UTF-8');
         push(@candidates, 'C.UTF-8', 'C.utf8');
         my $chosen;
         for my $loc (@candidates) {
@@ -161,9 +167,13 @@ BEGIN {
         $child_locale //= $chosen;
 
         delete $ENV{$_} foreach grep { /^LC_/ } keys %ENV;
-        # LANGUAGE would override the locale chosen above (and would also
-        # leak into ssh, translating its diagnostics); drop it.
-        delete $ENV{'LANGUAGE'};
+        # LANGUAGE selects the message catalog independently of the base
+        # locale.  Keep it set: the matching system locale may not be
+        # generated (for example it_IT on a Russian or English system), and
+        # without LANGUAGE libintl would fall back to the base locale.
+        # asbru_conn clears it before spawning ssh so command diagnostics
+        # that the expect rules parse stay in English.
+        $ENV{'LANGUAGE'} = $code;
         $ENV{'LANG'} = $chosen;
         $ENV{'ASBRU_UI_LANG'} = $chosen;
         $ENV{'ASBRU_CHILD_LANG'} = $child_locale;

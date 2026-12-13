@@ -7,6 +7,9 @@
 - Updated desktop entry, icon, man page and AppStream metadata
 - Historical copyright notices preserved under GPL-3.0
 - Russian localization and UI fixes from the 7.1 development line
+- Italian works even when the `it_IT` locale is not installed
+- Fully translated Keybindings and cluster context menus
+- Permanent gradient banner and full-window `asbru-dark` theme
 
 ## Downloads
 - AppImage: `AsbruX-CM.AppImage`
