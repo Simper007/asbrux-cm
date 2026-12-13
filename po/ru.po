@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-12 11:17+0500\n"
+"POT-Creation-Date: 2026-12-13 11:40+0500\n"
 "PO-Revision-Date: 2026-12-06 11:00+0500\n"
 "Last-Translator: Russian translation\n"
 "Language-Team: Russian\n"
@@ -3920,6 +3920,11 @@ msgstr "Выберите файл"
 msgid "Select"
 msgstr "Выбрать"
 
+#: lib/asbru_conn:1809
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr "Установка подключения %s..."
+
 #: lib/edit/PACExecEntry.pm:268
 msgid "Confirm"
 msgstr "Подтвердить"
@@ -6957,10 +6962,6 @@ msgstr "Сочетания клавиш"
 #~ msgstr ""
 #~ "Авторские права © 2017-2022 Ásbrú Connection Manager team <https://asbru-"
 #~ "cm.net>"
-
-#, perl-format
-#~ msgid "Establishing %s connection..."
-#~ msgstr "Установка подключения %s..."
 
 #, perl-format
 #~ msgid "Favourites Tree"

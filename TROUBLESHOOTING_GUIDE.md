@@ -402,6 +402,67 @@ ping hostname
 telnet hostname 22
 ```
 
+### Problem: Garbled Text from a Windows OpenSSH Host
+
+#### Symptom
+
+After connecting to a Windows host over SSH, the remote banner and command
+output contain mojibake such as `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ` or `???????`, and a line with
+`C:\WINDOWS\system32\conhost.exe` may appear before the prompt.
+
+#### Cause
+
+Windows OpenSSH runs the remote shell through the Windows console (`conhost.exe`),
+which writes text using the Windows OEM code page (for example CP866 or CP437).
+AsbruX opens the terminal as UTF-8 by default, so non-UTF-8 remote bytes are
+displayed as garbage. The `conhost.exe` line is printed by the Windows side, not
+by AsbruX.
+
+There is no reliable way for the SSH client to detect and convert the remote
+code page, because it depends on the Windows host configuration.
+
+#### Solution
+
+**Option A - preferred:** make the Windows host produce UTF-8 output:
+
+1. **Recommended, system-wide (Windows 10/11):**
+   - Open *Settings → Time & Language → Language & region → Administrative
+     language settings → Change system locale*.
+   - Enable **Beta: Use Unicode UTF-8 for worldwide language support**.
+   - Reboot the Windows host.
+
+   This changes the OEM code page to 65001 and also fixes the initial
+   `Microsoft Windows [Version ...]` banner.
+
+2. **Per `cmd.exe` session (does not fix the first banner):**
+   - Add `chcp 65001>nul` to
+     `HKCU\Software\Microsoft\Command Processor` → `AutoRun`, or run
+     `chcp 65001` immediately after login.
+
+3. **PowerShell:** use PowerShell 7 and add the following to `$PROFILE`:
+   ```powershell
+   [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+   ```
+
+**Option B - if the Windows host cannot be changed:** open the connection
+properties, go to the terminal options and set **Character encoding** to the
+code page used by the host (usually `CP866` for Russian `cmd.exe`, sometimes
+`CP1251`). This makes the legacy output readable, but commands that switch the
+host to UTF-8 later will need the setting changed back.
+
+If the `conhost.exe` line is unwanted, change the Windows OpenSSH default shell
+to `cmd.exe` or `powershell.exe` and remove custom shell wrappers that start
+`conhost.exe` explicitly.
+
+#### Note About the Post-Quantum Warning
+
+The message below is printed by the local OpenSSH client, not by AsbruX:
+```
+** WARNING: connection is not using a post-quantum key exchange algorithm.
+```
+It is harmless. On OpenSSH 10.0 and newer it can be disabled with the client
+option `-o WarnWeakCrypto=no` (add it to the SSH options of the connection).
+
 ### Problem: RDP Connections Not Working
 
 #### Symptom

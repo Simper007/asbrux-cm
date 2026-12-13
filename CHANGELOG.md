@@ -20,6 +20,10 @@
 
 ### 🌍 Localization and UI
 - Includes Russian localization fixes, translated status messages, About dialog cleanup and pane width persistence from the 7.1 development line.
+- Fixed the SSH connection start line so the whole `Establishing ... connection...` message is translated.
+
+### 📚 Documentation
+- Documented garbled Windows OpenSSH output (console code page mismatch) and the `conhost.exe` startup line.
 
 ## 7.0.2 - 2025-08-22
 

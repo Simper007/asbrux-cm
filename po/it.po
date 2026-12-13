@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-12 11:17+0500\n"
+"POT-Creation-Date: 2026-12-13 11:40+0500\n"
 "PO-Revision-Date: 2026-11-05 09:00+0100\n"
 "Last-Translator: Michele Salerno <mikysal78@gmail.com>\n"
 "Language-Team: Italian\n"
@@ -3882,6 +3882,11 @@ msgstr "Seleziona tutti/nessuno"
 msgid "Select"
 msgstr "_Selezione"
 
+#: lib/asbru_conn:1809
+#, perl-format
+msgid "Establishing %s connection..."
+msgstr "Connessione %s in corso..."
+
 #: lib/edit/PACExecEntry.pm:268
 msgid "Confirm"
 msgstr "Conferma"
@@ -6923,10 +6928,6 @@ msgstr "<b>Scorciatoie da tastiera</b>"
 #: res/asbru.glade:9567
 msgid "Keybindings"
 msgstr "Scorciatoie da tastiera"
-
-#, perl-format
-#~ msgid "Establishing %s connection..."
-#~ msgstr "Connessione %s in corso..."
 
 #~ msgid "You cannot save the preferences in readonly mode."
 #~ msgstr "Non puoi salvare le preferenze in modalità di sola lettura."
