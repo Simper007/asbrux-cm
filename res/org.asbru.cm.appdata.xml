@@ -3,16 +3,16 @@
 	<id>org.asbru.cm</id>
 	<metadata_license>CC0-1.0</metadata_license>
 	<project_license>GPL-3.0+</project_license>
+	<content_rating type="oars-1.1"/>
 	<name>AsbruX Connection Manager</name>
-	<summary>User interface that helps organizing remote terminal sessions and automating repetitive tasks</summary>
+	<summary>Organize remote terminal sessions and automate repetitive tasks</summary>
 	<description>
 		<p>AsbruX Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.</p>
 		<p>This independent fork uses GTK3 and supports X11, with Wayland sessions handled through XWayland for terminal and RDP window embedding.</p>
 	</description>
-	<developer id="https://github.com/Simper007">
+	<developer id="com.github.simper007">
 		<name>Artem Naumov</name>
 	</developer>
-	<developer_name>Artem Naumov</developer_name>
 	<launchable type="desktop-id">asbrux-cm.desktop</launchable>
 	<url type="homepage">https://asbru-cm.net/</url>
 	<url type="bugtracker">https://github.com/Simper007/asbrux-cm/issues</url>
@@ -34,7 +34,7 @@
 		<display_length compare="ge">768</display_length>
 	</requires>
 	<releases>
-		<release version="1.0.0" type="stable">
+		<release version="1.0.0" type="stable" date="2026-12-11">
 			<description>
 				<p>AsbruX Connection Manager 1.0.0: rebranding release with a refreshed identity, updated packaging, and Russian localization fixes.</p>
 			</description>
