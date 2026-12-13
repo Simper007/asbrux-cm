@@ -18,15 +18,15 @@ cd out
 git init
 git remote add origin "$FULL_REPO"
 git fetch
-git config user.name "asbrucm-docs"
-git config user.email "travis@asbru-cm.net"
+git config user.name "asbrux-cm-docs"
+git config user.email "simper@outlook.com"
 git checkout master
 
 cd ../
 
 gem install rack -v 1.6.4
 gem install github_changelog_generator
-github_changelog_generator --token ${GITHUB_API_KEY} --release-branch master --user asbru-cm --project asbru-cm --output doc/General/Changelog.md --no-unreleased
+github_changelog_generator --token ${GITHUB_API_KEY} --release-branch master --user Simper007 --project asbrux-cm --output doc/General/Changelog.md --no-unreleased
 
 pip3 install --upgrade pip
 pip3 install --user --requirement <(cat <<EOF

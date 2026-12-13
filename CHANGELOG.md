@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0 - 2026-12-11
+
+### 🏷️ Rebranding
+- Renamed the project to **AsbruX Connection Manager (AsbruX-CM)**.
+- Changed the package and executable name to `asbrux-cm`.
+- Updated the desktop entry, icon name, man page and AppStream metadata.
+- Added **Artem Naumov** as the current maintainer of this independent fork
+  (not a member of the original Ásbrú project team).
+- Preserved the historical copyright notices:
+  - Copyright © 2026 Artem Naumov
+  - Copyright © 2025 Anton Isaiev
+  - Copyright © 2017-2022 Ásbrú Connection Manager team
+  - Copyright © 2010-2016 David Torrejón Vaquerizas
+
+### 🔧 Compatibility
+- Kept `~/.config/asbru`, `ASBRU_*` environment variables and `PAC*` module names unchanged.
+- Retained existing connection data and configuration migration paths.
+
+### 🌍 Localization and UI
+- Includes Russian localization fixes, translated status messages, About dialog cleanup and pane width persistence from the 7.1 development line.
+
 ## 7.0.2 - 2025-08-22
 
 ### 🔧 Major Improvements
@@ -118,7 +139,7 @@ Debug instrumentation remains enabled; will be pruned or conditioned in a subseq
 
 **This is a modernization fork of the original asbru-cm/asbru-cm project**
 
-This version represents a complete modernization of Ásbrú Connection Manager to ensure compatibility with modern Linux distributions. While maintaining full functional compatibility, several underlying technologies have been updated.
+This version represents a complete modernization of AsbruX Connection Manager to ensure compatibility with modern Linux distributions. While maintaining full functional compatibility, several underlying technologies have been updated.
 
 #### Major Changes from 6.4.1:
 

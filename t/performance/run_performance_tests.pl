@@ -13,7 +13,7 @@ $ENV{ASBRU_TEST_MODE} = 1;
 $ENV{ASBRU_TEST_SIMULATE_DELAY} = 1;  # Enable timing simulation
 $ENV{HARNESS_VERBOSE} = 1 if $ENV{VERBOSE};
 
-print "Running Ásbrú Connection Manager Performance Tests\n";
+print "Running AsbruX Connection Manager Performance Tests\n";
 print "==================================================\n\n";
 
 # List of performance test files

@@ -1,4 +1,4 @@
-# What's new about Ásbrú Connection Manager ?
+# What's new about AsbruX Connection Manager ?
 Here you can find important news on the project
 
 ## 12.04.2020
@@ -19,9 +19,9 @@ But what you may want to understand:
 
 * Nothing will be lost
 * A safe copy of your existing configuration will be done to ```~/.config/pac.old```
-* Older versions of Ásbrú will not be able to read that new configuration
+* Older versions of AsbruX will not be able to read that new configuration
 * When starting an old version (6.0 or higher), you can use ```--config-dir ~/.config/pac.old``` to use your old configuration
-* When starting an old version (6.1.x), Ásbrú will propose to downgrade your migrated configuration or recover your old configuration
+* When starting an old version (6.1.x), AsbruX will propose to downgrade your migrated configuration or recover your old configuration
 * Upgrade and downgrade scripts are available in the ```utils``` directory
 
 Please comme issue [#569](https://github.com/asbru-cm/asbru-cm/issues/569) if you have any concern with this change ; or simply thumb it up if you understand what will happen in the next days and are ready to test this to ensure a proper release of 6.2.0.

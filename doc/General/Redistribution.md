@@ -1,6 +1,6 @@
-# Redistributing Ásbrú Connection Manager
+# Redistributing AsbruX Connection Manager
 
-When redistributing Ásbrú Connection Manager (e.g acting as a vendor), you can customize some aspects of it to better accomodate the specific distribution/environment you are distributing it on.
+When redistributing AsbruX Connection Manager (e.g acting as a vendor), you can customize some aspects of it to better accomodate the specific distribution/environment you are distributing it on.
 
 ## Customizing Default Configuration
 

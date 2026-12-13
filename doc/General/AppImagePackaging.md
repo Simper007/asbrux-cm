@@ -1,6 +1,6 @@
 # AppImage Packaging
 
-Ásbrú can be distributed as an AppImage, with the necessary code for this inside the `dist/appimage-raw` folder. The embedded binaries are currently based on Alpine Linux, which is the base OS for the build. The generated AppImage is quite large but embeds all of the needed Perl and GTK libraries and even libc so it's expected to work on most, if not all, Linux systems.
+AsbruX can be distributed as an AppImage, with the necessary code for this inside the `dist/appimage-raw` folder. The embedded binaries are currently based on Alpine Linux, which is the base OS for the build. The generated AppImage is quite large but embeds all of the needed Perl and GTK libraries and even libc so it's expected to work on most, if not all, Linux systems.
 
 ## Building
 
@@ -8,7 +8,7 @@ To build the AppImage, you will need Docker installed and accessible from your P
 
 ## Code Support
 
-Code changes were needed to make the AppImage work independently of the particular system that is running it, since Ásbrú is a complex application which invokes multiple subprocesses and interacts with the OS in various different ways. The reason for each will be documented here for future maintainers' knowledge of the needed adjustments.
+Code changes were needed to make the AppImage work independently of the particular system that is running it, since AsbruX is a complex application which invokes multiple subprocesses and interacts with the OS in various different ways. The reason for each will be documented here for future maintainers' knowledge of the needed adjustments.
 
 ### Additional Environment Variables
 

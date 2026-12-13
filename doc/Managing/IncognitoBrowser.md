@@ -4,11 +4,11 @@ This article has been written by [Gaëtan Frenoy](https://github.com/gfrenoy), i
 
 ## Create a random SOCKS tunnel
 
-As of version 7.4.0, Ásbrú Connection Manager supports a new option `Create random SOCKS tunnel` that will automatically create a local dynamic port fortward so your local machine will act as a SOCKS server.
+As of version 7.4.0, AsbruX Connection Manager supports a new option `Create random SOCKS tunnel` that will automatically create a local dynamic port fortward so your local machine will act as a SOCKS server.
 
 ![Create Random SOCKS Tunnel Settings](images/incognito-connection-settings.png)
 
-When checking this option, at application startup, the option `-D:<SOCKS5_PORT>` will be added to the command line.  The value of SOCKS5_PORT is chosen randomly and will be available as variable in Ásbrú.
+When checking this option, at application startup, the option `-D:<SOCKS5_PORT>` will be added to the command line.  The value of SOCKS5_PORT is chosen randomly and will be available as variable in AsbruX.
 
 ## Why do I need a SOCKS tunnel ?
 
@@ -18,9 +18,9 @@ There are various scenarios but a typical case is illustrated below:
 
 Your machine is behind a firewall and cannot directly access a target web server.  By tunnelling the request through a local SOCKS server to a remote SSH server that we will emit the same request to the final target web server, your browser is behaving like it has a direct access to that target web server.
 
-## How do I configure this in Ásbrú ?
+## How do I configure this in AsbruX ?
 
-You can manually configure this in Ásbrú Connection Manager in `SSH Options` > `Dynamic Socks Proxy`:
+You can manually configure this in AsbruX Connection Manager in `SSH Options` > `Dynamic Socks Proxy`:
 
 ![Configure Dynmaic SOCKS proxy](images/incognito-ssh-options.png)
 
@@ -38,7 +38,7 @@ This is where the new `Random SOCKS tunnel` can help !
 
 ## Use a random port and local command
 
-As explained above, you can now let Ásbrú creates that SOCKS tunnel for you and pick a random port number that is not yet used on your local computer.
+As explained above, you can now let AsbruX creates that SOCKS tunnel for you and pick a random port number that is not yet used on your local computer.
 
 Moreover, you can create a local command that will launch a dedicated browser that is automatically creating a new incognito profile and the random port configured for that connection.
 

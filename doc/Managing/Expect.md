@@ -9,7 +9,7 @@ This article has been written by [Hans Peyrot](https://github.com/hanspr)
 
     But they do not work after the complete login sequence ends.
 
-    Ásbrú is not constantly monitoring your typing, so as soon as the login process ends, and the last expect is executed, there will be no more expect detection an execution.
+    AsbruX is not constantly monitoring your typing, so as soon as the login process ends, and the last expect is executed, there will be no more expect detection an execution.
 
     __You must know how to write regular expressions for this to work properly.__
 

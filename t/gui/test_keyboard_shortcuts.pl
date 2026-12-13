@@ -121,7 +121,7 @@ subtest 'Application Shortcuts' => sub {
         return 0;
     });
     
-    # Test common Ásbrú shortcuts
+    # Test common AsbruX shortcuts
     ok($window->add_accelerator('new_connection', undef, ord('N'), ['control-mask'], []), 'Ctrl+N shortcut added');
     ok($window->add_accelerator('quick_connect', undef, ord('Q'), ['control-mask'], []), 'Ctrl+Q shortcut added');
     ok($window->add_accelerator('preferences', undef, ord('P'), ['control-mask'], []), 'Ctrl+P shortcut added');
@@ -193,7 +193,7 @@ subtest 'Menu Navigation' => sub {
 subtest 'Connection Management Shortcuts' => sub {
     plan tests => 6;
     
-    # Test Ásbrú-specific connection shortcuts
+    # Test AsbruX-specific connection shortcuts
     my $connection_manager = Test::MockObject->new();
     my %actions_performed;
     

@@ -131,7 +131,7 @@ subtest 'GUI Functionality Testing' => sub {
         my $window;
         eval {
             $window = Gtk4::Window->new();
-            $window->set_title("Ásbrú Test Window");
+            $window->set_title("AsbruX Test Window");
             $window->set_default_size(400, 300);
         };
         ok(!$@ && $window, 'GTK4 window creation successful') or diag("Window error: $@");
@@ -368,7 +368,7 @@ test_popos_cosmic.pl - Primary Platform Testing for PopOS 24.04 + Cosmic
 
 =head1 DESCRIPTION
 
-This test script performs comprehensive testing of Ásbrú Connection Manager
+This test script performs comprehensive testing of AsbruX Connection Manager
 on the primary target platform: PopOS 24.04 with Cosmic desktop environment.
 
 Tests include:
@@ -383,7 +383,7 @@ Tests include:
 
 =head1 AUTHOR
 
-Ásbrú Connection Manager Development Team
+AsbruX Connection Manager Development Team
 
 This test was developed with AI assistance as part of the modernization project.
 

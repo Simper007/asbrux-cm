@@ -1,8 +1,13 @@
-# Ásbrú Connection Manager v7.0.2 - System Requirements and Compatibility
+# AsbruX Connection Manager 1.0.0 - System Requirements and Compatibility
 
 ## Overview
 
-Ásbrú Connection Manager v7.0.2 is the latest modernization release designed for modern Linux distributions with enhanced GTK4 compatibility, restored icon and theme systems, and comprehensive testing framework. This version completes the modernization process with improved stability and performance. This document outlines system requirements, compatibility information, and platform-specific considerations.
+AsbruX Connection Manager (AsbruX-CM) 1.0.0 is an independent modernization fork
+of the original Ásbrú Connection Manager. It targets modern Linux distributions
+and uses GTK3 and VTE 2.91. Wayland sessions are supported through XWayland for
+terminal and RDP window embedding; native GTK4 is not supported. This document
+outlines system requirements, compatibility information, and platform-specific
+considerations.
 
 ## Minimum System Requirements
 
@@ -16,7 +21,7 @@
 - **Operating System**: Linux distribution with kernel 5.4+
 - **Init System**: systemd (recommended) or compatible
 - **Package Manager**: APT (for DEB installation) or compatible
-- **Display Server**: Wayland (recommended) or X11
+- **Display Server**: X11, or Wayland through XWayland
 - **Desktop Environment**: Any modern DE (Cosmic, GNOME, KDE, XFCE, etc.)
 
 ## Recommended System Configuration
@@ -24,7 +29,7 @@
 ### Optimal Setup
 - **OS**: PopOS 24.04 LTS with latest updates
 - **Desktop**: Cosmic desktop environment
-- **Display**: Wayland with hardware acceleration
+- **Display**: X11, or Wayland with XWayland
 - **RAM**: 2 GB or more for multiple connections
 - **Storage**: SSD for better performance
 
@@ -72,14 +77,14 @@
 - **libpango-perl**
 
 #### GUI Framework
-- **libgtk4-1** (>= 4.10) OR **libgtk-3-0** (>= 3.24)
-- **libgtk4-perl** OR **libgtk3-perl**
-- **libadwaita-1-0** (>= 1.4) - for modern theming
-- **libgtk4-simplelist-perl** OR **libgtk3-simplelist-perl**
+- **libgtk-3-0** (>= 3.24)
+- **libgtk3-perl**
+- **libgtk3-simplelist-perl**
+- **libadwaita-1-0** (optional, for modern theming)
 
 #### Terminal Emulation
-- **libvte-2.91-gtk4-0** (preferred) OR **libvte-2.91-0**
-- **gir1.2-vte-3.0** OR **gir1.2-vte-2.91**
+- **libvte-2.91-0**
+- **gir1.2-vte-2.91**
 
 #### Cryptography and Security
 - **libcrypt-cbc-perl**
@@ -214,11 +219,12 @@
 
 ### Upgrade Paths
 
-#### From v6.4.1 to v7.0.0
-- **Configuration**: Automatic migration
+#### From v6.x/7.x to AsbruX-CM 1.0.0
+- **Configuration**: Automatic migration; `~/.config/asbru` is unchanged
 - **Connections**: Preserved
 - **Passwords**: Re-encrypted with modern algorithms
 - **Themes**: May require adjustment
+- **Package/command**: New name `asbrux-cm`
 
 #### From Earlier Versions
 - **v6.x**: Supported with migration
@@ -296,9 +302,9 @@
 ## Troubleshooting Compatibility
 
 ### Common Issues
-1. **GTK4 not available**: Falls back to GTK3
-2. **VTE version mismatch**: Uses available version
-3. **Wayland portal missing**: Falls back to X11 dialogs
+1. **GTK3 not available**: Install `libgtk3-perl` and GTK3 runtime packages
+2. **VTE 2.91 not available**: Install `libvte-2.91-0` and `gir1.2-vte-2.91`
+3. **Wayland embedding**: The application uses XWayland automatically
 4. **Theme incompatibility**: Uses default theme
 
 ### Compatibility Testing

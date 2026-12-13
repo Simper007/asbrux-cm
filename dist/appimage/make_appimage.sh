@@ -28,7 +28,7 @@ echo "Using container engine: $ENGINE" >&2
 rm -rf "${SCRIPT_DIR}/build" || true
 mkdir -p "${SCRIPT_DIR}/build"
 
-$ENGINE build --tag=asbru-cm-appimage-maker --file=dist/appimage/Dockerfile .
+$ENGINE build --tag=asbrux-cm-appimage-maker --file=dist/appimage/Dockerfile .
 
 CIDFILE_PATH="${SCRIPT_DIR}/build/appimage-maker.cid"
 
@@ -40,15 +40,15 @@ if [ "$ENGINE" = "podman" ]; then
 	RUN_PRIV=""
 fi
 
-$ENGINE run --cidfile "${CIDFILE_PATH}" $RUN_PRIV -i asbru-cm-appimage-maker /bin/sh < "${SCRIPT_DIR}/container_make_appimage.sh"
+$ENGINE run --cidfile "${CIDFILE_PATH}" $RUN_PRIV -i asbrux-cm-appimage-maker /bin/sh < "${SCRIPT_DIR}/container_make_appimage.sh"
 
 CONTAINER_ID="$(cat "${CIDFILE_PATH}")"
 rm -f "${CIDFILE_PATH}"
 
-APPIMAGE_DESTINATION="${SCRIPT_DIR}/build/Asbru-CM.AppImage"
+APPIMAGE_DESTINATION="${SCRIPT_DIR}/build/AsbruX-CM.AppImage"
 
 rm -f "${APPIMAGE_DESTINATION}"
-$ENGINE cp "${CONTAINER_ID}:/Asbru-CM.AppImage" "${APPIMAGE_DESTINATION}"
+$ENGINE cp "${CONTAINER_ID}:/AsbruX-CM.AppImage" "${APPIMAGE_DESTINATION}"
 
 $ENGINE rm "${CONTAINER_ID}" >/dev/null 2>&1 || true
 

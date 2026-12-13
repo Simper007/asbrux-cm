@@ -92,12 +92,12 @@ our $HEADLESS_DISPLAY = 0;
 
 =head1 NAME
 
-AsbruTestFramework - Comprehensive testing framework for Ásbrú Connection Manager
+AsbruTestFramework - Comprehensive testing framework for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
 This module provides utilities for testing GUI functionality, performance benchmarking,
-and protocol validation for the modernized Ásbrú Connection Manager.
+and protocol validation for the modernized AsbruX Connection Manager.
 
 =head1 METHODS
 
@@ -469,10 +469,10 @@ __END__
 
 =head1 AUTHOR
 
-Ásbrú Connection Manager Development Team
+AsbruX Connection Manager Development Team
 
 =head1 COPYRIGHT
 
-This test framework was developed with AI assistance as part of the Ásbrú Connection Manager modernization project.
+This test framework was developed with AI assistance as part of the AsbruX Connection Manager modernization project.
 
 =cut

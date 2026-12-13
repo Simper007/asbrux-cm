@@ -1,22 +1,23 @@
 package SortedTreeStore;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -99,7 +100,7 @@ sub DRAG_DATA_GET {
 sub DRAG_DATA_DELETE {
     my ($self, $dest_path) = @_;
 
-    # Move and deletion are managed elsewhere in Ásbrú (in PACMain)
+    # Move and deletion are managed elsewhere in AsbruX (in PACMain)
     return 0;
 }
 
@@ -111,7 +112,7 @@ sub DRAG_DATA_DELETE {
 sub DRAG_DATA_RECEIVED {
     my ($self, $dest_path, $selection_data) = @_;
 
-    # Move and deletion are managed elsewhere in Ásbrú (in PACMain)
+    # Move and deletion are managed elsewhere in AsbruX (in PACMain)
     return 0;
 }
 

@@ -1,23 +1,24 @@
 package PACTerminal;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejón Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 use utf8;
@@ -59,7 +60,7 @@ use Gtk3::Gdk;
 eval {require Gtk3::SourceView2;};
 my $SOURCEVIEW = ! $@;
 
-# Ásbrú utilities
+# AsbruX utilities
 use PACUtils;
 use PACCompat;  # AI-assisted modernization: GTK3/GTK4 compatibility layer
 
@@ -566,7 +567,7 @@ sub start {
         }
     }
     
-    nstore(\%new_cfg, $$self{_TMPCFG}) or die"ERROR: Could not save Ásbrú config file '$$self{_TMPCFG}': $!";
+    nstore(\%new_cfg, $$self{_TMPCFG}) or die"ERROR: Could not save AsbruX config file '$$self{_TMPCFG}': $!";
     
     # Debug: Final config saved to asbru_conn
     if ($ENV{ASBRU_DEBUG}) {
@@ -1751,7 +1752,7 @@ sub _setupCallbacks {
     });
 
     # Capture Drag and Drop events
-    my @targets = (Gtk3::TargetEntry->new('Ásbrú Connect', [], 0));
+    my @targets = (Gtk3::TargetEntry->new('AsbruX Connect', [], 0));
     $$self{_GUI}{_VTE}->drag_dest_set('GTK_DEST_DEFAULT_ALL', \@targets, ['move']);
     $$self{_GUI}{_VTE}->signal_connect('drag_drop' => sub {
         if (!$$self{CONNECTED}) {
@@ -2037,7 +2038,7 @@ sub _watchConnectionData {
             }
         } elsif ($data =~ /^SCRIPT_SUB_(.+)\[NAME:(.+)\]\[PARAMS:(.*)\]/go) {
             my ($func, $name, $params) = ($1, $2, $3);
-            $data = "Ásbrú Script '$name' --> $func($params)";
+            $data = "AsbruX Script '$name' --> $func($params)";
         } elsif ($data =~ /^TITLE:(.+)/go) {
             my $t = $1;
             if ($t !~ /<\w+:.+?>/) {
@@ -2454,7 +2455,7 @@ sub _vteMenu {
     {
         label => _t('Execute Script'),
         stockicon => 'asbru-script',
-        tooltip => _t('Execute selected Ásbrú Script in this connection'),
+        tooltip => _t('Execute selected AsbruX Script in this connection'),
         submenu => \@scripts_sub_menu,
     });
 
@@ -3806,7 +3807,7 @@ sub _setupTabDND {
     my $self = shift;
     my $widget = shift // $$self{_GUI}{_VBOX};
 
-    my @targets = (Gtk3::TargetEntry->new('Ásbrú Tabbed', [], 0));
+    my @targets = (Gtk3::TargetEntry->new('AsbruX Tabbed', [], 0));
     $$self{_GUI}{_TABLBL}->drag_source_set('GDK_BUTTON1_MASK', \@targets, ['move']);
     $$self{_GUI}{_TABLBL}->signal_connect('drag_begin' => sub {
         # Does not work anymore on Gtk3
@@ -5195,7 +5196,7 @@ sub _checkEmbedWindow {
     $self->_showEmbedMessages();
 
     # If not yet done, start a timeout that will check again that the embed window
-    # if correctly plugged into the Ásbrú socket
+    # if correctly plugged into the AsbruX socket
     if (!defined($self->{EMBED_CHECK_TIMEOUT_ID})) {
         $self->{EMBED_CHECK_TIMEOUT_ID} = Glib::Timeout->add($self->{EMBED_CHECK_TIMEOUT}, sub {
             return $self->_checkEmbedWindow();
@@ -5351,7 +5352,7 @@ Send a message to the de defined socket or the attached connection
 
 =head2 sub _authClient
 
-Validate the socket connection is from Asbru application and not some other process
+Validate the socket connection is from AsbruX application and not some other process
 
 =head2 sub _vteMenu
 

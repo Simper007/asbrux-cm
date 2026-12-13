@@ -1,11 +1,10 @@
 #!/bin/bash
 
-# Production DEB Package Build Script for Ásbrú Connection Manager v7.0.0
-# AI-ASSISTED MODERNIZATION: This script was created with AI assistance
+# Production DEB Package Build Script for AsbruX Connection Manager 1.0.0
 
 set -e  # Exit on any error
 
-PRODUCT="asbru-cm"
+PRODUCT="asbrux-cm"
 # Read Debian version from debian/changelog (first entry)
 DEBIAN_VERSION_FULL=$(sed -n '1p' debian/changelog | sed -E 's/^[^(]+\(([^)]+)\).*/\1/')
 # Fallback to PACUtils.pm if parsing failed
@@ -23,8 +22,8 @@ VERSION_DISPLAY=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/
 BUILD_DIR="build_production"
 
 echo "=========================================="
-echo "Building Production DEB Package for Ásbrú Connection Manager v${VERSION_DISPLAY}"
-echo "Target: PopOS 24.04 with GTK4 and Wayland support"
+echo "Building Production DEB Package for AsbruX Connection Manager v${VERSION_DISPLAY}"
+echo "Target: PopOS 24.04 with GTK3 and Wayland/XWayland support"
 echo "=========================================="
 
 # Clean previous builds
@@ -47,17 +46,17 @@ for tool in $REQUIRED_TOOLS; do
     fi
 done
 
-# Check for GTK4 development packages
-echo "Checking for GTK4 development environment..."
-if pkg-config --exists gtk4; then
-    echo "✓ GTK4 development packages found"
-    GTK4_VERSION=$(pkg-config --modversion gtk4)
-    echo "  GTK4 version: $GTK4_VERSION"
-    export GTK4_AVAILABLE=1
+# Check for GTK3 development packages
+echo "Checking for GTK3 development environment..."
+if pkg-config --exists gtk+-3.0; then
+    echo "✓ GTK3 development packages found"
+    GTK3_VERSION=$(pkg-config --modversion gtk+-3.0)
+    echo "  GTK3 version: $GTK3_VERSION"
+    export GTK3_AVAILABLE=1
 else
-    echo "⚠ GTK4 development packages not found"
-    echo "  Install with: sudo apt install libgtk-4-dev"
-    export GTK4_AVAILABLE=0
+    echo "⚠ GTK3 development packages not found"
+    echo "  Install with: sudo apt install libgtk-3-dev"
+    export GTK3_AVAILABLE=0
 fi
 
 # Check for Adwaita library
@@ -72,21 +71,16 @@ else
     export ADWAITA_AVAILABLE=0
 fi
 
-# Check for VTE GTK4 support
-if pkg-config --exists vte-2.91-gtk4; then
-    echo "✓ VTE GTK4 bindings found"
-    VTE_VERSION=$(pkg-config --modversion vte-2.91-gtk4)
-    echo "  VTE version: $VTE_VERSION"
-    export VTE_GTK4_AVAILABLE=1
-elif pkg-config --exists vte-2.91; then
-    echo "⚠ VTE GTK3 bindings found, GTK4 bindings preferred"
+# Check for VTE 2.91 GTK3 support
+if pkg-config --exists vte-2.91; then
+    echo "✓ VTE 2.91 GTK3 bindings found"
     VTE_VERSION=$(pkg-config --modversion vte-2.91)
     echo "  VTE version: $VTE_VERSION"
-    export VTE_GTK4_AVAILABLE=0
+    export VTE_AVAILABLE=1
 else
-    echo "⚠ VTE bindings not found"
+    echo "⚠ VTE 2.91 bindings not found"
     echo "  Install with: sudo apt install libvte-2.91-dev"
-    export VTE_GTK4_AVAILABLE=0
+    export VTE_AVAILABLE=0
 fi
 
 # Check for Wayland development support
@@ -101,8 +95,8 @@ else
 fi
 
 # Verify we're in the project root
-if [ ! -f "asbru-cm" ]; then
-    echo "Error: Must be run from project root directory (asbru-cm executable not found)"
+if [ ! -f "asbrux-cm" ]; then
+    echo "Error: Must be run from project root directory (asbrux-cm executable not found)"
     exit 1
 fi
 
@@ -189,7 +183,7 @@ lintian "$DEB_FILE" 2>&1 | tee "${BUILD_DIR}/lintian_report.txt" || echo "Lintia
 echo "Creating package summary..."
 mkdir -p "${BUILD_DIR}"
 cat > "${BUILD_DIR}/package_summary.txt" << EOF
-Ásbrú Connection Manager v${VERSION_DISPLAY} - Production Package Summary
+AsbruX Connection Manager v${VERSION_DISPLAY} - Production Package Summary
 ================================================================
 
 Build Date: $(date)
@@ -197,22 +191,22 @@ Package File: $(basename "$DEB_FILE")
 Package Size: $PACKAGE_SIZE
 
 Build Environment:
-- GTK4 Support: ${GTK4_AVAILABLE}
+- GTK3 Support: ${GTK3_AVAILABLE}
 - Adwaita Support: ${ADWAITA_AVAILABLE}
-- VTE GTK4 Support: ${VTE_GTK4_AVAILABLE}
-- Wayland Support: ${WAYLAND_AVAILABLE}
+- VTE 2.91 Support: ${VTE_AVAILABLE}
+- Wayland/XWayland Support: ${WAYLAND_AVAILABLE}
 
 Target Platform: PopOS 24.04 LTS
 Desktop Environment: Cosmic (with fallback support)
-Display Server: Wayland (with X11 fallback)
+Display Server: Wayland through XWayland (or X11)
 
 Installation Command:
 sudo dpkg -i $(basename "$DEB_FILE")
 sudo apt-get install -f  # Fix any dependency issues
 
 Verification Commands:
-dpkg -l | grep asbru-cm
-asbru-cm --version
+dpkg -l | grep asbrux-cm
+asbrux-cm --version
 EOF
 
 echo "=========================================="

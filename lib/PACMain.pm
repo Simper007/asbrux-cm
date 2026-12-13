@@ -1,29 +1,30 @@
 package PACMain;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejón Vaquerizas
 # Copyright (C) 2025 Anton Isaiev totoshko88@gmail.com
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
 # AI-ASSISTED MODERNIZATION NOTE: This file has been modified with AI assistance
-# as part of the Ásbrú Connection Manager v7.0.0 modernization project.
+# as part of the AsbruX Connection Manager v7.0.0 modernization project.
 # Key AI-assisted changes include:
 # - GTK4 compatibility integration via PACCompat module
 # - Modern cryptography integration via PACCryptoCompat
@@ -119,7 +120,7 @@ sub _applyDefaultAppIcon {
         $ok = 1;
     };
     if (!$ok) {
-        eval { Gtk3::Window::set_default_icon_name('asbru-cm'); $ok = 1; };
+        eval { Gtk3::Window::set_default_icon_name('asbrux-cm'); $ok = 1; };
     }
     if (!$ok) {
         eval { Gtk3::Window::set_default_icon_name('utilities-terminal'); $ok = 1; };
@@ -176,7 +177,7 @@ sub new {
     print STDERR "INFO: Config directory is '$CFG_DIR'\n";
 
     $SIG{'TERM'} = $SIG{'STOP'} = $SIG{'QUIT'} = $SIG{'INT'} = sub {
-        print STDERR "INFO: Signal '$_[0]' received. Exiting Ásbrú...\n";
+        print STDERR "INFO: Signal '$_[0]' received. Exiting AsbruX...\n";
         _quitProgram($self, 'force');
         exit 0;
     };
@@ -202,7 +203,7 @@ sub new {
     $$self{_GUILOCKED} = 0;
 
     # Create application & register it
-    # This will let us know if another Ásbrú instance is running
+    # This will let us know if another AsbruX instance is running
     $self->{_APP} = Gtk3::Application->new('org.asbru-cm.main', 'handles-open');
     if (!$self->{_APP}->register()) {
         print("ERROR: Failed to register Gtk3 application.\n");
@@ -366,7 +367,7 @@ sub new {
     eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR); };
     _registerPACIcons($THEME_DIR);
 
-    # GTK3 hides button/menu images by default on many themes.  Asbru uses
+    # GTK3 hides button/menu images by default on many themes.  AsbruX uses
     # icon-only buttons and stock icons in context menus, so force them on.
     eval {
         my $settings = Gtk3::Settings::get_default();
@@ -449,7 +450,7 @@ sub new {
     # Check if only one instance is allowed
 
     if ($$self{_APP}->get_is_remote()) {
-        print "INFO: Ásbrú is already running.\n";
+        print "INFO: AsbruX is already running.\n";
 
         my $getout = 0;
         my $uuid;
@@ -3924,20 +3925,22 @@ sub _showAboutWindow {
 
         my $version_txt = PACUtils::emoji('🚀 ') . "v$APPVERSION";
         my $copyright = PACUtils::_maybe_strip_emojis(
-                _t("Copyright © 2025 Anton Isaiev") . "\n"
+                _t("Copyright © 2026 Artem Naumov") . "\n"
+            . _t("Copyright © 2025 Anton Isaiev") . "\n"
             . _t("Copyright © 2017-2022 Ásbrú Connection Manager team") . "\n"
             . _t("Copyright © 2010-2016 David Torrejón Vaquerizas")
         );
         my $license_txt = PACUtils::_maybe_strip_emojis(
-                "\n" . _t('Ásbrú Connection Manager (Modernized Fork)') . "\n\n"
-            . _t('Copyright © 2025 Anton Isaiev <totoshko88@gmail.com>') . "\n"
-            . _t('Copyright © 2017-2022 Ásbrú Connection Manager team <https://asbru-cm.net>') . "\n"
+                "\n" . _t('AsbruX Connection Manager') . "\n\n"
+            . _t('Copyright © 2026 Artem Naumov') . "\n"
+            . _t('Copyright © 2025 Anton Isaiev') . "\n"
+            . _t('Copyright © 2017-2022 Ásbrú Connection Manager team') . "\n"
             . _t('Copyright © 2010-2016 David Torrejón Vaquerizas') . "\n\n"
             . _t("This program is free software: you can redistribute it and/or modify\nit under the terms of the GNU General Public License as published by\nthe Free Software Foundation, either version 3 of the License, or\n(at your option) any later version.") . "\n\n"
             . _t("This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details.") . "\n\n"
             . _t("You should have received a copy of the GNU General Public License\nalong with this program.  If not, see <http://www.gnu.org/licenses/>.") . "\n\n"
             . _t('Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland') . "\n"
-            . _t('GitHub: https://github.com/totoshko88/asbru-cm') . "\n"
+            . _t('GitHub: https://github.com/Simper007/asbrux-cm') . "\n"
             . _t('Features: KeePassXC integration, session recording, modern UI themes')
         );
 
@@ -3949,7 +3952,7 @@ sub _showAboutWindow {
     $dialog->set_version($version_txt);
     $dialog->set_logo(_pixBufFromFile("$RES_DIR/asbru-logo-400.png"));
     $dialog->set_copyright($copyright);
-    $dialog->set_website('https://github.com/totoshko88/asbru-cm');
+    $dialog->set_website('https://github.com/Simper007/asbrux-cm');
     $dialog->set_website_label(_t('Website'));
     # Keep dialog size stable and avoid jitter when showing license
     $dialog->set_license($license_txt);
@@ -4773,7 +4776,7 @@ sub _updateGUIWithUUID {
 │ 🌐 Resources & Support                                     │
 └─────────────────────────────────────────────────────────────┘
 
-🔗 This Fork: https://github.com/totoshko88/asbru-cm
+🔗 This Fork: https://github.com/Simper007/asbrux-cm
 📖 Original Project: https://asbru-cm.net
 💡 Documentation: Full guides available online
 🐛 Issues: Report bugs on GitHub
@@ -6089,7 +6092,7 @@ sub _setCFGChanged {
     return 1;
 }
 
-# Sends a message to the Ásbrú application that is already running
+# Sends a message to the AsbruX application that is already running
 sub _sendAppMessage {
     my $app = shift;
     my $msg = shift;
@@ -6644,7 +6647,7 @@ Creates the GTK application, main window, event handlers, and elements.
 
     $main = PACMain->new(@ARGV);
 
-B<@ARGV> : List of command line parameters (perldoc asbru-cm)
+B<@ARGV> : List of command line parameters (perldoc asbrux-cm)
 
 =head1 DESCRIPTION
 

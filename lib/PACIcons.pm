@@ -1,23 +1,24 @@
 package PACIcons;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2024 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejón Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -102,10 +103,10 @@ our %ICON_FILE_ALIASES = (
 # Icon mappings - logical name to system icon name
 our %ICON_MAP = (
     # Application icons
-    'asbru-app-big' => 'asbru-cm',
-    'asbru-app' => 'asbru-cm',
-    'asbru-tray' => 'asbru-cm',
-    'asbru-tray-bw' => 'asbru-cm',
+    'asbru-app-big' => 'asbrux-cm',
+    'asbru-app' => 'asbrux-cm',
+    'asbru-tray' => 'asbrux-cm',
+    'asbru-tray-bw' => 'asbrux-cm',
     
     # Connection method icons
     'ssh' => 'network-server',
@@ -246,7 +247,7 @@ sub clear_cache {
 
 =head2 set_theme_dir($directory, %options)
 
-Points PACIcons at the directory that contains the bundled Asbru icon files
+Points PACIcons at the directory that contains the bundled AsbruX icon files
 (SVG/PNG).  This is required because GTK icon factories are not visible to
 Gtk3::IconTheme lookups, so asbru-* names would otherwise fall back to the
 generic "image-missing" icon.
@@ -499,7 +500,7 @@ sub _create_icon_pixbuf {
         push @icon_candidates, @{$generic_fallbacks{$logical_name}};
     }
     
-    # Try each candidate.  Bundled files come first so Asbru icons look the
+    # Try each candidate.  Bundled files come first so AsbruX icons look the
     # same on every desktop and do not depend on a legacy icon theme name.
     my $pixbuf;
     foreach my $candidate (@icon_candidates) {
@@ -541,7 +542,7 @@ __END__
 
 =head1 NAME
 
-PACIcons - Modern icon management system for Ásbrú Connection Manager
+PACIcons - Modern icon management system for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 

@@ -52,7 +52,7 @@ If you have configured your connection not to have a saved password, you will re
 
 ## Mouse Interaction
 
-Ásbrú uses the gnome vte library, and is a mouse driven terminal.
+AsbruX uses the gnome vte library, and is a mouse driven terminal.
 
 ### Copy / Paste
 

@@ -1,6 +1,6 @@
 package PACNetworking;
 
-# Modern networking module for Ásbrú Connection Manager
+# Modern networking module for AsbruX Connection Manager
 # Provides enhanced IPv6 support and modern networking capabilities
 # AI-assisted modernization - 2024
 
@@ -22,7 +22,7 @@ our @EXPORT_OK = qw(
 
 =head1 NAME
 
-PACNetworking - Modern networking functions for Ásbrú Connection Manager
+PACNetworking - Modern networking functions for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -367,7 +367,7 @@ The family parameter can be used to force a specific IP version when needed.
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024. All networking implementations follow
 current best practices for cross-platform compatibility.
 

@@ -2,6 +2,22 @@
 
 Here you can find important news on the project
 
+## 11.12.2026 - Version 1.0.0 - AsbruX Rebranding Release
+
+AsbruX Connection Manager (AsbruX-CM) is the new name of this independent fork.
+
+- Renamed the project, package, command, desktop entry and application metadata to AsbruX-CM.
+- New versioning starts at **1.0.0**.
+- Current maintainer of the fork: **Artem Naumov** <simper@outlook.com> (not a member of the original Ásbrú project team).
+- Copyright © 2026 Artem Naumov
+- Copyright © 2025 Anton Isaiev
+- Copyright © 2017-2022 Ásbrú Connection Manager team
+- Copyright © 2010-2016 David Torrejón Vaquerizas
+- Kept `~/.config/asbru`, `ASBRU_*` environment variables and the `PAC*` module names for compatibility.
+- Includes the Russian localization and UI fixes from the 7.1 development line.
+
+Artifacts: `dist/release/asbrux-cm-1.0.0-1.noarch.rpm`, `dist/release/AsbruX-CM.AppImage`, `asbrux-cm_1.0.0-1_all.deb`
+
 ## 23.08.2025 - Version 7.1.0 - Hardened Runtime & Packaging
 
 Focus areas: reliability, packaging polish, and automated testing.
@@ -13,11 +29,11 @@ Focus areas: reliability, packaging polish, and automated testing.
 - Tests: category runner stabilized; protocols + performance PASS; GUI skipped if Gtk4 missing
 - Packaging: RPM and AppImage builds validated; verification script added
 
-Artifacts: `dist/rpm/build/RPMS/noarch/asbru-cm-7.1.0-2.noarch.rpm`, `dist/appimage/build/Asbru-CM.AppImage`
+Artifacts: `dist/rpm/build/RPMS/noarch/asbru-cm-7.1.0-2.noarch.rpm`, `dist/appimage/build/AsbruX-CM.AppImage`
 
 ## 22.08.2025 - Version 7.0.2 - Modernization Completion Release
 
-We are excited to announce version **7.0.2** of Ásbrú Connection Manager, completing the modernization process with restored icon and theme systems, GTK4 compatibility, and comprehensive testing framework:
+We are excited to announce version **7.0.2** of AsbruX Connection Manager, completing the modernization process with restored icon and theme systems, GTK4 compatibility, and comprehensive testing framework:
 
 ### 🎯 Modernization Complete
 - **Icon System Restored**: Reverted to proven original icon system with GTK4 compatibility
@@ -34,13 +50,13 @@ We are excited to announce version **7.0.2** of Ásbrú Connection Manager, comp
 
 This release completes the modernization journey, delivering a stable, feature-complete application ready for modern Linux distributions.
 
-**Download**: [asbru-cm_7.0.2_all.deb](https://github.com/totoshko88/asbru-cm/releases/latest)
+**Download**: [asbru-cm_7.0.2_all.deb](https://github.com/Simper007/asbrux-cm/releases)
 
 ----
 
 ## 18.08.2025 - Version 7.0.1 - Critical Stability Release
 
-We are excited to announce version **7.0.1** of Ásbrú Connection Manager Modernized Fork that addresses critical stability issues and enhances Wayland compatibility:
+We are excited to announce version **7.0.1** of AsbruX Connection Manager Modernized Fork that addresses critical stability issues and enhances Wayland compatibility:
 
 ### 🚨 Critical Fixes
 - **Application Stability**: Fixed critical hanging issues when creating local shell connections
@@ -61,13 +77,13 @@ We are excited to announce version **7.0.1** of Ásbrú Connection Manager Moder
 
 This is a **highly recommended update** for all users experiencing crashes or Wayland compatibility issues.
 
-**Download**: [asbru-cm_7.0.1_all.deb](https://github.com/totoshko88/asbru-cm/releases/latest)
+**Download**: [asbru-cm_7.0.1_all.deb](https://github.com/Simper007/asbrux-cm/releases)
 
 ---
 
 ## 13.11.2022
 
-We are pleased to announce a new version (6.4.0) of Ásbrú Connection Manager that brings some new important features:
+We are pleased to announce a new version (6.4.0) of AsbruX Connection Manager that brings some new important features:
 
 - Support for AppImage ([#804](https://github.com/asbru-cm/asbru-cm/issues/804))
 - Add "postpend" command ([#850](https://github.com/asbru-cm/asbru-cm/issues/850))
@@ -92,11 +108,11 @@ And other improvements or bugfixes:
 - Fix read of KeePass file in a folder with cyrillic letter ([#859](https://github.com/asbru-cm/asbru-cm/issues/859))
 - Do not reset connection list when removing an element from a cluster ([#862](https://github.com/asbru-cm/asbru-cm/pull/862))
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 21.05.2022
 
-We are pleased to announce a bug fix release (6.3.3) of Ásbrú Connection Manager that addresses several issues:
+We are pleased to announce a bug fix release (6.3.3) of AsbruX Connection Manager that addresses several issues:
 
 - Closing one tab in cluster disconnects whole cluster ([#634](https://github.com/asbru-cm/asbru-cm/pull/634))
 - Power Cluster Controller (PCC) can't close multiple exploded tabs ([#791](https://github.com/asbru-cm/asbru-cm/pull/791))
@@ -108,21 +124,21 @@ We are pleased to announce a bug fix release (6.3.3) of Ásbrú Connection Manag
 - Settings password set if dialogs canceled ([#922](https://github.com/asbru-cm/asbru-cm/pull/922))
 - Support for KeepassXC 2.7.0 (and above) ([#924](https://github.com/asbru-cm/asbru-cm/pull/924))
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 27.02.2021
 
-We are pleased to announce a bug fix release (6.3.2) of Ásbrú Connection Manager that addresses several issues:
+We are pleased to announce a bug fix release (6.3.2) of AsbruX Connection Manager that addresses several issues:
 
 - Better install instructions for Pacman-based distribution ([#784](https://github.com/asbru-cm/asbru-cm/pull/784))
 - Blank window when starting iconified ([#783](https://github.com/asbru-cm/asbru-cm/issues/783))
 - Install issue on older Debian-based distribution ([#782](https://github.com/asbru-cm/asbru-cm/issues/782))
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 22.02.2021
 
-We are pleased to announce a bug fix release (6.3.1) of Ásbrú Connection Manager that addresses several minor issues:
+We are pleased to announce a bug fix release (6.3.1) of AsbruX Connection Manager that addresses several minor issues:
 
 - Maximized connections list in compact layout ([#778](https://github.com/asbru-cm/asbru-cm/issues/778))
 - Issues when using a configuration directory that contains a space ([#777](https://github.com/asbru-cm/asbru-cm/issues/777))
@@ -130,11 +146,11 @@ We are pleased to announce a bug fix release (6.3.1) of Ásbrú Connection Manag
 - Explode/ReTab in Power Cluster Controller ([#775](https://github.com/asbru-cm/asbru-cm/issues/775))
 - Empty clusters view on startup ([#753](https://github.com/asbru-cm/asbru-cm/issues/753))
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 16.02.2021
 
-We are pleased to announce a new version (6.3.0) of Ásbrú Connection Manager that brings some new important features:
+We are pleased to announce a new version (6.3.0) of AsbruX Connection Manager that brings some new important features:
 
 - Support for custom key bindings (fixes [#556](https://github.com/asbru-cm/asbru-cm/issues/556) [#285](https://github.com/asbru-cm/asbru-cm/issues/285) [#43](https://github.com/asbru-cm/asbru-cm/issues/43) [#590](https://github.com/asbru-cm/asbru-cm/issues/590) [#543](https://github.com/asbru-cm/asbru-cm/issues/543))
 - Start all connections of a selected group ([#534](https://github.com/asbru-cm/asbru-cm/issues/534))
@@ -158,11 +174,11 @@ And other improvements or bugfixes:
 - Fix exception when closing a failed remote desktop connection
 - Can't enter User / Password for new SSH-Connection using generic command ([#735](https://github.com/asbru-cm/asbru-cm/issues/735))
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 07.11.2020
 
-We are pleased to announce a bug fix release (6.2.2) of Ásbrú Connection Manager that addresses several issues.
+We are pleased to announce a bug fix release (6.2.2) of AsbruX Connection Manager that addresses several issues.
 
 Most important to note is the move from Packagecloud to Cloudsmith for several reasons. We will be keeping the Packagecloud repository alive for some time. However new OS releases will only be published to Cloudsmith.
 
@@ -170,17 +186,17 @@ Please check our [Installinstructions](https://docs.asbru-cm.net) for informatio
 
 ## 06.06.2020
 
-We are pleased to announce a bug fix release (6.2.1) of Ásbrú Connection Manager that addresses the following issues:
+We are pleased to announce a bug fix release (6.2.1) of AsbruX Connection Manager that addresses the following issues:
 
 - Fix edit of generic commands - [#625](https://github.com/asbru-cm/asbru-cm/issues/625)
 - Resolve KeePass connection password when pasted with shortcut key - [#627](https://github.com/asbru-cm/asbru-cm/issues/627)
 - Escape VNC password properly - [#641](https://github.com/asbru-cm/asbru-cm/issues/641)
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 15.05.2020
 
-We are pleased to announce a new version (6.2.0) of Ásbrú Connection Manager that brings some new important features:
+We are pleased to announce a new version (6.2.0) of AsbruX Connection Manager that brings some new important features:
 
 - Review KeePass database file support (now based on [keepassxc-cli](https://keepassxc.org/))
 - Add 4 themes (default, color, dark, system)
@@ -193,7 +209,7 @@ We are pleased to announce a new version (6.2.0) of Ásbrú Connection Manager t
 - Improve anonymized export
 - Many other minor bug fixes & enhancements
 
-Please share this information so we can get even more contributors to continue our efforts making Ásbrú Connection Manager even better !
+Please share this information so we can get even more contributors to continue our efforts making AsbruX Connection Manager even better !
 
 ## 15.02.2020
 

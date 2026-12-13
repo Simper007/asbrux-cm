@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document summarizes the comprehensive testing results for Ásbrú Connection Manager 7.0.0 modernization project. All tests were developed with AI assistance as part of the GTK4 migration and modern Linux distribution compatibility effort.
+This document summarizes the comprehensive testing results for AsbruX Connection Manager 7.0.0 modernization project. All tests were developed with AI assistance as part of the GTK4 migration and modern Linux distribution compatibility effort.
 
 ## Test Categories Completed
 
@@ -135,7 +135,7 @@ This document summarizes the comprehensive testing results for Ásbrú Connectio
 
 ## Conclusion
 
-The comprehensive platform testing suite successfully validates the modernized Ásbrú Connection Manager across multiple platforms and environments. While some dependencies are missing on the current test system, the application architecture and performance characteristics are excellent.
+The comprehensive platform testing suite successfully validates the modernized AsbruX Connection Manager across multiple platforms and environments. While some dependencies are missing on the current test system, the application architecture and performance characteristics are excellent.
 
 The testing framework itself is robust and provides valuable insights into system compatibility and performance. All identified issues are related to missing external dependencies rather than fundamental application problems.
 
@@ -143,4 +143,4 @@ The testing framework itself is robust and provides valuable insights into syste
 
 ---
 
-*This testing suite was developed with AI assistance as part of the Ásbrú Connection Manager modernization project (version 7.0.0). All tests follow established Perl testing best practices and provide comprehensive validation of the GTK4 migration and modern Linux distribution compatibility.*
+*This testing suite was developed with AI assistance as part of the AsbruX Connection Manager modernization project (version 7.0.0). All tests follow established Perl testing best practices and provide comprehensive validation of the GTK4 migration and modern Linux distribution compatibility.*

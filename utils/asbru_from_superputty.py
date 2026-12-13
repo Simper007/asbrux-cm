@@ -2,13 +2,13 @@
 #Author: Brian Raaen
 #Original code: https://www.brianraaen.com/2016/11/04/superputty-to-pac-manager/
 #
-#This script can convert a SuperPutty Sessions.xml file to an Asbru-cm yaml file. The
-#resulting yaml file can then be imported into Asbru-cm.
+#This script can convert a SuperPutty Sessions.xml file to an AsbruX-cm yaml file. The
+#resulting yaml file can then be imported into AsbruX-cm.
 #This script does require tweaking for your personal setup in the template section.
 #For example, add the location of your personal ssh keys to "public key: /home/user".
 #Similarly if you want to use a jump off box you can add it to the options section.
 #options: ' -X -o "proxycommand=ssh -W %h:%p myhostname.com"'
-#To create the Asbru-cm yaml file place your SuperPutty Sessions.xml file in the same
+#To create the AsbruX-cm yaml file place your SuperPutty Sessions.xml file in the same
 # directory as this script and run asbru_from_superputty.py >importfile.yml.
 
 

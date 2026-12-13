@@ -4,9 +4,9 @@ This article has been written by [Gaëtan Frenoy](https://github.com/gfrenoy)
 
 ## What is a Jump Host and why should I use it ?
 
-By exposing all options and powerful features of [OpenSSH](https://www.openssh.com/), Ásbrú-CM is able to easily manage a large range of complex network configuration schemes using SSH tunnels[1].
+By exposing all options and powerful features of [OpenSSH](https://www.openssh.com/), AsbruX-CM is able to easily manage a large range of complex network configuration schemes using SSH tunnels[1].
 
-With its new "Jump Host" feature, Ásbrú-CM makes it even easier for the most common case where you cannot reach your final destination because your client is not allowed to go trough a firewall or proxy.
+With its new "Jump Host" feature, AsbruX-CM makes it even easier for the most common case where you cannot reach your final destination because your client is not allowed to go trough a firewall or proxy.
 
 ![Client blocked by a firewall](images/jump-host-client-blocked.svg)
 
@@ -20,9 +20,9 @@ This can perfectly be achieved by creating two SSH connections.  For the first o
 
 As of version 6.1, this becomes ever easier and you can set this up in a single connection by using the new "Jump host" option.
 
-![Client using a SSH jump host with Ásbrú Connection Manager](images/jump-host-automatic.svg)
+![Client using a SSH jump host with AsbruX Connection Manager](images/jump-host-automatic.svg)
 
-## How do I use a Jump Host with Ásbrú Connection Manager ?
+## How do I use a Jump Host with AsbruX Connection Manager ?
 
 In the ```Connection Details``` of your connection, specify the final destination host and how you want to connect to it:
 
@@ -34,9 +34,9 @@ In the ```Network Settings``` panel, specify the host name and how you want to c
 
 In the above screenshots, we are assuming you are connecting to the final destination ```destination.example.org``` on port 22 using the default private key and user ```my-user``` through a jump host named ```jump.example.org``` on which we connect on port 22 and using the default private and user ```jump-user```.
 
-## What does Ásbrú Connection Manager behind the scene ?
+## What does AsbruX Connection Manager behind the scene ?
 
-According to the final destination and your version of OpenSSH, Ásbrú-CM will either:
+According to the final destination and your version of OpenSSH, AsbruX-CM will either:
 - Use the ```ProxyJump``` option of OpenSSH
 - Use [netcat](http://man.openbsd.org/nc.1) and the ```ProxyCommand``` of OpenSSH
 - Create a SSH tunnel and use port forwarding

@@ -44,7 +44,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: asbru-cm-${{ github.ref_name }}-${{ matrix.container_engine }}
+          name: asbrux-cm-${{ github.ref_name }}-${{ matrix.container_engine }}
           path: |
             *.deb
             dist/rpm/RPMS/*/*.rpm
@@ -68,13 +68,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           tag_name: ${{ github.ref_name }}
-          name: Ásbrú CM ${{ github.ref_name }}
+          name: AsbruX-CM ${{ github.ref_name }}
           draft: false
           prerelease: false
           files: |
-            collected/**/asbru-cm_*.deb
-            collected/**/asbru-cm-*.rpm
-            collected/**/Asbru-CM*.AppImage
+            collected/**/asbrux-cm_*.deb
+            collected/**/asbrux-cm-*.rpm
+            collected/**/AsbruX-CM*.AppImage
           generate_release_notes: true
           body: |
             Automated release for ${{ github.ref_name }}.

@@ -1,24 +1,25 @@
 package PACUtils;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejón Vaquerizas
 # Copyright (C) 2025 Anton Isaiev totoshko88@gmail.com
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 use utf8;
@@ -302,8 +303,8 @@ require Exporter;
 ###################################################################
 # Define GLOBAL CLASS variables
 
-our $APPNAME = 'Ásbrú Connection Manager';
-our $APPVERSION = '7.1.0';
+our $APPNAME = 'AsbruX Connection Manager';
+our $APPVERSION = '1.0.0';
 our $DEBUG_LEVEL = 1;
 our $ARCH = '';
 my ($ARCH_TMP, $_ae, $_ac) = run_cmd({ argv => ['/bin/uname','-m'], env => _external_env_hash() });
@@ -401,14 +402,14 @@ our @DONATORS_LIST = (
 );
 our @PACDESKTOP = (
     '[Desktop Entry]',
-    'Name=Ásbrú Connection Manager',
+    'Name=AsbruX Connection Manager',
     'Comment=A user interface that helps organizing remote terminal sessions and automating repetitive tasks',
     'Terminal=false',
-    'Icon=pac',
+    'Icon=asbrux-cm',
     'Type=Application',
-    'Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm --no-splash',
+    'Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm --no-splash',
     'StartupNotify=false',
-    'Name[en_US]=Ásbrú Connection Manager',
+    'Name[en_US]=AsbruX Connection Manager',
     'Comment[en_US]=A user interface that helps organizing remote terminal sessions and automating repetitive tasks',
     'Categories=Applications;Network;',
     'X-GNOME-Autostart-enabled=true',
@@ -423,7 +424,7 @@ our $DEFAULT_PRESSANYKEY_PROMPT = '.*(any key to continue|tecla para continuar).
 our $DEFAULT_REMOTEHOSTCHANGED_PROMPT = '.*ffending .*key in (.+?)\:(\d+).*';
 
 # Translations (gettext): the user interface follows the language of the
-# environment Ásbrú was started from (Perl reads it before the main script
+# environment AsbruX was started from (Perl reads it before the main script
 # forces LANG for the child processes). Translations live in res/locale,
 # compiled from po/*.po.
 our $TEXT_DOMAIN = 'asbru-cm';
@@ -824,7 +825,7 @@ sub _getMethods {
     my ($vnc_help) = run_cmd({ argv => ['vncviewer', '--help'], env => _external_env_hash() });
     my $tigervnc = ($vnc_help // '') =~ /TigerVNC/i ? 1 : 0;
     $methods{'VNC'} = {
-        'installed' => sub {return $xtightvncviewer || $tigervnc ? 1 : "No 'vncviewer' binary found.\nTo use this option, please, install any of:\n'xtightvncviewer' or 'tigervnc'\n'tigervnc' is preferred, since it allows embedding its window into Ásbrú Connection Manager.";},
+        'installed' => sub {return $xtightvncviewer || $tigervnc ? 1 : "No 'vncviewer' binary found.\nTo use this option, please, install any of:\n'xtightvncviewer' or 'tigervnc'\n'tigervnc' is preferred, since it allows embedding its window into AsbruX Connection Manager.";},
         'checkCFG' => sub {
 
             my $cfg = shift;
@@ -4136,27 +4137,27 @@ sub _makeDesktopFile {
     }
 
     my $d = "[Desktop Entry]\n";
-    $d .= "Name=Ásbrú Connection Manager\n";
+    $d .= "Name=AsbruX Connection Manager\n";
     $d .= "Comment=A user interface that helps organizing remote terminal sessions and automating repetitive tasks\n";
     $d .= "Terminal=false\n";
-    $d .= "Icon=pac\n";
+    $d .= "Icon=asbrux-cm\n";
     $d .= "Type=Application\n";
-    $d .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm\n";
+    $d .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm\n";
     $d .= "StartupNotify=true\n";
-    $d .= "Name[en_US]=Ásbrú Connection Manager\n";
+    $d .= "Name[en_US]=AsbruX Connection Manager\n";
     $d .= "Comment[en_US]=A user interface that helps organizing remote terminal sessions and automating repetitive tasks\n";
     $d .= "Categories=Applications;Network;\n";
     $d .= "X-GNOME-Autostart-enabled=false\n";
     my $dal = 'Actions=Shell;Quick;Preferences;';
     my $da = "\n[Desktop Action Shell]\n";
     $da .= "Name=<Start local shell>\n";
-    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm --start-shell\n";
+    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm --start-shell\n";
     $da .= "\n[Desktop Action Quick]\n";
     $da .= "Name=<Quick connect...>\n";
-    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm --quick-conn\n";
+    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm --quick-conn\n";
     $da .= "\n[Desktop Action Preferences]\n";
     $da .= "Name=<Open Preferences...>\n";
-    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm --preferences\n";
+    $da .= "Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm --preferences\n";
 #    my $action = 0;
 #    foreach my $uuid (keys %{$$cfg{environments}}) {
 #        if (($uuid eq '__PAC__ROOT__') || (! $$cfg{'environments'}{$uuid}{'favourite'})) {
@@ -4166,7 +4167,7 @@ sub _makeDesktopFile {
 #        $dal .= "$action;";
 #        $da .= "\n[Desktop Action " . $action++ . "]\n";
 #        $da .= "Name=" . ($$cfg{'environments'}{$uuid}{'name'} =~ s/_/__/go) . "\n";
-#        $da .= "Exec=asbru-cm --start-uuid=$uuid\n";
+#        $da .= "Exec=asbrux-cm --start-uuid=$uuid\n";
 #    }
 
     if (!open(F,">:utf8","$ENV{HOME}/.local/share/applications/asbru.desktop")) {
@@ -4559,7 +4560,7 @@ Call Vte->vteFeedChildBinary, depending on the version installed
 
 =head2 sub _createBanner
 
-Create a standard banner to be displayed on all Ásbrú Connection Manager dialogs
+Create a standard banner to be displayed on all AsbruX Connection Manager dialogs
 
 =head2 sub _setWindowPaintable
 

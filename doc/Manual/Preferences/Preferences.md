@@ -40,7 +40,7 @@ To use, copy the file to your config directory, located by default at: `/home/us
 
 ### Anonymized data for DEBUG
 
-This creates a configuration file that cleans up all the sensitive information. Is requested and used by the Ásbrú Team to facilitate the solution of some bug report when we have problems trying to reproduce. Some bugs are related to the combination of settings and only can be reproduced all settings are known.
+This creates a configuration file that cleans up all the sensitive information. Is requested and used by the maintainers to facilitate the solution of some bug report when we have problems trying to reproduce. Some bugs are related to the combination of settings and only can be reproduced all settings are known.
 
 When you select this option you will receive a warning similar to the next image, and the option to cancel the process.
 
@@ -49,7 +49,7 @@ When you select this option you will receive a warning similar to the next image
 !!! warning "Review the file"
     The generated file can be reviewed with any text editor, just open the file and search or scroll the file to detect for any personal sensitive data that has remained and remove it.
 
-    __If you detect that some data was no properly anonymized, please open an issue at__: [asbru-cm/issues](https://github.com/asbru-cm/asbru-cm/issues)
+    __If you detect that some data was no properly anonymized, please open an issue at__: [asbrux-cm/issues](https://github.com/Simper007/asbrux-cm/issues)
 
     Include in your report:
     

@@ -1,22 +1,22 @@
-# Ásbrú Connection Manager v7.0.2 - Troubleshooting Guide
+# AsbruX Connection Manager v1.0.0 - Troubleshooting Guide
 
-## Version 7.0.2 Specific Issues
+## Version 1.0.0 Specific Issues
 
 ### Icon System Issues
 
 #### Problem: Icons Not Displaying or Showing as Broken
-This is common after upgrading to 7.0.2 due to the restored icon system.
+This is common after upgrading to 1.0.0 due to the restored icon system.
 
 **Solution:**
 ```bash
 # Force icon cache refresh
-asbru-cm --force-icon-rescan
+asbrux-cm --force-icon-rescan
 
 # Clear application icon cache
-rm -rf ~/.cache/asbru-cm/icons/
+rm -rf ~/.cache/asbrux-cm/icons/
 
 # Restart with debug output
-ASBRU_DEBUG=1 asbru-cm
+ASBRU_DEBUG=1 asbrux-cm
 ```
 
 #### Problem: Icons Don't Match System Theme
@@ -25,7 +25,7 @@ The restored icon system should automatically detect system themes.
 **Solution:**
 ```bash
 # Check theme detection
-ASBRU_DEBUG=1 asbru-cm --version
+ASBRU_DEBUG=1 asbrux-cm --version
 
 # Force system theme refresh
 gsettings set org.gnome.desktop.interface icon-theme "$(gsettings get org.gnome.desktop.interface icon-theme)"
@@ -34,7 +34,7 @@ gsettings set org.gnome.desktop.interface icon-theme "$(gsettings get org.gnome.
 ### Theme System Issues
 
 #### Problem: Connection Tree Text Not Visible in Dark Themes
-Version 7.0.2 fixes this issue, but you may need to reset theme cache.
+Version 1.0.0 fixes this issue, but you may need to reset theme cache.
 
 **Solution:**
 ```bash
@@ -51,7 +51,7 @@ The new theme system should detect changes automatically.
 **Solution:**
 ```bash
 # Check theme detection is working
-ASBRU_DEBUG=1 asbru-cm
+ASBRU_DEBUG=1 asbrux-cm
 
 # Manually trigger theme refresh
 # Switch to a different theme and back in system settings
@@ -60,7 +60,7 @@ ASBRU_DEBUG=1 asbru-cm
 ### Performance Issues
 
 #### Problem: Slow Configuration Import
-Version 7.0.2 includes multithreaded import, but large configs may still be slow.
+Version 1.0.0 includes multithreaded import, but large configs may still be slow.
 
 **Solution:**
 ```bash
@@ -77,10 +77,10 @@ ls -lh ~/.config/pac/pac.yml
 **Solution:**
 ```bash
 # Check for dependency issues
-asbru-cm --verbose
+asbrux-cm --verbose
 
 # Clear all caches
-rm -rf ~/.cache/asbru-cm/
+rm -rf ~/.cache/asbrux-cm/
 rm -f ~/.config/pac/theme_cache
 
 # Check for large configuration files
@@ -100,7 +100,7 @@ xfreerdp --version
 rdesktop -h
 
 # Enable RDP debugging
-ASBRU_DEBUG=1 asbru-cm
+ASBRU_DEBUG=1 asbrux-cm
 # Look for RDP_EMBED messages in output
 ```
 
@@ -128,18 +128,18 @@ which vncviewer tigervnc xtightvnc
 vncviewer -help
 
 # Enable VNC debugging
-ASBRU_TEST_VERBOSE=1 asbru-cm
+ASBRU_TEST_VERBOSE=1 asbrux-cm
 ```
 
 ### Dependency Validation Issues
 
 #### Problem: Missing Tool Warnings on Startup
-Version 7.0.2 includes dependency validation that warns about missing tools.
+Version 1.0.0 includes dependency validation that warns about missing tools.
 
 **Solution:**
 ```bash
 # Run dependency check
-asbru-cm --verbose
+asbrux-cm --verbose
 
 # Install missing tools based on warnings
 # For Debian/Ubuntu:
@@ -157,27 +157,27 @@ sudo zypper install freerdp rdesktop tigervnc openssh
 echo "OS: $(lsb_release -d | cut -f2)"
 echo "Desktop: $XDG_CURRENT_DESKTOP"
 echo "Display Server: $([ -n "$WAYLAND_DISPLAY" ] && echo "Wayland" || echo "X11")"
-echo "GTK4 Available: $(pkg-config --exists gtk4 && echo "Yes" || echo "No")"
+echo "GTK3 Available: $(pkg-config --exists gtk+-3.0 && echo "Yes" || echo "No")"
 ```
 
 ### Package Status
 ```bash
 # Verify installation
-dpkg -l | grep asbru-cm
-apt-cache policy asbru-cm
+dpkg -l | grep asbrux-cm
+apt-cache policy asbrux-cm
 
 # Check file integrity
-dpkg -V asbru-cm
+dpkg -V asbrux-cm
 ```
 
 ### Application Status
 ```bash
 # Test basic functionality
-asbru-cm --version
-asbru-cm --help
+asbrux-cm --version
+asbrux-cm --help
 
 # Check dependencies
-ldd /opt/asbru/asbru-cm | grep "not found"
+ldd /usr/share/asbru/asbrux-cm | grep "not found"
 ```
 
 ## Installation Issues
@@ -186,7 +186,7 @@ ldd /opt/asbru/asbru-cm | grep "not found"
 
 #### Symptom
 ```
-dpkg: dependency problems prevent configuration of asbru-cm
+dpkg: dependency problems prevent configuration of asbrux-cm
 ```
 
 #### Solution
@@ -196,30 +196,26 @@ sudo apt update
 sudo apt install -f
 
 # Method 2: Force installation (use with caution)
-sudo dpkg -i --force-depends asbru-cm_7.0.0-1_all.deb
+sudo dpkg -i --force-depends asbrux-cm_1.0.0-1_all.deb
 sudo apt install -f
 
 # Method 3: Clean and retry
 sudo apt autoremove
 sudo apt autoclean
-sudo dpkg -i asbru-cm_7.0.0-1_all.deb
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb
 ```
 
-### Problem: GTK4 Dependencies Missing
+### Problem: GTK3 Dependencies Missing
 
 #### Symptom
 ```
-Package libgtk4-perl is not available
+Package libgtk3-perl is not available
 ```
 
 #### Solution
 ```bash
-# For PopOS 24.04
 sudo apt update
-sudo apt install libgtk-4-1 libgtk4-perl
-
-# For older systems (fallback to GTK3)
-sudo apt install libgtk3-perl libgtk3-simplelist-perl
+sudo apt install libgtk-3-0 libgtk3-perl libgtk3-simplelist-perl
 
 # Enable universe repository if needed
 sudo add-apt-repository universe
@@ -235,11 +231,8 @@ Can't locate Vte.pm in @INC
 
 #### Solution
 ```bash
-# Install VTE bindings
+# Install VTE 2.91 bindings (GTK3)
 sudo apt install gir1.2-vte-2.91 libvte-2.91-0
-
-# For GTK4 VTE (if available)
-sudo apt install libvte-2.91-gtk4-0
 
 # Verify installation
 perl -MGlib::Object::Introspection -e "print 'VTE OK\n'"
@@ -251,20 +244,20 @@ perl -MGlib::Object::Introspection -e "print 'VTE OK\n'"
 
 #### Symptom
 ```bash
-$ asbru-cm
-bash: asbru-cm: command not found
+$ asbrux-cm
+bash: asbrux-cm: command not found
 ```
 
 #### Solution
 ```bash
 # Check if binary exists
-ls -la /opt/asbru/asbru-cm
+ls -la /usr/share/asbru/asbrux-cm
 
 # Add to PATH if needed
-export PATH="/opt/asbru:$PATH"
+export PATH="/usr/share/asbru:$PATH"
 
 # Or create symlink
-sudo ln -sf /opt/asbru/asbru-cm /usr/local/bin/asbru-cm
+sudo ln -sf /usr/share/asbru/asbrux-cm /usr/local/bin/asbrux-cm
 
 # Update desktop database
 sudo update-desktop-database
@@ -274,43 +267,40 @@ sudo update-desktop-database
 
 #### Symptom
 ```
-Can't locate Gtk4.pm in @INC
+Can't locate Gtk3.pm in @INC
 ```
 
 #### Solution
 ```bash
 # Install missing Perl modules
-sudo apt install libgtk4-perl libglib-perl libcairo-perl
-
-# For GTK3 fallback
-sudo apt install libgtk3-perl
+sudo apt install libgtk3-perl libglib-perl libcairo-perl
 
 # Check Perl module path
 perl -V | grep @INC
 
 # Install via CPAN if needed (last resort)
-sudo cpan install Gtk4
+sudo cpan install Gtk3
 ```
 
 ### Problem: Permission Errors
 
 #### Symptom
 ```
-Permission denied: /opt/asbru/asbru-cm
+Permission denied: /usr/share/asbru/asbrux-cm
 ```
 
 #### Solution
 ```bash
 # Fix permissions
-sudo chmod +x /opt/asbru/asbru-cm
-sudo chown root:root /opt/asbru/asbru-cm
+sudo chmod +x /usr/share/asbru/asbrux-cm
+sudo chown root:root /usr/share/asbru/asbrux-cm
 
 # Check file permissions
-ls -la /opt/asbru/asbru-cm
+ls -la /usr/share/asbru/asbrux-cm
 
 # Reinstall if permissions are corrupted
-sudo dpkg --purge asbru-cm
-sudo dpkg -i asbru-cm_7.0.0-1_all.deb
+sudo dpkg --purge asbrux-cm
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb
 ```
 
 ## Display and GUI Issues
@@ -325,15 +315,14 @@ sudo dpkg -i asbru-cm_7.0.0-1_all.deb
 ```bash
 # Method 1: Force X11 backend
 export GDK_BACKEND=x11
-asbru-cm
+asbrux-cm
 
 # Method 2: Reset GTK settings
-rm -rf ~/.config/gtk-4.0/
 rm -rf ~/.config/gtk-3.0/
 
 # Method 3: Disable hardware acceleration
 export GDK_RENDERING=software
-asbru-cm
+asbrux-cm
 
 # Method 4: Check theme compatibility
 gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita'
@@ -356,7 +345,7 @@ sudo apt install xdg-desktop-portal-cosmic
 
 # Force Wayland backend
 export GDK_BACKEND=wayland
-asbru-cm
+asbrux-cm
 
 # Check portal status
 systemctl --user status xdg-desktop-portal
@@ -471,7 +460,7 @@ ls -la ~/.config/asbru/
 cp -r ~/.config/asbru/ ~/.config/asbru.backup
 
 # Force configuration migration
-asbru-cm --migrate-config
+asbrux-cm --migrate-config
 
 # Manual migration if needed
 cp ~/.config/pac/ ~/.config/asbru/ 2>/dev/null || true
@@ -486,7 +475,7 @@ cp ~/.config/pac/ ~/.config/asbru/ 2>/dev/null || true
 #### Solution
 ```bash
 # Run encryption migration utility
-/opt/asbru/utils/migrate_encryption.pl
+/usr/share/asbru/utils/migrate_encryption.pl
 
 # Check crypto modules
 perl -MCrypt::Cipher::AES -e "print 'AES OK\n'"
@@ -533,7 +522,7 @@ free -h
 df -h
 
 # Profile startup time
-time asbru-cm --version
+time asbrux-cm --version
 
 # Clear cache
 rm -rf ~/.cache/asbru/
@@ -554,8 +543,8 @@ rm -rf ~/.cache/asbru/
 #### Solution
 ```bash
 # Monitor memory usage
-ps aux | grep asbru-cm
-top -p $(pgrep asbru-cm)
+ps aux | grep asbrux-cm
+top -p $(pgrep asbrux-cm)
 
 # Reduce memory usage
 # In application preferences:
@@ -564,7 +553,7 @@ top -p $(pgrep asbru-cm)
 # - Limit concurrent connections
 
 # Check for memory leaks
-valgrind --tool=memcheck asbru-cm
+valgrind --tool=memcheck asbrux-cm
 ```
 
 ## Desktop Environment Specific Issues
@@ -664,7 +653,7 @@ export ASBRU_DEBUG=1
 export GTK_DEBUG=interactive
 
 # Run with verbose output
-asbru-cm --debug 2>&1 | tee debug.log
+asbrux-cm --debug 2>&1 | tee debug.log
 ```
 
 #### Analyze Debug Log
@@ -683,7 +672,7 @@ grep -i "loading\|module" debug.log
 #### Create Compatibility Report
 ```bash
 #!/bin/bash
-echo "=== Ásbrú CM Compatibility Report ===" > compatibility_report.txt
+echo "=== AsbruX CM Compatibility Report ===" > compatibility_report.txt
 echo "Date: $(date)" >> compatibility_report.txt
 echo "" >> compatibility_report.txt
 
@@ -699,16 +688,15 @@ echo "DISPLAY: $DISPLAY" >> compatibility_report.txt
 echo "" >> compatibility_report.txt
 
 echo "GTK Information:" >> compatibility_report.txt
-pkg-config --modversion gtk4 2>/dev/null >> compatibility_report.txt || echo "GTK4 not found" >> compatibility_report.txt
 pkg-config --modversion gtk+-3.0 2>/dev/null >> compatibility_report.txt || echo "GTK3 not found" >> compatibility_report.txt
 echo "" >> compatibility_report.txt
 
 echo "Package Status:" >> compatibility_report.txt
-dpkg -l | grep asbru-cm >> compatibility_report.txt
+dpkg -l | grep asbrux-cm >> compatibility_report.txt
 echo "" >> compatibility_report.txt
 
 echo "Dependencies:" >> compatibility_report.txt
-ldd /opt/asbru/asbru-cm >> compatibility_report.txt 2>&1
+ldd /usr/share/asbru/asbrux-cm >> compatibility_report.txt 2>&1
 
 cat compatibility_report.txt
 ```
@@ -722,7 +710,7 @@ mkdir -p ~/asbru-backup
 cp -r ~/.config/asbru/ ~/asbru-backup/ 2>/dev/null || true
 
 # Remove application
-sudo apt purge asbru-cm
+sudo apt purge asbrux-cm
 
 # Clean configuration
 rm -rf ~/.config/asbru/
@@ -730,7 +718,7 @@ rm -rf ~/.local/share/asbru/
 rm -rf ~/.cache/asbru/
 
 # Reinstall
-sudo dpkg -i asbru-cm_7.0.0-1_all.deb
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb
 sudo apt install -f
 
 # Restore configuration if needed
@@ -755,23 +743,24 @@ uname -a
 echo $XDG_CURRENT_DESKTOP
 
 # Package information
-dpkg -l | grep asbru-cm
-apt-cache policy asbru-cm
+dpkg -l | grep asbrux-cm
+apt-cache policy asbrux-cm
 
 # Error logs
-asbru-cm --debug 2>&1 | tail -50
+asbrux-cm --debug 2>&1 | tail -50
 
 # Dependency check
-ldd /opt/asbru/asbru-cm | grep "not found"
+ldd /usr/share/asbru/asbrux-cm | grep "not found"
 ```
 
 ### Contact Information
 
-- **GitHub Issues**: https://github.com/your-repo/asbru-cm/issues
-- **Community Forum**: https://community.asbru-cm.net/
-- **IRC Channel**: #asbru-cm on Libera.Chat
-- **Email Support**: support@asbru-cm.net
+- **Fork issues (primary support)**: https://github.com/Simper007/asbrux-cm/issues
+- **Upstream project (historical reference)**: https://github.com/asbru-cm/asbru-cm
+- **Upstream documentation**: https://www.asbru-cm.net/
 
 ---
 
-This troubleshooting guide covers the most common issues encountered with Ásbrú Connection Manager v7.0.0. For additional help, please consult the project documentation or contact the development team.
+This troubleshooting guide covers the most common issues encountered with
+AsbruX Connection Manager 1.0.0. For additional help, please open an issue in
+the fork repository.

@@ -1,8 +1,11 @@
-# Ásbrú Connection Manager v7.0.2 - Installation Guide
+# AsbruX Connection Manager 1.0.0 - Installation Guide
 
 ## Overview
 
-This guide provides detailed installation instructions for Ásbrú Connection Manager v7.0.2, the latest modernization release with restored icon and theme systems, GTK4 compatibility, and comprehensive testing framework, specifically optimized for PopOS 24.04 and modern Linux distributions.
+This guide provides detailed installation instructions for AsbruX Connection Manager
+(AsbruX-CM) 1.0.0, the first release of the rebranded modernization fork. The
+application uses GTK3 and runs on modern Linux distributions; Wayland sessions
+are supported through XWayland for terminal and RDP window embedding.
 
 ## System Requirements
 
@@ -17,9 +20,9 @@ This guide provides detailed installation instructions for Ásbrú Connection Ma
 ### Recommended Requirements
 - **Operating System**: PopOS 24.04 LTS with latest updates
 - **Desktop Environment**: Cosmic desktop for optimal integration
-- **Display Server**: Wayland for enhanced security and performance
-- **GTK Version**: GTK4 (with GTK3 fallback support)
-- **VTE Version**: 3.0+ (with 2.91 fallback support)
+- **Display Server**: X11, or Wayland through XWayland
+- **GTK Version**: GTK3
+- **VTE Version**: 2.91
 
 ## Pre-Installation Checklist
 
@@ -31,19 +34,19 @@ sudo apt update && sudo apt upgrade -y
 ### 2. Install Required Dependencies
 ```bash
 # Core dependencies (automatically handled by package manager)
-sudo apt install perl libgtk4-1 libadwaita-1-0 xdg-desktop-portal
+sudo apt install perl libgtk3-perl libvte-2.91-0 xdg-desktop-portal
 
 # Optional but recommended
 sudo apt install keepassxc freerdp2-wayland tigervnc-viewer
 ```
 
-### 3. Check GTK4 Support
+### 3. Check GTK and Display Server
 ```bash
-# Verify GTK4 is available
-pkg-config --exists gtk4 && echo "GTK4 available" || echo "GTK4 not found"
+# Verify GTK3 is available
+pkg-config --exists gtk+-3.0 && echo "GTK3 available" || echo "GTK3 not found"
 
 # Check Wayland support
-echo $WAYLAND_DISPLAY && echo "Wayland active" || echo "X11 mode"
+echo $WAYLAND_DISPLAY && echo "Wayland active (XWayland used for embedding)" || echo "X11 mode"
 ```
 
 ## Installation Methods
@@ -52,14 +55,14 @@ echo $WAYLAND_DISPLAY && echo "Wayland active" || echo "X11 mode"
 
 #### Download Package
 ```bash
-# Download the DEB package (replace URL with actual download location)
-wget https://github.com/your-repo/asbru-cm/releases/download/v7.0.0/asbru-cm_7.0.0-1_all.deb
+# Download the DEB package
+wget https://github.com/Simper007/asbrux-cm/releases/download/v1.0.0/asbrux-cm_1.0.0-1_all.deb
 ```
 
 #### Install Package
 ```bash
 # Install the package
-sudo dpkg -i asbru-cm_7.0.0-1_all.deb
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb
 
 # Fix any dependency issues
 sudo apt-get install -f
@@ -68,10 +71,10 @@ sudo apt-get install -f
 #### Verify Installation
 ```bash
 # Check if package is installed
-dpkg -l | grep asbru-cm
+dpkg -l | grep asbrux-cm
 
 # Test application launch
-asbru-cm --version
+asbrux-cm --version
 ```
 
 ### Method 2: Manual Installation from Source
@@ -79,20 +82,20 @@ asbru-cm --version
 #### Prerequisites
 ```bash
 sudo apt install build-essential debhelper devscripts lintian
-sudo apt install libgtk-4-dev libadwaita-1-dev libvte-2.91-dev
+sudo apt install libgtk-3-dev libadwaita-1-dev libvte-2.91-dev
 ```
 
 #### Build and Install
 ```bash
 # Clone repository
-git clone https://github.com/your-repo/asbru-cm.git
-cd asbru-cm
+git clone https://github.com/Simper007/asbrux-cm.git
+cd asbrux-cm
 
 # Build package
 ./build_production.sh
 
 # Install generated package
-sudo dpkg -i asbru-cm_7.0.0-1_all.deb
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb
 sudo apt-get install -f
 ```
 
@@ -108,10 +111,10 @@ sudo apt-get install -y podman           # Simpler, rootless capable
 # (See https://docs.docker.com/engine/install/ for distribution specific instructions)
 
 # Clone and build
-git clone https://github.com/totoshko88/asbru-cm.git
-cd asbru-cm
+git clone https://github.com/Simper007/asbrux-cm.git
+cd asbrux-cm
 bash dist/appimage/make_appimage.sh
-ls dist/release/Asbru-CM*.AppImage
+ls dist/release/AsbruX-CM*.AppImage
 ```
 
 Force Podman if both engines installed:
@@ -135,10 +138,10 @@ sudo gtk-update-icon-cache /usr/share/icons/hicolor/
 ### 2. First Launch
 ```bash
 # Launch from command line
-asbru-cm
+asbrux-cm
 
 # Or launch from application menu
-# Look for "Ásbrú Connection Manager" in Network/Internet category
+# Look for "AsbruX Connection Manager" in Network/Internet category
 ```
 
 ### 3. Configuration Migration
@@ -163,22 +166,21 @@ sudo dpkg --configure -a
 #### Issue: Application Won't Start
 ```bash
 # Check for missing dependencies
-ldd /opt/asbru/asbru-cm
+perl -c /usr/share/asbru/asbrux-cm
 
 # Check GTK version compatibility
 export GTK_DEBUG=interactive
-asbru-cm
+asbrux-cm
 ```
 
 #### Issue: Display Issues on Wayland
 ```bash
 # Force X11 mode if needed
 export GDK_BACKEND=x11
-asbru-cm
+asbrux-cm
 
-# Or enable Wayland explicitly
-export GDK_BACKEND=wayland
-asbru-cm
+# On Wayland, the application uses XWayland automatically for embedding
+asbrux-cm
 ```
 
 #### Issue: Terminal Emulation Problems
@@ -200,10 +202,10 @@ sudo apt install gir1.2-vte-2.91 libvte-2.91-0
 ### Compatibility Issues
 
 #### PopOS 22.04 and Earlier
-- GTK4 may not be available
-- Install GTK3 compatibility packages:
+- GTK3 and VTE 2.91 are required
+- Install the runtime packages:
 ```bash
-sudo apt install libgtk3-perl libgtk3-simplelist-perl
+sudo apt install libgtk3-perl libgtk3-simplelist-perl libvte-2.91-0
 ```
 
 #### Other Ubuntu Distributions
@@ -217,7 +219,7 @@ sudo apt update
 - Convert DEB to RPM or build from source
 - Install equivalent dependencies:
 ```bash
-sudo dnf install perl-Gtk4 libadwaita
+sudo dnf install perl-Gtk3 perl-Vte
 ```
 
 ## Uninstallation
@@ -225,7 +227,7 @@ sudo dnf install perl-Gtk4 libadwaita
 ### Remove Package
 ```bash
 # Remove application
-sudo apt remove asbru-cm
+sudo apt remove asbrux-cm
 
 # Remove configuration (optional)
 rm -rf ~/.config/asbru/
@@ -237,7 +239,7 @@ sudo apt autoremove
 ### Clean Uninstall
 ```bash
 # Complete removal including configuration
-sudo apt purge asbru-cm
+sudo apt purge asbrux-cm
 rm -rf ~/.config/asbru/
 rm -rf ~/.local/share/asbru/
 ```
@@ -276,14 +278,14 @@ export ASBRU_CFG=/path/to/custom/config
 ## Security Considerations
 
 ### Modern Encryption
-- v7.0.0 uses AES-256-GCM encryption
+- AsbruX-CM 1.0.0 uses AES-256-GCM encryption
 - PBKDF2 key derivation
 - Secure password storage
 
-### Wayland Benefits
-- Enhanced application isolation
+### Wayland Notes
+- The application runs through XWayland for terminal and RDP embedding
 - Secure clipboard handling
-- Protected screen capture
+- Native GTK4 is not used in this release
 
 ### Network Security
 - Updated SSL/TLS implementations
@@ -293,9 +295,9 @@ export ASBRU_CFG=/path/to/custom/config
 ## Performance Optimization
 
 ### Memory Usage
-- GTK4 provides better memory management
-- Reduced resource consumption vs GTK3
-- Improved terminal rendering performance
+- GTK3-based rendering keeps resource usage predictable
+- Lazy loading of optional integrations
+- Cached icon and theme lookups
 
 ### Startup Time
 - Optimized dependency loading
@@ -306,46 +308,38 @@ export ASBRU_CFG=/path/to/custom/config
 
 ### Documentation
 - User Manual: Available in application Help menu
-- Online Documentation: https://www.asbru-cm.net/docs/
-- GitHub Wiki: https://github.com/your-repo/asbru-cm/wiki
+- Project repository: https://github.com/Simper007/asbrux-cm
+- Upstream documentation: https://docs.asbru-cm.net/
 
 ### Community Support
-- GitHub Issues: https://github.com/your-repo/asbru-cm/issues
-- Community Forum: https://community.asbru-cm.net/
-- IRC Channel: #asbru-cm on Libera.Chat
-
-### Professional Support
-- Commercial support available through project maintainers
-- Custom deployment assistance
-- Enterprise integration services
+- GitHub Issues: https://github.com/Simper007/asbrux-cm/issues
+- Upstream forum: https://community.asbru-cm.net/
 
 ## Version Information
 
-- **Version**: 7.0.0-1
-- **Release Date**: August 2025
-- **Compatibility**: PopOS 24.04+, Ubuntu 24.04+
+- **Version**: 1.0.0-1
+- **Release Date**: December 2026
+- **Compatibility**: Modern Linux distributions with GTK3 and VTE 2.91
 - **Architecture**: All (architecture independent)
-- **Package Size**: 465 KB
-- **Installed Size**: 3.6 MB
 
 ## Changelog Highlights
 
-### New in v7.0.0
-- GTK4 compatibility with GTK3 fallback
-- Wayland native support
-- Cosmic desktop integration
-- Modern cryptographic modules
-- Enhanced security features
-- Improved performance and stability
+### New in v1.0.0
+- Rebranded as AsbruX Connection Manager (AsbruX-CM)
+- New package and command name: `asbrux-cm`
+- Updated desktop entry, icon, man page and AppStream metadata
+- Russian localization fixes from the 7.1 development line
+- Preserved historical copyright notices under GPL-3.0
 
-### Breaking Changes
-- Minimum GTK version increased
-- Some legacy features deprecated
-- Configuration format updated (auto-migrated)
+### Compatibility
+- Configuration directory remains `~/.config/asbru`
+- `ASBRU_*` environment variables remain unchanged
+- Existing connection files and migration paths continue to work
 
 ### AI Assistance Disclosure
-This version was modernized with AI assistance to update dependencies, migrate to GTK4, and ensure compatibility with modern Linux distributions. All changes are documented and tested.
+Parts of this modernization were prepared with AI assistance. All changes are
+documented and tested on GTK3/X11 and Wayland through XWayland.
 
 ---
 
-For additional help or questions, please refer to the project documentation or contact the development team.
+For additional help or questions, please refer to the project repository.

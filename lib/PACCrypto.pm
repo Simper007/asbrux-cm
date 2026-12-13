@@ -1,6 +1,6 @@
 package PACCrypto;
 
-# Modern cryptographic module for Ásbrú Connection Manager
+# Modern cryptographic module for AsbruX Connection Manager
 # Replaces deprecated Blowfish and Rijndael with AES-256-GCM
 # AI-assisted modernization - 2024
 
@@ -37,7 +37,7 @@ my $DEFAULT_MASTER_KEY = 'PAC Manager (David Torrejon Vaquerizas, david.tv@gmail
 
 =head1 NAME
 
-PACCrypto - Modern cryptographic functions for Ásbrú Connection Manager
+PACCrypto - Modern cryptographic functions for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -266,7 +266,7 @@ convert existing encrypted passwords.
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024. All cryptographic implementations
 follow current security best practices and standards.
 

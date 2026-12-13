@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 
-# CI-like verification for Asbru-CM AppImage
+# CI-like verification for AsbruX-CM AppImage
 # - Ensures perl has PT_INTERP set to /lib/ld-musl-x86_64.so.1 (musl) or /usr/glibc-compat/lib/ld-linux-x86-64.so.2 (glibc)
 # - Ensures GTK loaders and immodules caches exist and reference ./usr/lib paths
-# - Validates desktop and icon metadata (asbru-cm.desktop present, Icon matches an icon file, .DirIcon present)
+# - Validates desktop and icon metadata (asbrux-cm.desktop present, Icon matches an icon file, .DirIcon present)
 
 set -euo pipefail
 IFS=$'\n\t'
 
 APPIMG="${1:-}"
 if [[ -z "${APPIMG}" || ! -f "${APPIMG}" ]]; then
-  echo "Usage: $0 /path/to/Asbru-CM.AppImage" >&2
+  echo "Usage: $0 /path/to/AsbruX-CM.AppImage" >&2
   exit 2
 fi
 
@@ -85,15 +85,15 @@ fi
 echo "VERIFY PASS: AppImage integrity checks succeeded"
 
 # Additional metadata checks
-DESKTOP_FILE="$ROOT/asbru-cm.desktop"
+DESKTOP_FILE="$ROOT/asbrux-cm.desktop"
 if [[ ! -f "$DESKTOP_FILE" ]]; then
-  echo "ERROR: Desktop file 'asbru-cm.desktop' not found at AppDir root" >&2
+  echo "ERROR: Desktop file 'asbrux-cm.desktop' not found at AppDir root" >&2
   exit 12
 fi
 
 ICON_KEY=$(grep -E '^Icon=' "$DESKTOP_FILE" | sed 's/^Icon=//')
 if [[ -z "$ICON_KEY" ]]; then
-  echo "ERROR: Icon key missing in asbru-cm.desktop" >&2
+  echo "ERROR: Icon key missing in asbrux-cm.desktop" >&2
   exit 13
 fi
 

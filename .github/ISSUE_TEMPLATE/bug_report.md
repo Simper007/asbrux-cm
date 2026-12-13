@@ -21,7 +21,7 @@ If applicable, add screenshots to help explain your problem.
 
 **Environment (please complete the following information):**
  - OS: [e.g. Ubuntu 19.04, Fedora 31 or Arch]
- - Ásbrú Version [e.g. 6.1.1 or 6.2.0 or loki]
+ - AsbruX Version [e.g. 1.0.0]
 
 **Additional context**
 Add any other context about the problem here.

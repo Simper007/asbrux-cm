@@ -4,9 +4,9 @@ Run all: `perl t/run_all_tests.pl`
 Core dependency: Test::More
 Optional: Test::MockObject (skips mocked desktop tests if missing)
 You can also run `prove -r t` for TAP-style runs.
-# Ásbrú Connection Manager Test Suite
+# AsbruX Connection Manager Test Suite
 
-This directory contains the comprehensive test suite for Ásbrú Connection Manager 7.0.0, including automated GUI tests, connection protocol tests, and performance benchmarks.
+This directory contains the comprehensive test suite for AsbruX Connection Manager 7.0.0, including automated GUI tests, connection protocol tests, and performance benchmarks.
 
 ## Test Structure
 
@@ -48,4 +48,4 @@ perl t/performance/run_performance_tests.pl
 
 ## AI Assistance Disclosure
 
-This test suite was developed with AI assistance as part of the Ásbrú Connection Manager modernization project. All test implementations follow established Perl testing best practices while ensuring compatibility with the GTK4 migration.
+This test suite was developed with AI assistance as part of the AsbruX Connection Manager modernization project. All test implementations follow established Perl testing best practices while ensuring compatibility with the GTK4 migration.

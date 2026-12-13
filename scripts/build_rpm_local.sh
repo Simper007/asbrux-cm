@@ -11,25 +11,25 @@ if [[ ! -f "$spec" ]]; then
   exit 1
 fi
 
-version=$(perl -ne 'print $1 if /our \$APPVERSION\s*=\s*\'([^\']+)\'/' lib/PACUtils.pm)
-version=${version:-7.1.0}
+version=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/\1/")
+version=${version:-1.0.0}
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
 echo "Version: $version"
 
 # Create source tarball layout
-mkdir -p "$workdir/asbru-cm-$version"
-rsync -a --exclude '.git' --exclude 'rpm-out' --exclude 'dist/appimage/build' ./ "$workdir/asbru-cm-$version/"
+mkdir -p "$workdir/asbrux-cm-$version"
+rsync -a --exclude '.git' --exclude 'rpm-out' --exclude 'dist/appimage/build' ./ "$workdir/asbrux-cm-$version/"
 
 pushd "$workdir" >/dev/null
-tar -caf "asbru-cm-$version.tar.gz" "asbru-cm-$version"
+tar -caf "asbrux-cm-$version.tar.gz" "asbrux-cm-$version"
 popd >/dev/null
 
 # RPM build root
 rpmtop="$workdir/rpmbuild"
 mkdir -p "$rpmtop/BUILD" "$rpmtop/RPMS" "$rpmtop/SOURCES" "$rpmtop/SPECS" "$rpmtop/SRPMS"
-cp -a "$workdir/asbru-cm-$version.tar.gz" "$rpmtop/SOURCES/"
+cp -a "$workdir/asbrux-cm-$version.tar.gz" "$rpmtop/SOURCES/"
 cp -a "$spec" "$rpmtop/SPECS/"
 
 echo "Building RPM..."

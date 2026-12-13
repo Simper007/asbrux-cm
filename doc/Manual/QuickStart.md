@@ -1,7 +1,7 @@
 
 ## Standard Interface
 
-When you start Ásbrú for the first time, you'll see a standard interface similar to the next image.
+When you start AsbruX for the first time, you'll see a standard interface similar to the next image.
 
 ![](images/qs1.png)
 

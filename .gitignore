@@ -20,6 +20,16 @@ package_quality_report.txt
 lintian_detailed_report.txt
 current_application_test_log.md
 
+# Generated debhelper outputs
+debian/.debhelper/
+debian/asbru-cm/
+debian/asbrux-cm/
+debian/files
+debian/debhelper-build-stamp
+debian/*.substvars
+debian/*.debhelper.log
+dist/deb/debian/debhelper-build-stamp
+
 # Generated legacy or temporary source drops
 orig_*/
 legacy_6_4_0/

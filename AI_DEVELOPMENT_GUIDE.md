@@ -1,8 +1,8 @@
-# AI-Assisted Development Guide for Ásbrú Connection Manager
+# AI-Assisted Development Guide for AsbruX Connection Manager
 
 ## Overview
 
-This document provides guidelines for future AI-assisted contributions to the Ásbrú Connection Manager project, based on the successful modernization effort that created version 7.0.0.
+This document provides guidelines for future AI-assisted contributions to the AsbruX Connection Manager project, based on the successful modernization effort that created version 7.0.0.
 
 ## AI Assistance Disclosure Policy
 
@@ -211,7 +211,7 @@ Based on the v7.0.0 modernization experience:
 
 ### Successful AI Applications
 
-1. **GTK Migration**: AI successfully handled most GTK3 to GTK4 API changes
+1. **GTK Compatibility**: AI-assisted work explored GTK4, but the shipped application remains on GTK3 and VTE 2.91
 2. **Dependency Updates**: AI effectively analyzed and updated Perl module dependencies
 3. **Wayland Support**: AI research and implementation of Wayland compatibility
 4. **Testing Framework**: AI-generated comprehensive test suites
@@ -256,5 +256,5 @@ The key to successful AI-assisted development is transparency, rigorous review p
 
 **Document Version**: 1.0  
 **Last Updated**: 2025-01-XX  
-**Applies to**: Ásbrú Connection Manager v7.0.0+  
+**Applies to**: AsbruX Connection Manager 1.0.0+  
 **Author**: AI-Assisted Development Team with Human Oversight

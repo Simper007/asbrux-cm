@@ -1,23 +1,24 @@
 package PACTrayCosmic;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -421,7 +422,7 @@ XML
             my $abs_icon = "$RealBin/res/asbru_terminal64x64.png";
             return (
                                 Category => 'ApplicationStatus',
-                                Id => 'asbru-cm',
+                                Id => 'asbrux-cm',
                                 Title => $APPNAME,
                                 Status => 'Active',
                                 IconName => 'asbru_terminal64x64',
@@ -474,13 +475,13 @@ sub _initAppIndicator {
         my $tray_icon = 'asbru_terminal64x64';
         my $tray_icon_file = "$icon_path/$tray_icon.png";
         # Use same call signature as Unity implementation
-        $APPINDICATOR = AppIndicator::Indicator->new('asbru-cm', $tray_icon, 'application-status');
+        $APPINDICATOR = AppIndicator::Indicator->new('asbrux-cm', $tray_icon, 'application-status');
         $APPINDICATOR->set_icon_theme_path($icon_path) if $APPINDICATOR->can('set_icon_theme_path');
         # Re-assert icon by name after theme path set
         eval { $APPINDICATOR->set_icon($tray_icon) if $APPINDICATOR->can('set_icon'); 1 };
         # If available, set icon by absolute file path to ensure pixmap delivery to panel
         if ($APPINDICATOR->can('set_icon_full') && -f $tray_icon_file) {
-            eval { $APPINDICATOR->set_icon_full($tray_icon_file, 'Asbru Indicator'); 1 };
+            eval { $APPINDICATOR->set_icon_full($tray_icon_file, 'AsbruX Indicator'); 1 };
             print "INFO: AppIndicator icon set via file path ($tray_icon_file)\n" if $ENV{ASBRU_DEBUG};
         } else {
             print "INFO: AppIndicator icon set via name ($tray_icon)\n" if $ENV{ASBRU_DEBUG};

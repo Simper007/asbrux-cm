@@ -1,6 +1,57 @@
-# How can I install Ásbrú Connection Manager ?
+# How can I install AsbruX Connection Manager ?
 
-**Ásbrú Connection Manager** is packaged for a large range of distributions.
+!!! note "Independent fork"
+    AsbruX Connection Manager (AsbruX-CM) is an independent fork of the original
+    Ásbrú Connection Manager project. Builds for this fork are published on
+    [GitHub Releases](https://github.com/Simper007/asbrux-cm/releases) as
+    `asbrux-cm` packages and `AsbruX-CM.AppImage`.
+
+    The CloudSmith, PackageCloud and distribution-repository instructions below
+    are retained for historical reference and refer to the original upstream
+    `asbru-cm` packages. They do not install this fork.
+
+## Installing this fork
+
+Download the build for your distribution from the
+[releases page](https://github.com/Simper007/asbrux-cm/releases):
+
+- **Debian / Ubuntu**: `asbrux-cm_1.0.0-1_all.deb`
+  ```
+  sudo apt install ./asbrux-cm_1.0.0-1_all.deb
+  ```
+- **Fedora / RHEL / openSUSE**: `asbrux-cm-1.0.0-1.noarch.rpm`
+  ```
+  sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
+  ```
+- **Any distribution (portable)**: `AsbruX-CM.AppImage`
+  ```
+  chmod +x AsbruX-CM.AppImage
+  ./AsbruX-CM.AppImage
+  ```
+
+The installed command is `asbrux-cm`. Configuration is read from
+`~/.config/asbru`, which is unchanged from the original project, so existing
+profiles continue to work.
+
+### Run or build from source
+
+```
+git clone https://github.com/Simper007/asbrux-cm.git
+cd asbrux-cm
+./asbrux-cm
+```
+
+GTK3 and VTE 2.91 are required. To produce installable packages, run
+`./build_production.sh` (DEB) or see `dist/appimage/` for the AppImage build.
+On Wayland the application runs through XWayland for terminal and RDP window
+embedding.
+
+## Historical upstream installation (`asbru-cm`)
+
+!!! warning "Original project only"
+    Everything below describes the original Ásbrú Connection Manager
+    (`asbru-cm`) repositories and packages. It is kept for historical
+    reference and **does not install this fork**.
 
 We have 3 stages in our release process:
 
@@ -15,7 +66,7 @@ Beware that [Loki](https://en.wikipedia.org/wiki/Loki) can sometimes behave in a
 If you do not wish to run third party scripts on your system, you are able to find manual install instructions for every repository on: https://cloudsmith.io/~asbru-cm/repos/
 
 ## Windows 10
-It is possible to run Asbru-CM on Windows 10 by enabling WSL and using the application [Asbru-CM Runner](https://github.com/SegiH/Asbru-CM-Runner). If you do not have [WSLG](https://github.com/microsoft/wslg) support, you will need to install [Xming](http://www.straightrunning.com/XmingNotes/). The GitHub page for [Asbru-CM Runner](https://github.com/SegiH/Asbru-CM-Runner) has detailed instructions on how to do this and allows you to run Asbru-CM on Windows 10 without a console window open in the background.
+It is possible to run AsbruX-CM on Windows 10 by enabling WSL and using the third-party application [Asbru-CM Runner](https://github.com/SegiH/Asbru-CM-Runner). If you do not have [WSLG](https://github.com/microsoft/wslg) support, you will need to install [Xming](http://www.straightrunning.com/XmingNotes/). The GitHub page for [Asbru-CM Runner](https://github.com/SegiH/Asbru-CM-Runner) has detailed instructions on how to do this and allows you to run AsbruX-CM on Windows 10 without a console window open in the background.
 
 ## Ubuntu
 **Master release**
@@ -174,12 +225,12 @@ emerge --ask =dev-perl/Crypt-CBC-2.330.0-r2
 Finally, clone the repository in convenient place, like ${HOME}/programs/asbru for example:
 ```
 mkdir -p ${HOME}/programs/asbru
-git clone https://github.com/asbru-cm/asbru-cm.git ${HOME}/programs/asbru
+git clone https://github.com/Simper007/asbrux-cm.git ${HOME}/programs/asbrux-cm
 ```
 
 ## Installation of legacy 5.x
 
-If you need to install the legacy v5 version of Ásbrú Connection Manager (using Gtk2 library), the legacy packages are still available.
+If you need to install the legacy v5 version of AsbruX Connection Manager (using Gtk2 library), the legacy packages are still available.
 
 **Debian / Ubuntu**
 
@@ -196,7 +247,7 @@ sudo dnf install asbru-cm
 ```
 
 ## Manual
-If you don't want to use any of the pre-built package, here are instructions to start Ásbrú Connection Manager from the sources.
+If you don't want to use any of the pre-built package, here are instructions to start AsbruX Connection Manager from the sources.
 
 ### Prerequisites
 
@@ -210,14 +261,14 @@ If you don't want to use any of the pre-built package, here are instructions to 
 ### Clone repository
 
 ```
-$ git clone https://github.com/asbru-cm/asbru-cm.git
+$ git clone https://github.com/Simper007/asbrux-cm.git
 ```
 
 ### Start application
 
 ```
-$ cd asbru-cm
-$ ./asbru-cm
+$ cd asbrux-cm
+$ ./asbrux-cm
 ```
 
 ### Additional information for Debian systems
@@ -230,7 +281,7 @@ apt install perl libvte-2.91-0 libcairo-perl libglib-perl libpango-perl libsocke
 
 ### Legacy v5.x
 
-For the records, the legacy v5.x version of Ásbrú Connection Manager was based on Gtk2.  Here are the list of packages to install
+For the records, the legacy v5.x version of AsbruX Connection Manager was based on Gtk2.  Here are the list of packages to install
 
 ```
 apt install perl gtk2-engines-pixbuf libvte9 libcairo-perl libgtk2-perl libglib-perl libpango-perl libgnome2-gconf-perl libsocket6-perl libexpect-perl libnet-proxy-perl libyaml-perl libcrypt-cbc-perl libcrypt-blowfish-perl libgtk2-perl libgtk2-gladexml-perl libgtk2-ex-simple-list-perl libnet-arp-perl libossp-uuid-perl openssh-client telnet ftp libcrypt-rijndael-perl libxml-parser-perl libgtk2-unique-perl

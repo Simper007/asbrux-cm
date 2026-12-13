@@ -1,28 +1,29 @@
 package PACCompat;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2024 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejón Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
 # AI-ASSISTED MODERNIZATION: This entire module was created with AI assistance
-# as part of the Ásbrú Connection Manager modernization project (v7.0.0).
+# as part of the AsbruX Connection Manager modernization project (v7.0.0).
 # 
 # AI Assistance Details:
 # - Module architecture and design: AI-generated with human review
@@ -35,7 +36,7 @@ package PACCompat;
 # Human Oversight:
 # - All functions tested on PopOS 24.04, Ubuntu 24.04, and Fedora 40+
 # - Code reviewed for security and performance implications
-# - Integration tested with existing Ásbrú Connection Manager codebase
+# - Integration tested with existing AsbruX Connection Manager codebase
 # - Documentation and comments added for maintainability
 #
 # Rationale: This compatibility layer enables seamless migration from GTK3 to GTK4
@@ -2144,7 +2145,7 @@ __END__
 
 =head1 NAME
 
-PACCompat - GTK3/GTK4 Compatibility Layer for Ásbrú Connection Manager
+PACCompat - GTK3/GTK4 Compatibility Layer for AsbruX Connection Manager
 
 =head1 SYNOPSIS
 
@@ -2167,12 +2168,12 @@ PACCompat - GTK3/GTK4 Compatibility Layer for Ásbrú Connection Manager
 =head1 DESCRIPTION
 
 PACCompat provides a compatibility layer between GTK3 and GTK4 for the 
-modernization of Ásbrú Connection Manager. It automatically detects the 
+modernization of AsbruX Connection Manager. It automatically detects the 
 available GTK version and provides unified functions for widget creation 
 and management.
 
 This module was created as part of the AI-assisted modernization effort 
-to update Ásbrú Connection Manager for modern Linux distributions.
+to update AsbruX Connection Manager for modern Linux distributions.
 
 =head1 FUNCTIONS
 

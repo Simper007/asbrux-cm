@@ -1,6 +1,6 @@
 package PACSecurityConfig;
 
-# Security configuration management for Ásbrú Connection Manager
+# Security configuration management for AsbruX Connection Manager
 # Handles SSL/TLS settings, certificate policies, and security profiles
 # AI-assisted modernization - 2024
 
@@ -90,7 +90,7 @@ my %DEFAULT_CONFIG = (
     
     authentication => {
         enable_2fa => 0,
-        totp_issuer => 'Ásbrú Connection Manager',
+        totp_issuer => 'AsbruX Connection Manager',
         backup_codes_count => 10,
         session_timeout => 3600,
     },
@@ -98,7 +98,7 @@ my %DEFAULT_CONFIG = (
 
 =head1 NAME
 
-PACSecurityConfig - Security configuration management for Ásbrú Connection Manager
+PACSecurityConfig - Security configuration management for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -417,7 +417,7 @@ and includes settings for:
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024.
 
 =cut

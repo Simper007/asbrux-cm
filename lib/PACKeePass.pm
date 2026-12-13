@@ -1,23 +1,24 @@
 package PACKeePass;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -657,7 +658,7 @@ sub _buildKeePassGUI {
 
     # Add modern description text with better formatting
     $w{lblDescription} = Gtk3::Label->new();
-    $w{lblDescription}->set_markup(_t('<i>Ásbrú is using the command line interface of <a href="https://keepassxc.org">KeePassXC</a> to read any KeePass database file and use any entry to automate connection inside Ásbrú.</i>'));
+    $w{lblDescription}->set_markup(_t('<i>AsbruX is using the command line interface of <a href="https://keepassxc.org">KeePassXC</a> to read any KeePass database file and use any entry to automate connection inside AsbruX.</i>'));
     $w{lblDescription}->set_line_wrap(1);
     $w{lblDescription}->set_line_wrap_mode('PANGO_WRAP_WORD_CHAR');
     $w{lblDescription}->set_xalign(0);

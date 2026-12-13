@@ -1,14 +1,14 @@
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
-%{!?_version:%global _version 7.1.0}
-%{!?_release:%global _release 2}
+%{!?_version:%global _version 1.0.0}
+%{!?_release:%global _release 1}
 
-Name:       asbru-cm
+Name:       asbrux-cm
 Version:    %{_version}
 Release:    %{_release}%{?dist}
 Summary:    A user interface that helps organizing remote terminal sessions and automating repetitive tasks.
 License:    GPLv3+
-URL:        https://asbru-cm.net
-Source0:    asbru-cm-%{_version}.tar.gz
+URL:        https://github.com/Simper007/asbrux-cm
+Source0:    asbrux-cm-%{_version}.tar.gz
 BuildArch:  noarch
 Autoreq:    no
 Requires:   perl
@@ -91,10 +91,10 @@ BuildRequires: desktop-file-utils
 BuildRoot:  %{_topdir}/tmp/%{name}-%{version}-%{release}-root
 
 %description
-Ásbrú Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+AsbruX Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
 
 %prep
-%setup -q -n asbru-cm-%{_version}
+%setup -q -n asbrux-cm-%{_version}
 sed -ri -e "s|\\\$RealBin[ ]*\.[ ]*'|'%{_datadir}/%{name}/lib|g" lib/asbru_conn
 sed -ri -e "s|\\\$RealBin,|'%{_datadir}/%{name}/lib',|g" lib/asbru_conn
 sed -ri -e "s|\\\$RealBin/\.\./|%{_datadir}/%{name}/|g" lib/asbru_conn
@@ -110,7 +110,7 @@ find . -not -path './utils/*' -type f -exec sed -i \
 
 
 %check
-desktop-file-validate res/asbru-cm.desktop
+desktop-file-validate res/asbrux-cm.desktop
 
 
 %install
@@ -127,13 +127,13 @@ mkdir -p %{buildroot}%{_datadir}/icons/hicolor/64x64/apps
 mkdir -p %{buildroot}%{_datadir}/icons/hicolor/256x256/apps
 mkdir -p %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
 
-install -m 755 asbru-cm %{buildroot}/%{_bindir}/%{name}
+install -m 755 asbrux-cm %{buildroot}/%{_bindir}/%{name}
 
 echo Bashcompletion Directory %{_bashcompletiondir}
 
-cp -a res/asbru-cm.desktop %{buildroot}/%{_datadir}/applications/%{name}.desktop
-cp -a res/asbru-cm.1 %{buildroot}/%{_mandir}/man1/%{name}.1
-cp -a res/asbru_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
+cp -a res/asbrux-cm.desktop %{buildroot}/%{_datadir}/applications/%{name}.desktop
+cp -a res/asbrux-cm.1 %{buildroot}/%{_mandir}/man1/%{name}.1
+cp -a res/asbrux_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
 
 # Copy the icons over to /usr/share/icons/
 cp -a res/asbru-logo-24.png %{buildroot}/%{_datadir}/icons/hicolor/24x24/apps/%{name}.png
@@ -175,6 +175,10 @@ fi
 
 
 %changelog
+* Fri Dec 11 2026 Artem Naumov <simper@outlook.com> 1.0.0
+- Rebranded as AsbruX Connection Manager (AsbruX-CM)
+- New package and command name: asbrux-cm
+- Preserved prior copyrights under GPL-3.0
 * Sun Nov 13 2022 Ásbrú Project Team <contact@asbru-cm.net> 6.4.0
 - 6.4.0 Release
 * Sat May 21 2022 Ásbrú Project Team <contact@asbru-cm.net> 6.3.3
@@ -218,7 +222,7 @@ fi
 - 5.2.0 release
 * Mon Jul 23 2018 Ásbrú Project Team <contact@asbru-cm.net> 5.1.0
 - 5.1.0 release
-* Fri Dec 29 2017 Asbru Project Team <contact@asbru-cm.net> 5.0.0
+* Fri Dec 29 2017 Ásbrú Project Team <contact@asbru-cm.net> 5.0.0
 - Final 5.0.0 release
-* Sat Nov 4 2017 Asbru Project Team <contact@asbru-cm.net> 5.0.0
+* Sat Nov 4 2017 Ásbrú Project Team <contact@asbru-cm.net> 5.0.0
 - Initial packaging of Ásbrú Connection Manager RPM

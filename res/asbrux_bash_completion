@@ -1,0 +1,20 @@
+_asbrux_commands()
+{
+	asbrux-cm --help | sed -e '1,/^Options:/d' -e '/^See /Q' -e 's/^[\t]\+\(--[^=]\+\)\(=.\+\)* : .*/\1/g' -e 's/^\(.\+\)=.\+/\1=/g' | uniq
+}
+
+_asbrux()
+{
+	cur=${COMP_WORDS[COMP_CWORD]}
+	prev=${COMP_WORDS[COMP_CWORD-1]}
+	COMPREPLY=()
+	if [[ "$cur" == "" ]] ; then
+		options=$(_asbrux_commands)
+	elif [[ "$cur" == -* ]] ; then
+		options=$(_asbrux_commands)
+	fi
+
+	COMPREPLY=( $( compgen -W "$options" -- ${cur} ) )
+}
+
+complete -F _asbrux asbrux-cm

@@ -63,10 +63,10 @@ EOF
 $ENV{ASBRU_TEST_MODE} = 1;
 $ENV{HARNESS_VERBOSE} = 1 if $verbose;
 
-print "Ásbrú Connection Manager Comprehensive Test Suite\n";
+print "AsbruX Connection Manager Comprehensive Test Suite\n";
 print "================================================\n\n";
 
-print "AI-Assisted Modernization Test Suite for Ásbrú Connection Manager 7.0.0\n";
+print "AI-Assisted Modernization Test Suite for AsbruX Connection Manager 7.0.0\n";
 print "This test suite was developed with AI assistance as part of the GTK4 migration.\n\n";
 
 # Determine which tests to run
@@ -224,7 +224,7 @@ for my $category (@test_categories) {
 
 print "\nAI Assistance Disclosure:\n";
 print "This comprehensive test suite was developed with AI assistance as part of\n";
-print "the Ásbrú Connection Manager modernization project (version 7.0.0).\n";
+print "the AsbruX Connection Manager modernization project (version 7.0.0).\n";
 print "All tests follow established Perl testing best practices and ensure\n";
 print "compatibility with the GTK4 migration and modern Linux distributions.\n";
 

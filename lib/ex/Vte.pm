@@ -1,7 +1,7 @@
 package Vte;
 
 # AI-ASSISTED MODERNIZATION: This VTE module was significantly modified with AI assistance
-# to support both VTE 2.91 (GTK3) and VTE 3.91 (GTK4) for Ásbrú Connection Manager v7.0.0
+# to support both VTE 2.91 (GTK3) and VTE 3.91 (GTK4) for AsbruX Connection Manager v7.0.0
 #
 # AI Assistance Details:
 # - VTE version detection: AI-implemented automatic fallback mechanism

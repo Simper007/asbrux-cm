@@ -5,9 +5,9 @@ services:
   - docker
 env:
   global:
-    - CHANGELOG_NAME=Asbru-CM Team
-    - CHANGELOG_EMAIL=contact@asbru-cm.net
-    - PRODUCT=asbru-cm
+    - CHANGELOG_NAME=Artem Naumov
+    - CHANGELOG_EMAIL=simper@outlook.com
+    - PRODUCT=asbrux-cm
   jobs:
     - OS=debian DIST=buster PACKAGE=deb EXECUTE_BUILD_DOCS=true PACKAGECLOUD=true
     - OS=debian DIST=bullseye PACKAGE=deb PACKAGECLOUD=true
@@ -16,12 +16,12 @@ env:
     - OS=ubuntu DIST=bionic PACKAGE=deb PACKAGECLOUD=true
     - OS=ubuntu DIST=focal PACKAGE=deb PACKAGECLOUD=true
     - OS=ubuntu DIST=jammy PACKAGE=deb REPACK_DEB=yes PACKAGECLOUD=true
-    - OS=ubuntu DIST=noble PACKAGE=deb REPACK_DEB=yes DOCKER_REPO=asbru/asbru-cm PACKAGECLOUD=true
+    - OS=ubuntu DIST=noble PACKAGE=deb REPACK_DEB=yes PACKAGECLOUD=true
     - OS=fedora DIST=36 PACKAGE=rpm PACKAGECLOUD=true
     - OS=fedora DIST=37 PACKAGE=rpm PACKAGECLOUD=true
     - OS=fedora DIST=38 PACKAGE=rpm PACKAGECLOUD=true
     - OS=fedora DIST=39 PACKAGE=rpm PACKAGECLOUD=true
-    - OS=fedora DIST=40 PACKAGE=rpm DOCKER_REPO=asbru/asbru-cm PACKAGECLOUD=true
+    - OS=fedora DIST=40 PACKAGE=rpm PACKAGECLOUD=true
     - OS=el DIST=7 PACKAGE=rpm PACKAGECLOUD=true
     - OS=el DIST=8 PACKAGE=rpm PACKAGECLOUD=true
     - OS=linuxmint DIST=ulyana PACKAGE=deb DOCKER_IMAGE=ubuntu-focal PACKAGECLOUD=false

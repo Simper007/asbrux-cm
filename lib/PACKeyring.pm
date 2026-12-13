@@ -1,6 +1,6 @@
 package PACKeyring;
 
-# System keyring integration for Ásbrú Connection Manager
+# System keyring integration for AsbruX Connection Manager
 # Provides optional integration with GNOME Keyring, KDE Wallet, and other keyrings
 # AI-assisted modernization - 2024
 
@@ -32,7 +32,7 @@ use constant {
 
 =head1 NAME
 
-PACKeyring - System keyring integration for Ásbrú Connection Manager
+PACKeyring - System keyring integration for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -227,7 +227,7 @@ sub _store_secret_service {
     return 0 unless PACUtils::which_cached('secret-tool');
     
     # Use secret-tool to store the password
-    my $label = "Ásbrú Connection Manager - $service ($username)";
+    my $label = "AsbruX Connection Manager - $service ($username)";
     
     # Create a temporary file for the password to avoid command line exposure
     my $temp_file = "/tmp/asbru_keyring_$$";
@@ -463,7 +463,7 @@ __END__
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024.
 
 =cut

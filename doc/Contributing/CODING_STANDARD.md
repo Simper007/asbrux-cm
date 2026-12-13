@@ -1,6 +1,6 @@
 # Coding Standard
 
-This coding standard consists of recommendations when contributing to the Ásbrú Connection Manager project.  Recommendations are meant to provide guidance that, when followed, should improve the safety, reliability, and security of the project.
+This coding standard consists of recommendations when contributing to the AsbruX Connection Manager project.  Recommendations are meant to provide guidance that, when followed, should improve the safety, reliability, and security of the project.
 
 ## Coding guidelines
 
@@ -84,7 +84,7 @@ C<code text>
 B<tags can be I<nested>>
 ```
 
-**Example pod file in asbru-cm**
+**Example pod file in asbrux-cm**
 
 ```
 __END___
@@ -92,11 +92,11 @@ __END___
 
 =head1 NAME
 
-asbru-cm
+asbrux-cm
 
 =head1 SYNOPSYS
 
-asbru-cm [options]
+asbrux-cm [options]
 
 B<Options>
 
@@ -132,4 +132,4 @@ Function normally empty unless there is a migration of the configuration files.
 
 ```
 
-**See result executing** `perldoc asbru-cm`
+**See result executing** `perldoc asbrux-cm`

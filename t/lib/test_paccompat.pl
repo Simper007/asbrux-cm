@@ -2,7 +2,7 @@
 
 ###############################################################################
 # Unit tests for PACCompat GTK3/GTK4 compatibility functions
-# Part of Ásbrú Connection Manager modernization project (v7.0.2)
+# Part of AsbruX Connection Manager modernization project (v7.0.2)
 ###############################################################################
 
 use strict;

@@ -236,7 +236,7 @@ subtest 'System Tray Integration' => sub {
     ok($system_tray->update_icon('asbru-cm-connected'), 'Tray icon updated');
     
     # Test balloon notifications
-    ok($system_tray->show_balloon('Ásbrú CM', 'Application started'), 'Balloon notification shown');
+    ok($system_tray->show_balloon('AsbruX CM', 'Application started'), 'Balloon notification shown');
     
     # Test menu item properties
     my ($quick_connect) = grep { $_->{label} eq 'Quick Connect' } @tray_menu_items;
@@ -405,7 +405,7 @@ subtest 'Window Management Integration' => sub {
     
     # Test window registration
     my $main_window_count = $window_manager->register_window('main_window', {
-        title => 'Ásbrú Connection Manager',
+        title => 'AsbruX Connection Manager',
         class => 'asbru-cm'
     });
     

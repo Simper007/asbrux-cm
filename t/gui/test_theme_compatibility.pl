@@ -41,7 +41,7 @@ subtest 'Default Theme Compatibility' => sub {
     ok($total > 0, 'Default theme tests executed');
     
     # Test specific default theme features
-    ok($window->add_css_class('asbru-window'), 'Can add Ásbrú-specific CSS class');
+    ok($window->add_css_class('asbru-window'), 'Can add AsbruX-specific CSS class');
     ok(defined $window->get_style_context(), 'Style context available');
 };
 
@@ -76,8 +76,8 @@ subtest 'Dark Theme Compatibility' => sub {
     ok($widget->has_css_class('dark-theme'), 'Dark theme class present');
     
     # Test dark theme specific styling
-    ok($widget->add_css_class('asbru-dark'), 'Ásbrú dark theme class added');
-    ok($widget->has_css_class('asbru-dark'), 'Ásbrú dark theme class present');
+    ok($widget->add_css_class('asbru-dark'), 'AsbruX dark theme class added');
+    ok($widget->has_css_class('asbru-dark'), 'AsbruX dark theme class present');
 };
 
 subtest 'Light Theme Compatibility' => sub {
@@ -101,8 +101,8 @@ subtest 'Light Theme Compatibility' => sub {
     ok(!$settings->get_property('gtk-application-prefer-dark-theme'), 'Light theme preference detected');
     
     ok($widget->add_css_class('light-theme'), 'Light theme CSS class added');
-    ok($widget->add_css_class('asbru-light'), 'Ásbrú light theme class added');
-    ok($widget->has_css_class('asbru-light'), 'Ásbrú light theme class present');
+    ok($widget->add_css_class('asbru-light'), 'AsbruX light theme class added');
+    ok($widget->has_css_class('asbru-light'), 'AsbruX light theme class present');
 };
 
 subtest 'Cosmic Desktop Theme Integration' => sub {
@@ -130,9 +130,9 @@ subtest 'Cosmic Desktop Theme Integration' => sub {
     
     # Test Cosmic-specific styling
     ok($widget->add_css_class('cosmic-theme'), 'Cosmic theme class added');
-    ok($widget->add_css_class('asbru-cosmic'), 'Ásbrú Cosmic integration class added');
+    ok($widget->add_css_class('asbru-cosmic'), 'AsbruX Cosmic integration class added');
     ok($widget->has_css_class('cosmic-theme'), 'Cosmic theme class present');
-    ok($widget->has_css_class('asbru-cosmic'), 'Ásbrú Cosmic class present');
+    ok($widget->has_css_class('asbru-cosmic'), 'AsbruX Cosmic class present');
 };
 
 subtest 'High Contrast Theme Support' => sub {
@@ -156,7 +156,7 @@ subtest 'High Contrast Theme Support' => sub {
     is($settings->get_property('gtk-theme-name'), 'HighContrast', 'High contrast theme detected');
     
     ok($widget->add_css_class('high-contrast'), 'High contrast CSS class added');
-    ok($widget->add_css_class('asbru-accessible'), 'Ásbrú accessibility class added');
+    ok($widget->add_css_class('asbru-accessible'), 'AsbruX accessibility class added');
     ok($widget->has_css_class('asbru-accessible'), 'Accessibility class present');
 };
 

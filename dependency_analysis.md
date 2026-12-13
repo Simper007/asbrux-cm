@@ -1,4 +1,9 @@
-# Ásbrú Connection Manager - Dependency Analysis
+# AsbruX Connection Manager - Dependency Analysis
+
+> **Historical document:** This analysis was written during the original GTK4
+> migration planning. The project ultimately stayed on **GTK3** with **VTE
+> 2.91**; native GTK4 is not supported. Wayland sessions run through XWayland.
+> Treat the GTK4 recommendations below as background only.
 
 ## Current Dependencies Analysis
 

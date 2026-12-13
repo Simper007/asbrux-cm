@@ -47,7 +47,7 @@ fi
 cat <<EOF
 
 Next steps:
-- In Ásbrú, add an RDP connection to host 127.0.0.1:3389.
+- In AsbruX-CM, add an RDP connection to host 127.0.0.1:3389.
   Credentials (defaults): USER=tester PASSWORD=Passw0rd!
 - For VNC testing, prefer the WebTop UI at http://127.0.0.1:3000.
   If 5901 is open, you can also add a VNC connection to 127.0.0.1:5901.

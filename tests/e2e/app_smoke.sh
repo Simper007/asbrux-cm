@@ -4,7 +4,7 @@ set -euo pipefail
 if [ -z "${APPIMAGE:-}" ]; then
   build_dir=$(cd "$(dirname "$0")"/../../dist/appimage/build 2>/dev/null && pwd || true)
   if [ -n "$build_dir" ]; then
-    found=$(cd "$build_dir" && ls -1 Asbru-*.AppImage 2>/dev/null | head -n1 || true)
+    found=$(cd "$build_dir" && ls -1 AsbruX-*.AppImage 2>/dev/null | head -n1 || true)
     if [ -n "$found" ]; then
       APPIMAGE="$build_dir/$found"
     else

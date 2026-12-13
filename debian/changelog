@@ -1,3 +1,16 @@
+asbrux-cm (1.0.0-1) unstable; urgency=medium
+
+  * Rebranded the fork as AsbruX Connection Manager (AsbruX-CM).
+  * Set version to 1.0.0 and updated package, command, desktop entry,
+    icon, man page and AppStream metadata.
+  * Added Artem Naumov as the current maintainer while preserving the
+    original Ásbrú Connection Manager team and David Torrejón Vaquerizas
+    copyright notices under GPL-3.0.
+  * Kept the existing internal configuration paths and ASBRU_* environment
+    variables for backward compatibility.
+
+ -- Artem Naumov <simper@outlook.com>  Fri, 11 Dec 2026 12:00:00 +0000
+
 asbru-cm (7.1.0+icon-1clean1) unstable; urgency=medium
 
   * Themes: Vectorized wrapper SVGs to remove embedded PNG dependencies

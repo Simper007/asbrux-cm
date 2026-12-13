@@ -1,8 +1,8 @@
-# Ásbrú Connection Manager Documentation
+# AsbruX Connection Manager Documentation
 
 [<img src="https://www.asbru-cm.net/assets/img/asbru-logo-200.png" align="right" width="200px" height="200px" />](https://asbru-cm.net)
 
-**Ásbrú Connection Manager** is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+**AsbruX Connection Manager** is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
 
 ### Features
 
@@ -29,9 +29,9 @@
 
 ### Frequenty Asked Questions
 
-- Why did you call that project "Ásbrú" ?
+- Why did you call that project "AsbruX" ?
 
-    In Norse mythology, [Ásbrú](https://en.wikipedia.org/wiki/Bifr%C3%B6st) refers to a burning rainbow bridge that connects Midgard (Earth) and Asgard, the realm of the gods.
+    The name builds on **Ásbrú**, which in Norse mythology refers to a burning rainbow bridge that connects Midgard (Earth) and Asgard, the realm of the gods. The "X" marks this independent fork while keeping the original heritage.
 
 - Is this a fork of PAC (Perl Auto Connector) Manager ?
 
@@ -43,10 +43,11 @@ More questions can be found on the [dedicated project wiki page](https://github.
 
 ### License
 
-Ásbrú Connection Manager is licensed under the GNU General Public License version 3 <http://www.gnu.org/licenses/gpl-3.0.html>.  A full copy of the license can be found in the [LICENSE](https://github.com/asbru-cm/asbru-cm/blob/master/LICENSE) file.
+AsbruX Connection Manager is licensed under the GNU General Public License version 3 <http://www.gnu.org/licenses/gpl-3.0.html>.  A full copy of the license can be found in the [LICENSE](https://github.com/Simper007/asbrux-cm/blob/master/LICENSE) file.
 
 ### Packages
 
-The repositories for our RPM and DEB builds are thankfully sponsored by [packagecloud](https://packagecloud.io/). A great thanks to them.
-
-<a title="Private Maven, RPM, DEB, PyPi and RubyGem Repository" href="https://packagecloud.io/"><img height="46" width="158" alt="Private Maven, RPM, DEB, PyPi and RubyGem Repository" src="https://packagecloud.io/images/packagecloud-badge.png" /></a>
+DEB, RPM and AppImage builds for this fork are published on
+[GitHub Releases](https://github.com/Simper007/asbrux-cm/releases).
+The original Ásbrú project used the community package repositories listed in
+the historical installation notes.

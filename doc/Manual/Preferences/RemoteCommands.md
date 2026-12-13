@@ -8,7 +8,7 @@ To add a new remote command to the list, click on the "Add" Button.
 
 ## Fields
 
-+ __Confirm__ : If Ásbrú should launch a confirmation dialog before executing the command. This is useful if your command has instructions that could remove data.
++ __Confirm__ : If AsbruX should launch a confirmation dialog before executing the command. This is useful if your command has instructions that could remove data.
 + __Command__ : The command to be executed. It can contain global variables in it.
 + __Send `<INTRO>` at the end__ : Will send or not a \n at the end of the command string. Uncheck if your command requires you to type some extra information before sending the `<Enter>` key.
 + __Description__ : The name that will be displayed in the pop up menu.

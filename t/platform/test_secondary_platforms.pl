@@ -454,7 +454,7 @@ test_secondary_platforms.pl - Secondary Platform Compatibility Testing
 
 =head1 DESCRIPTION
 
-This test script performs compatibility testing of Ásbrú Connection Manager
+This test script performs compatibility testing of AsbruX Connection Manager
 on secondary platforms including Ubuntu 24.04 with GNOME/Wayland, Fedora,
 and other modern Linux distributions.
 
@@ -470,7 +470,7 @@ Tests include:
 
 =head1 AUTHOR
 
-Ásbrú Connection Manager Development Team
+AsbruX Connection Manager Development Team
 
 This test was developed with AI assistance as part of the modernization project.
 

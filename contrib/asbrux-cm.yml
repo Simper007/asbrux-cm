@@ -1,0 +1,40 @@
+#    asbrux-cm.yml - ansible playbook for installing AsbruX-CM on ubuntu/debian
+#    Based on the original asbru-cm.yaml by nomike (2017)
+#    Copyright (C) 2017  nomike at nomike dot com
+#    Copyright (C) 2026 Artem Naumov
+#
+#    This program is free software: you can redistribute it and/or modify
+#    it under the terms of the GNU General Public License as published by
+#    the Free Software Foundation, either version 3 of the License, or
+#    (at your option) any later version.
+#
+#    This program is distributed in the hope that it will be useful,
+#    but WITHOUT ANY WARRANTY; without even the implied warranty of
+#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#    GNU General Public License for more details.
+#
+#    You should have received a copy of the GNU General Public License
+#    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+---
+- hosts: all
+  become: true
+  vars:
+    asbrux_cm_version: "1.0.0"
+  tasks:
+  - name: install required packages
+    apt:
+      name:
+        - curl
+        - apt-transport-https
+      state: present
+      update_cache: true
+  - name: download asbrux-cm package
+    get_url:
+      url: "https://github.com/Simper007/asbrux-cm/releases/download/v{{ asbrux_cm_version }}/asbrux-cm_{{ asbrux_cm_version }}-1_all.deb"
+      dest: "/tmp/asbrux-cm_{{ asbrux_cm_version }}-1_all.deb"
+      owner: root
+      group: root
+      mode: 0644
+  - name: install asbrux-cm
+    apt:
+      deb: "/tmp/asbrux-cm_{{ asbrux_cm_version }}-1_all.deb"

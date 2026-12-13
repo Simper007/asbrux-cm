@@ -27,12 +27,12 @@ DEBIAN_VERSION=${RELEASE_DEBIAN/-/"~"}
 echo "Building package release ${DEBIAN_VERSION}, be patient ..."
 
 # Ensure we're in the project root directory
-if [ ! -f "asbru-cm" ]; then
-    if [ -f "../../asbru-cm" ]; then
+if [ ! -f "asbrux-cm" ]; then
+    if [ -f "../../asbrux-cm" ]; then
         echo "Changing to project root directory..."
         cd ../..
     else
-        echo "Error: Cannot find asbru-cm executable. Please run from project root or dist/deb directory."
+        echo "Error: Cannot find asbrux-cm executable. Please run from project root or dist/deb directory."
         exit 1
     fi
 fi
@@ -45,12 +45,12 @@ fi
 
 mkdir $PACKAGE_DIR
 
-tar -cpf "${PACKAGE_DIR}/asbru-cm_$DEBIAN_VERSION.orig.tar" --exclude ".git" --exclude "debian" --exclude "build" .
+tar -cpf "${PACKAGE_DIR}/asbrux-cm_$DEBIAN_VERSION.orig.tar" --exclude ".git" --exclude "debian" --exclude "build" .
 cp -r debian build/
 cd ${PACKAGE_DIR}
-tar -xf asbru-cm_$DEBIAN_VERSION.orig.tar
-xz -9 asbru-cm_$DEBIAN_VERSION.orig.tar
-mv asbru-cm_$DEBIAN_VERSION.orig.tar.xz ../
+tar -xf asbrux-cm_$DEBIAN_VERSION.orig.tar
+xz -9 asbrux-cm_$DEBIAN_VERSION.orig.tar
+mv asbrux-cm_$DEBIAN_VERSION.orig.tar.xz ../
 
 #ls -lha
 

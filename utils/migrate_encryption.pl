@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 
-# Ásbrú Connection Manager - Encryption Migration Utility
+# AsbruX Connection Manager - Encryption Migration Utility
 # Migrates encrypted passwords from Blowfish to AES-256-GCM
 # AI-assisted modernization - 2024
 
@@ -53,7 +53,7 @@ if ($opts{config_file}) {
     $NFREEZE_FILE = "$CONFIG_DIR/asbru.nfreeze";
 }
 
-print "Ásbrú Connection Manager - Encryption Migration Utility\n";
+print "AsbruX Connection Manager - Encryption Migration Utility\n";
 print "=" x 60 . "\n\n";
 
 # Check if configuration exists
@@ -296,7 +296,7 @@ __END__
 
 =head1 NAME
 
-migrate_encryption.pl - Migrate Ásbrú Connection Manager encryption from Blowfish to AES-256-GCM
+migrate_encryption.pl - Migrate AsbruX Connection Manager encryption from Blowfish to AES-256-GCM
 
 =head1 SYNOPSIS
 
@@ -311,7 +311,7 @@ migrate_encryption.pl [options]
 
 =head1 DESCRIPTION
 
-This utility migrates encrypted passwords and sensitive data in Ásbrú Connection
+This utility migrates encrypted passwords and sensitive data in AsbruX Connection
 Manager from the old Blowfish encryption to modern AES-256-GCM encryption.
 
 The migration process:
@@ -344,7 +344,7 @@ The migration process:
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This utility was created with AI assistance as part of the Ásbrú Connection
+This utility was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024.
 
 =cut

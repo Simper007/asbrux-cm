@@ -12,7 +12,7 @@ use Test::Harness;
 $ENV{ASBRU_TEST_MODE} = 1;
 $ENV{HARNESS_VERBOSE} = 1 if $ENV{VERBOSE};
 
-print "Running Ásbrú Connection Manager Protocol Tests\n";
+print "Running AsbruX Connection Manager Protocol Tests\n";
 print "===============================================\n\n";
 
 # List of protocol test files

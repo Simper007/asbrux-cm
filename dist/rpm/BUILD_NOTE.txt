@@ -1,1 +1,1 @@
-Source tarball ready for RPM build: dist/rpm/asbru-cm-7.0.0+modern41.tar.gz
+Source tarball ready for RPM build: dist/rpm/asbrux-cm-1.0.0.tar.gz

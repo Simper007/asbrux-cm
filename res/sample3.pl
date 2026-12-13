@@ -1,6 +1,6 @@
-# Ásbrú Script 'sample3.pl'
+# AsbruX Script 'sample3.pl'
 #
-# This Ásbrú Script sample will show you how to:
+# This AsbruX Script sample will show you how to:
 # - retrieve PAC's configuration (both a copy and a reference!)
 # - lookup/modify config values
 # - save a copy of PAC's config
@@ -12,12 +12,12 @@ our ( %COMMON, %PAC, %TERMINAL, %SHARED );
 sub SESSION
 {
 	# We're going to start some sessions, so, make some GUI advice to the user
-	$PAC{msg}( "Modifying Ásbrú configuration.\nPlease, wait..." );
+	$PAC{msg}( "Modifying AsbruX configuration.\nPlease, wait..." );
 
 	# Retrieve a COPY of PAC's configuration
 	my $copy_cfg = $COMMON{cfg}();
 	# Retrieve a REFERENCE (CAUTION!! VERY DANGEROUS!!) to PAC's configuration
-	# This allows you to change Ásbrú config in REAL-TIME
+	# This allows you to change AsbruX config in REAL-TIME
 	my $cfg = $COMMON{cfg}( 1 );
 
 	#use Data::Dumper;
@@ -28,15 +28,15 @@ sub SESSION
 	# on PAC's main GUI)
 	$$copy_cfg{defaults}{'tree on right side'} = 1;
 
-	# Export current modified Ásbrú configuration to file /tmp/my_asbru_config_file.yml (YAML format is mandatory)
-	$PAC{msg}( "Saving Ásbrú configuration.\nPlease, wait..." );
+	# Export current modified AsbruX configuration to file /tmp/my_asbru_config_file.yml (YAML format is mandatory)
+	$PAC{msg}( "Saving AsbruX configuration.\nPlease, wait..." );
 	my $file = $PAC{cfg_export}( '/tmp/my_asbru_config_file.yml' );
 
 	# Now, restore PAC's original configuration
 	$cfg = $copy_cfg;
 
 	# Sessions have been established, finish the advice (close the GUI dialog)
-	$PAC{msg}( "Ásbrú Script finished (saved file '$file')", 1 );
+	$PAC{msg}( "AsbruX Script finished (saved file '$file')", 1 );
 
 	return 1;
 }

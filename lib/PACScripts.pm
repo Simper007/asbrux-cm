@@ -1,23 +1,24 @@
 package PACScripts;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 use utf8;
@@ -62,7 +63,7 @@ my $CFG_DIR = $ENV{"ASBRU_CFG"};
 my $SCRIPTS_DIR = $CFG_DIR . '/scripts';
 
 # PAC Help
-my $PAC_SCRIPTS_HELP = '#Ásbrú Scripts are simple Perl programs, so:
+my $PAC_SCRIPTS_HELP = '#AsbruX Scripts are simple Perl programs, so:
 use strict;        # Get serious :)
 use warnings;    # Really serious! ;)
 
@@ -70,7 +71,7 @@ use warnings;    # Really serious! ;)
 # It is *MANDATORY* to declare them (as "our" or "local")
 
 our %SHARED;    # Hash to pass data from SESSION to CONNECTION
-our %COMMON;    # Common Ásbrú utilities (substitutions, etc...) to be used *ANYWHERE* in script
+our %COMMON;    # Common AsbruX utilities (substitutions, etc...) to be used *ANYWHERE* in script
 our %PAC;        # GUI/Terminals manipulation to be used under *SESSION* subroutine
 our %TERMINAL;    # Command/Prompt manipulation to be used under *CONNECTION* subroutine
 
@@ -100,7 +101,7 @@ our %TERMINAL;    # Command/Prompt manipulation to be used under *CONNECTION* su
 
 %{$cfg} = $COMMON{cfg}([0|1]);
 # Retrieve a copy (0->default) or a reference (1) to *whole* PAC\'s configuration
-# *ATTENTION* Retrieving a REFERENCE (1) to PAC\'s config may lead to Ásbrú misconfiguration!!
+# *ATTENTION* Retrieving a REFERENCE (1) to PAC\'s config may lead to AsbruX misconfiguration!!
 # NOT RECOMMENDED!! USE AT YOUR VERY OWN RISK!!!!!!
 
 $txt = $COMMON{subst}(<text>);
@@ -113,7 +114,7 @@ $txt = $COMMON{del_esc}(<text>)
 
 $COMMON{cfg_sanity}(\%cfg);
 # Perform a sanity check for given %cfg (reference!), which may be empty, in which case it will
-# construct an empty Ásbrú cfg skeleton over *referenced* %cfg variable
+# construct an empty AsbruX cfg skeleton over *referenced* %cfg variable
 # Returns a string
 
 ####################################################
@@ -165,11 +166,11 @@ $PAC{to_tab}(<$tmp_uuid>);
 # Retab given connection
 
 $file = $PAC{cfg_save}();
-# Save current Ásbrú cfg to standard Ásbrú config file.
+# Save current AsbruX cfg to standard AsbruX config file.
 # Returns the name of such file
 
 $file = $PAC{cfg_export}([file]);
-# Save current Ásbrú cfg to given file (or ask for a file through a GUI if no file provided)
+# Save current AsbruX cfg to given file (or ask for a file through a GUI if no file provided)
 # in YAML format, suitable to be imported in any PAC instance
 # Returns the name of saved file
 
@@ -424,7 +425,7 @@ sub _initGUI {
                     );
 
                     $$self{_WINDOWSCRIPTS}{gui}{scroll2}->add($$self{_WINDOWSCRIPTS}{treeScripts});
-                    $$self{_WINDOWSCRIPTS}{treeScripts}->set_tooltip_text(_t('Ásbrú Scripts. You may Drag \'n Drop Perl (.pl) files here to import them.'));
+                    $$self{_WINDOWSCRIPTS}{treeScripts}->set_tooltip_text(_t('AsbruX Scripts. You may Drag \'n Drop Perl (.pl) files here to import them.'));
                     $$self{_WINDOWSCRIPTS}{treeScripts}->set_headers_visible(1);
                     $$self{_WINDOWSCRIPTS}{treeScripts}->get_selection->set_mode('GTK_SELECTION_MULTIPLE');
 
@@ -536,7 +537,7 @@ sub _initGUI {
                     # PAC Script Help
 
                     my $tablbl2 = Gtk3::HBox->new(0, 0);
-                    $tablbl2->pack_start(Gtk3::Label->new(_t(' Ásbrú Script Help ')), 1, 1, 0);
+                    $tablbl2->pack_start(Gtk3::Label->new(_t(' AsbruX Script Help ')), 1, 1, 0);
                     $tablbl2->pack_start(PACIcons::icon_image('help_link','help-browser'), 0, 1, 0);
                     $tablbl2->show_all;
 
@@ -672,9 +673,9 @@ sub _setupCallbacks {
 
         push(@comm_menu_items,
         {
-            label => _t('Get Ásbrú Config ($COMMON{cfg}([0|1]) )'),
+            label => _t('Get AsbruX Config ($COMMON{cfg}([0|1]) )'),
             tooltip => _t("Retrieve a copy (0->default) or a reference (1) to *whole* PAC's configuration
-*ATTENTION* Retrieving a REFERENCE (1) to PAC's config may lead to Ásbrú misconfiguration!!
+*ATTENTION* Retrieving a REFERENCE (1) to PAC's config may lead to AsbruX misconfiguration!!
 NOT RECOMMENDED!! USE AT YOUR VERY OWN RISK!!!!!!"),
             code => sub {$$self{_WINDOWSCRIPTS}{multiTextBuffer}->insert_at_cursor("\$COMMON{cfg}([0|1]) ");}
         });
@@ -781,21 +782,21 @@ NOT RECOMMENDED!! USE AT YOUR VERY OWN RISK!!!!!!"),
 
         push(@session_menu_items,
         {
-            label => _t('Save current Ásbrú CFG($PAC{cfg_save}())'),
-            tooltip => _t("Save current Ásbrú cfg to standard Ásbrú config file"),
+            label => _t('Save current AsbruX CFG($PAC{cfg_save}())'),
+            tooltip => _t("Save current AsbruX cfg to standard AsbruX config file"),
             code => sub {$$self{_WINDOWSCRIPTS}{multiTextBuffer}->insert_at_cursor("\$PAC{cfg_save}()");}
         });
 
         push(@session_menu_items,
         {
-            label => _t('Export Ásbrú CFG to file($PAC{cfg_export}([file]) )'),
-            tooltip => _t("Save current Ásbrú cfg to given file (or ask for a file through a GUI if no file provided)"),
+            label => _t('Export AsbruX CFG to file($PAC{cfg_export}([file]) )'),
+            tooltip => _t("Save current AsbruX cfg to given file (or ask for a file through a GUI if no file provided)"),
             code => sub {$$self{_WINDOWSCRIPTS}{multiTextBuffer}->insert_at_cursor("\$PAC{cfg_export}([file])");}
         });
 
         push(@menu_items,
         {
-            label => _t('Ásbrú methods'),
+            label => _t('AsbruX methods'),
             stockicon => 'asbru-tab',
             submenu => \@session_menu_items
         });
@@ -1077,7 +1078,7 @@ All $CONNECTIONS{error|out1|out2} are resetted every time a SEND command is exec
         return 1;
     });
     $$self{_WINDOWSCRIPTS}{gui}{btnadd}->signal_connect('clicked' => sub {
-        my $name = _wEnterValue($$self{_WINDOWSCRIPTS}{main}, _t("<b>Creating new Script</b>")  , _t("Enter a name for the new Ásbrú Script"));
+        my $name = _wEnterValue($$self{_WINDOWSCRIPTS}{main}, _t("<b>Creating new Script</b>")  , _t("Enter a name for the new AsbruX Script"));
         return 1 if ((! defined $name) || ($name =~ /^\s*$/go) );
         return 1 if -f "$SCRIPTS_DIR/$name.pl" && ! _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("File '%s' already exists. Overwrite it?"), "$name.pl"));
 
@@ -1127,7 +1128,7 @@ All $CONNECTIONS{error|out1|out2} are resetted every time a SEND command is exec
     $$self{_WINDOWSCRIPTS}{gui}{btnclose}->signal_connect('clicked' => sub {
         if ($$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified) {
             my $name = $$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_value($$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_iter($$self{_SELECTED}), 0);
-            my $out = _wYesNoCancel($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before closing Ásbrú Script window?"), $name));
+            my $out = _wYesNoCancel($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before closing AsbruX Script window?"), $name));
             $out eq 'yes' and $self->_saveFile($$self{_SELECTED});
             $out eq 'cancel' and return 1;
             $out eq 'no' and $self->_loadFile($$self{_SELECTED});
@@ -1144,12 +1145,12 @@ All $CONNECTIONS{error|out1|out2} are resetted every time a SEND command is exec
         # Check for changes before removing
         if ($$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified) {
             my $name = $model->get_value($model->get_iter($$self{_SELECTED}), 0);
-            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before loading another script?"), $name));
+            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before loading another script?"), $name));
         }
 
         my @sel = _getSelectedRows($selection);
         return 1 unless scalar(@sel);
-        return 1 unless _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t('Are you sure you want to remove %d Ásbrú Scripts?'), scalar(@sel)));        
+        return 1 unless _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t('Are you sure you want to remove %d AsbruX Scripts?'), scalar(@sel)));        
         
         # Delete selected files
         foreach my $path (@sel) {
@@ -1274,7 +1275,7 @@ sub _reloadDir {
     # Check for changes before reloading
     if ($$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified && $$self{_SELECTED}) {
         my $name = $$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_value($$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_iter($$self{_SELECTED}), 0);
-        $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before loading another script?"), $name));
+        $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before loading another script?"), $name));
     }
 
     my $dh;
@@ -1313,18 +1314,18 @@ sub _updateGUI {
 
     my @sel = _getSelectedRows($$self{_WINDOWSCRIPTS}{treeScripts}->get_selection);
 
-    my $default = "* Ásbrú Scripts *\n
-- Take a look at Ásbrú example scripts to see how they work\n
+    my $default = "* AsbruX Scripts *\n
+- Take a look at AsbruX example scripts to see how they work\n
 - Now, 'Import' or create your own brand 'New' scripts, and 'Execute' them!\n
 - You may also 'Import' scripts by Drag and Drop Perl '.pl' files to the scripts list on the left side of this window\n
 - Remember: only one script can be executed at a time, and while executing, connection will be user-unresponsive (non-interactive)
 
-Feel free to send me any Ásbrú Script you may find useful to the community!";
+Feel free to send me any AsbruX Script you may find useful to the community!";
 
     if (! scalar(@sel) ) {
         if ($$self{_SELECTED} && $$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified) {
             my $name = $$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_value($$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_iter($$self{_SELECTED}), 0);
-            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before loading another script?"), $name));
+            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before loading another script?"), $name));
         }
 
         $SOURCEVIEW and $$self{_WINDOWSCRIPTS}{multiTextBuffer}->begin_not_undoable_action;
@@ -1350,7 +1351,7 @@ Feel free to send me any Ásbrú Script you may find useful to the community!";
         my $name = $$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_value($$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_iter($sel[0]), 0);
 
         if ($$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified && ($sel[0] ne $$self{_SELECTED}) ) {
-            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before loading another script?"), $name));
+            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before loading another script?"), $name));
         }
         $$self{_SELECTED} = $sel[0];
         $$self{_WINDOWSCRIPTS}{gui}{textScript}->set_sensitive(! $PACMain::FUNCS{_MAIN}{_READONLY});
@@ -1365,7 +1366,7 @@ Feel free to send me any Ásbrú Script you may find useful to the community!";
     } elsif (scalar(@sel) > 1) {
         if ($$self{_SELECTED} && $$self{_WINDOWSCRIPTS}{multiTextBuffer}->get_modified) {
             my $name = $$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_value($$self{_WINDOWSCRIPTS}{treeScripts}->get_model->get_iter($$self{_SELECTED}), 0);
-            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("Ásbrú Script '%s' has changed.\nSave data before loading another script?"), $name));
+            $self->_saveFile($$self{_SELECTED}) if _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("AsbruX Script '%s' has changed.\nSave data before loading another script?"), $name));
         }
 
         $SOURCEVIEW and $$self{_WINDOWSCRIPTS}{multiTextBuffer}->begin_not_undoable_action;
@@ -1578,7 +1579,7 @@ sub _execScript {
 
     defined &SESSION and undef &SESSION;
     if (! open(F,"<:utf8",$file)) {
-        _wMessage($parentWindow, sprintf(_t("Could not open Ásbrú Script file '%s' for reading: %s"), $file, $!));
+        _wMessage($parentWindow, sprintf(_t("Could not open AsbruX Script file '%s' for reading: %s"), $file, $!));
         return 1;
     }
     my @lines = <F>;
@@ -1588,7 +1589,7 @@ sub _execScript {
     no warnings ('redefine');
     eval $txt;
     use warnings;
-    if ($@) {_wMessage($parentWindow, sprintf(_t('Error parsing Ásbrú Script: %s'), $@)); $PAC{msg}(); return 0;}
+    if ($@) {_wMessage($parentWindow, sprintf(_t('Error parsing AsbruX Script: %s'), $@)); $PAC{msg}(); return 0;}
 
     # SESSION execution (local)
     if (scalar @uuid_tmps) {
@@ -1598,12 +1599,12 @@ sub _execScript {
         }
     } else {
         if (! defined &SESSION) {
-            _wMessage($parentWindow, _t("Error executing Ásbrú Script:\nNo 'SESSION' function declaration found, and script not being executed directly from any Terminal!"));
+            _wMessage($parentWindow, _t("Error executing AsbruX Script:\nNo 'SESSION' function declaration found, and script not being executed directly from any Terminal!"));
             $PAC{msg}();
             return 0;
         } else {
             eval {&SESSION;};
-            if ($@) {_wMessage($parentWindow, sprintf(_t('Error executing Ásbrú Script: %s'), $@)); $PAC{msg}(); return 0;}
+            if ($@) {_wMessage($parentWindow, sprintf(_t('Error executing AsbruX Script: %s'), $@)); $PAC{msg}(); return 0;}
         }
     }
 
@@ -1614,7 +1615,7 @@ sub _execScript {
     foreach my $tmp_uuid (keys %{$PAC{list}}) {
         next unless defined $PACMain::RUNNING{$tmp_uuid};
         if ($PACMain::RUNNING{$tmp_uuid}{terminal}{_SCRIPT_STATUS} ne 'STOP') {
-            _wMessage($parentWindow, sprintf(_t("ERROR: Can not start a new Ásbrú Script while another one is still running:\nTerminal '%s' is running '%s'"), $PACMain::RUNNING{$tmp_uuid}{terminal}{_NAME}, $PACMain::RUNNING{$tmp_uuid}{terminal}{_SCRIPT_NAME}), 1) ;
+            _wMessage($parentWindow, sprintf(_t("ERROR: Can not start a new AsbruX Script while another one is still running:\nTerminal '%s' is running '%s'"), $PACMain::RUNNING{$tmp_uuid}{terminal}{_NAME}, $PACMain::RUNNING{$tmp_uuid}{terminal}{_SCRIPT_NAME}), 1) ;
             next;
         }
 

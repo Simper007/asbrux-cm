@@ -1,6 +1,6 @@
 # E2E protocol harness
 
-This directory provides a minimal environment to exercise RDP and VNC flows locally using LinuxServer containers and to smoke-test Ásbrú against them.
+This directory provides a minimal environment to exercise RDP and VNC flows locally using LinuxServer containers and to smoke-test AsbruX against them.
 
 Components:
 - linuxserver/xrdp (RDP) on localhost:3389
@@ -9,7 +9,7 @@ Components:
 Usage:
 1. Start services and run quick checks:
    ./smoke.sh
-2. In Ásbrú, create connections:
+2. In AsbruX-CM, create connections:
    - RDP → host 127.0.0.1, port 3389, user tester, password Passw0rd!
    - VNC → prefer the WebTop UI at http://127.0.0.1:3000. If 5901 is open, you can also point a VNC connection at 127.0.0.1:5901.
 3. Stop:

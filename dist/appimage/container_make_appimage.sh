@@ -10,17 +10,17 @@ set -x
 # Enable AppStream metadata by default (can be disabled by exporting USE_APPSTREAM=0)
 USE_APPSTREAM="${USE_APPSTREAM-1}"
 
-ln -s ./opt/asbru-cm/res/asbru-cm.desktop /var/appimage-dir/asbru-cm.desktop
-ln -s ./opt/asbru-cm/res/asbru-logo.svg /var/appimage-dir/asbru-cm.svg
+ln -s ./opt/asbru-cm/res/asbrux-cm.desktop /var/appimage-dir/asbrux-cm.desktop
+ln -s ./opt/asbru-cm/res/asbru-logo.svg /var/appimage-dir/asbrux-cm.svg
 ln -s ./opt/asbru-cm/res/asbru-logo-256.png /var/appimage-dir/.DirIcon
 ln -s ./opt/asbru-cm/dist/appimage/AppRun /var/appimage-dir/AppRun
 
 chmod a+x /var/appimage-dir/AppRun
 
-dos2unix /var/appimage-dir/opt/asbru-cm/res/asbru-cm.desktop /var/appimage-dir/opt/asbru-cm/res/asbru-logo.svg /var/appimage-dir/opt/asbru-cm/dist/appimage/AppRun
+dos2unix /var/appimage-dir/opt/asbru-cm/res/asbrux-cm.desktop /var/appimage-dir/opt/asbru-cm/res/asbru-logo.svg /var/appimage-dir/opt/asbru-cm/dist/appimage/AppRun
 
-# Ensure the desktop file references the icon key present in AppDir (asbru-cm)
-sed -i 's/^Icon=.*/Icon=asbru-cm/' /var/appimage-dir/opt/asbru-cm/res/asbru-cm.desktop || true
+# Ensure the desktop file references the icon key present in AppDir (asbrux-cm)
+sed -i 's/^Icon=.*/Icon=asbrux-cm/' /var/appimage-dir/opt/asbru-cm/res/asbrux-cm.desktop || true
 
 # Ensure libperl.so soname symlink exists in CORE for dynamic resolution
 if [ -d "/var/appimage-dir/usr/lib/perl5/core_perl/CORE" ]; then
@@ -47,10 +47,10 @@ if [[ "${USE_APPSTREAM}" -eq 1 ]]; then
     # Install AppStream metadata using both canonical ID-based name and the
     # filename hinted by appimagetool (to silence warnings in some versions)
     cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /var/appimage-dir/usr/share/metainfo/org.asbru.cm.appdata.xml
-    cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /var/appimage-dir/usr/share/metainfo/asbru-cm.appdata.xml || true
+    cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /var/appimage-dir/usr/share/metainfo/asbrux-cm.appdata.xml || true
     mkdir -p /usr/share/metainfo || true
     cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /usr/share/metainfo/org.asbru.cm.appdata.xml || true
-    cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /usr/share/metainfo/asbru-cm.appdata.xml || true
+    cp -a /var/appimage-dir/opt/asbru-cm/res/org.asbru.cm.appdata.xml /usr/share/metainfo/asbrux-cm.appdata.xml || true
 
 fi
 
@@ -80,4 +80,4 @@ if [ -x /usr/bin/gtk-update-icon-cache ]; then
     done
 fi
 
-ARCH=x86_64 LD_LIBRARY_PATH="/usr/glibc-compat/lib64:/usr/glibc-compat/lib" /appimagetool-x86_64.AppImage /var/appimage-dir Asbru-CM.AppImage
+ARCH=x86_64 LD_LIBRARY_PATH="/usr/glibc-compat/lib64:/usr/glibc-compat/lib" /appimagetool-x86_64.AppImage /var/appimage-dir AsbruX-CM.AppImage

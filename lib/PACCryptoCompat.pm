@@ -1,7 +1,7 @@
 package PACCryptoCompat;
 
 # AI-ASSISTED MODERNIZATION: Cryptographic compatibility wrapper created with AI assistance
-# for secure migration from Blowfish to AES-256-GCM in Ásbrú Connection Manager v7.0.0
+# for secure migration from Blowfish to AES-256-GCM in AsbruX Connection Manager v7.0.0
 #
 # AI Assistance Details:
 # - Security analysis: AI-reviewed existing Blowfish implementation for vulnerabilities
@@ -271,7 +271,7 @@ This compatibility wrapper allows for a gradual migration:
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024.
 
 =cut

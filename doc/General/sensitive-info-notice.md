@@ -8,7 +8,7 @@ When a user sets a string as 'hidden' in 'EXPECT', then in config or in backups 
 
 GUI password does NOT encrypts your config entries - it alters only GUI window & startup - GUI window asks for a password.
 
-There is no real protection of your sensitive data provided by Ásbrú. It is simply encoded but can be decoded easily.
+There is no real protection of your sensitive data provided by AsbruX. It is simply encoded but can be decoded easily.
 
 ### Keep config files safe (and better use KeePassXC) 
 

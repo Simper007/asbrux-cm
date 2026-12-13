@@ -29,7 +29,7 @@ if ($help) {
     print <<EOF;
 Usage: $0 [options]
 
-Platform Testing Suite for Ásbrú Connection Manager 7.0.0
+Platform Testing Suite for AsbruX Connection Manager 7.0.0
 
 Options:
     -p, --primary      Run only primary platform tests (PopOS 24.04 + Cosmic)
@@ -46,7 +46,7 @@ Examples:
     $0 --verbose       # Run all tests with verbose output
 
 This comprehensive platform testing suite was developed with AI assistance
-as part of the Ásbrú Connection Manager modernization project.
+as part of the AsbruX Connection Manager modernization project.
 EOF
     exit 0;
 }
@@ -55,10 +55,10 @@ EOF
 $ENV{ASBRU_TEST_MODE} = 1;
 $ENV{HARNESS_VERBOSE} = 1 if $verbose;
 
-print "Ásbrú Connection Manager Platform Testing Suite\n";
+print "AsbruX Connection Manager Platform Testing Suite\n";
 print "=" x 50 . "\n\n";
 
-print "AI-Assisted Platform Testing for Ásbrú Connection Manager 7.0.0\n";
+print "AI-Assisted Platform Testing for AsbruX Connection Manager 7.0.0\n";
 print "This comprehensive testing suite validates the modernized application\n";
 print "across multiple platforms and desktop environments.\n\n";
 
@@ -153,7 +153,7 @@ print "  ✓ Performance & Stability: " . ($performance_only || !$primary_only &
 
 print "\nAI Assistance Disclosure:\n";
 print "This comprehensive platform testing suite was developed with AI assistance\n";
-print "as part of the Ásbrú Connection Manager modernization project (version 7.0.0).\n";
+print "as part of the AsbruX Connection Manager modernization project (version 7.0.0).\n";
 print "The tests validate GTK4 migration, Wayland compatibility, and modern Linux\n";
 print "distribution support across multiple desktop environments.\n\n";
 
@@ -216,12 +216,12 @@ run_platform_tests.pl - Comprehensive Platform Testing Suite
 =head1 DESCRIPTION
 
 This script orchestrates comprehensive platform testing for the modernized
-Ásbrú Connection Manager across multiple Linux distributions and desktop
+AsbruX Connection Manager across multiple Linux distributions and desktop
 environments.
 
 =head1 AUTHOR
 
-Ásbrú Connection Manager Development Team
+AsbruX Connection Manager Development Team
 
 This testing suite was developed with AI assistance as part of the modernization project.
 

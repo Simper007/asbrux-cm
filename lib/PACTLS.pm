@@ -1,6 +1,6 @@
 package PACTLS;
 
-# Modern SSL/TLS certificate handling for Ásbrú Connection Manager
+# Modern SSL/TLS certificate handling for AsbruX Connection Manager
 # Provides secure certificate validation and modern authentication methods
 # AI-assisted modernization - 2024
 
@@ -50,7 +50,7 @@ my %SSL_DEFAULTS = (
 
 =head1 NAME
 
-PACTLS - Modern SSL/TLS certificate handling for Ásbrú Connection Manager
+PACTLS - Modern SSL/TLS certificate handling for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -507,7 +507,7 @@ This allows users to make trust decisions for self-signed or problematic certifi
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024. All SSL/TLS implementations follow
 current security best practices and standards.
 

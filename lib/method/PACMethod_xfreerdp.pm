@@ -1,23 +1,24 @@
 package PACMethod_xfreerdp;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -472,7 +473,7 @@ sub _buildGUI {
             $w{hboxoo}->pack_start($w{lblOtherOptions}, 0, 1, 0);
 
             $w{entryOtherOptions} = Gtk3::Entry->new;
-            $w{entryOtherOptions}->set_tooltip_text(_t("Insert other options not implemented in Asbru (launch 'xfreerdp --help' to see them all)"));
+            $w{entryOtherOptions}->set_tooltip_text(_t("Insert other options not implemented in AsbruX (launch 'xfreerdp --help' to see them all)"));
             $w{hboxoo}->pack_start($w{entryOtherOptions}, 1, 1, 5);
 
         $w{hbox2} = Gtk3::HBox->new(0, 5);
@@ -494,7 +495,7 @@ sub _buildGUI {
 
                     $w{chEmbed} = Gtk3::RadioButton->new_with_label($w{chFullscreen}, _t('Embed in TAB(*)'));
                     $w{hboxfsebpc}->pack_start($w{chEmbed}, 1, 1, 0);
-                    $w{chEmbed}->set_tooltip_text(_t("[-X:xid] : Embed RDP window in an Asbru TAB\n*WARNING*: if embedded windows doesn't fit perfect install Perl module X11::GUITest"));
+                    $w{chEmbed}->set_tooltip_text(_t("[-X:xid] : Embed RDP window in an AsbruX TAB\n*WARNING*: if embedded windows doesn't fit perfect install Perl module X11::GUITest"));
                     $w{chEmbed}->set_sensitive(1);
                     $w{chEmbed}->set_active(0);
 

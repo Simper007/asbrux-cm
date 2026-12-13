@@ -35,7 +35,7 @@ The new cluster will be available in the menu or the cluster list on the main wi
 
 # Using an existing cluster
 
-Either from the system bar menu or from the ```Clusters``` menu in the left side bar of Ásbrú Connection Manager, run your cluster:
+Either from the system bar menu or from the ```Clusters``` menu in the left side bar of AsbruX Connection Manager, run your cluster:
 
 ![imagen](https://user-images.githubusercontent.com/1572396/67621685-c5cbae00-f7d7-11e9-8946-010a863ccf57.png)
 

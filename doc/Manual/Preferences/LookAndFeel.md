@@ -2,7 +2,7 @@
 
 ![](images/lf1.png)
 
-+ __Start on__ : Select the tab you would like Ásbrú to start on when launching the application.
++ __Start on__ : Select the tab you would like AsbruX to start on when launching the application.
 + __Show screenshots__ : Present the thumbnails of existing screenshots.
 + __Show Statistics__ : If the statistics section should be presented in the main application interface.
 + __Always show Tray icon__ : Show tray icon even when the main application is open or just when has been hidden.

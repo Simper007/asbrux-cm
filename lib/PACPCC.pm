@@ -1,23 +1,24 @@
 package PACPCC;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -366,8 +367,8 @@ sub _initGUI {
     $$self{_WINDOWPCC}{btnSelection}->set_image(PACIcons::icon_image('selection','edit-select-all'));
     $$self{_WINDOWPCC}{btnSelection}->set('can_focus', 0);
     $hbbox0->pack_start($$self{_WINDOWPCC}{btnSelection}, 0, 1, 0);
-    $$self{_WINDOWPCC}{cbSubstitute} = Gtk3::CheckButton->new_with_label(_t('Use Ásbrú variables'));
-    $$self{_WINDOWPCC}{cbSubstitute}->set_tooltip_text(_t('Allow Ásbrú to replace standard known variables (ie: <GV:var_name>, <CMD:command>, ...)'));
+    $$self{_WINDOWPCC}{cbSubstitute} = Gtk3::CheckButton->new_with_label(_t('Use AsbruX variables'));
+    $$self{_WINDOWPCC}{cbSubstitute}->set_tooltip_text(_t('Allow AsbruX to replace standard known variables (ie: <GV:var_name>, <CMD:command>, ...)'));
     $$self{_WINDOWPCC}{cbSubstitute}->set_active(1);
     $$self{_WINDOWPCC}{cbSubstitute}->set('can_focus', 0);
     $hbbox0->pack_start($$self{_WINDOWPCC}{cbSubstitute}, 0, 1, 0);

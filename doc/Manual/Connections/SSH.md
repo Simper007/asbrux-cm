@@ -10,7 +10,7 @@
 + __Run with sudo__ : * Pending
 + __Use autossh__ : * Pending
 + __TAB/Window Title__ : The name will be assigned to this tab or window. (Useful for password managers, that use the window title to execute macros, or to identify each connection on the taskbar).
-+ __Launch on start up__ : If this connection should be launched automatically each time Ásbrú starts for the first time.
++ __Launch on start up__ : If this connection should be launched automatically each time AsbruX starts for the first time.
 + __Reconnecton on disconnection__ : If there is a remote disconnection, reconnect automatically.
 
 + __Authentication__
@@ -30,8 +30,8 @@
         - Value : The value saved in the field will be used as the password to automate your login.
     + Passphrase field
         - Empty : During the login process the passphrase will not be asked. It asumes your have configured a passwordless key.
-        - Value = `<<ASK_PASSS>>`: If you type this keyword, the Ásbrú will prompt for the passphrase when it detects that has been requested by the login process. This is useful if you do not want to store the passphrase in its configuration file.
-        - Value : Any other value will be stored in Ásbrú's configuration file. And it will be used to automate the login process.
+        - Value = `<<ASK_PASSS>>`: If you type this keyword, the AsbruX will prompt for the passphrase when it detects that has been requested by the login process. This is useful if you do not want to store the passphrase in its configuration file.
+        - Value : Any other value will be stored in AsbruX's configuration file. And it will be used to automate the login process.
             - The value can be the password, or a KeePass mask (see below).
 
     If you are aiming for the highest level of security and automation at the same time, you need to use [KeePass Integration](../Preferences/KeePassXC.md)
@@ -107,7 +107,7 @@ This commands will be executed immediately __before__ (Pre) the connection is la
 
 This commands are executed in the local computer, not on the remote terminal.
 
-You may add as many commands as needed.  When the option `Ask` is checked, Ásbrú will ask to confirm which command needs to be executed.  When the option `Default` is checked, the command will be proposed to be executed by default.  If both `Ask` and `Default` are unchecked, the command will never be executed.
+You may add as many commands as needed.  When the option `Ask` is checked, AsbruX will ask to confirm which command needs to be executed.  When the option `Default` is checked, the command will be proposed to be executed by default.  If both `Ask` and `Default` are unchecked, the command will never be executed.
 
 !!! danger "Important"
     The terminal interaction and login will be frozen until the external application is finished. Or is demonized.
@@ -164,7 +164,7 @@ You can create and execute a sequence of automated actions that will be executed
 
     But they do not work after the complete login sequence ends.
 
-    Ásbrú is not constantly monitoring your typing, so as soon as the login process ends, and the last expect is executed, there will be no more expect detection an execution.
+    AsbruX is not constantly monitoring your typing, so as soon as the login process ends, and the last expect is executed, there will be no more expect detection an execution.
 
 !!! tip "More detailed information"
     For a more detailed information on Expect read : [Introduction to Expect](../../Managing/Expect.md)

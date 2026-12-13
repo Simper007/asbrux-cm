@@ -1,6 +1,6 @@
 package PACConfigData;
 
-# Modern configuration and data handling for Ásbrú Connection Manager
+# Modern configuration and data handling for AsbruX Connection Manager
 # Enhanced YAML processing and secure data serialization
 # AI-assisted modernization - 2024
 
@@ -26,7 +26,7 @@ our @EXPORT_OK = qw(
 
 =head1 NAME
 
-PACConfigData - Modern configuration and data handling for Ásbrú Connection Manager
+PACConfigData - Modern configuration and data handling for AsbruX Connection Manager
 
 =head1 DESCRIPTION
 
@@ -177,7 +177,7 @@ sub clone_data {
 
 =head2 validate_config_structure($config)
 
-Validates the basic structure of an Ásbrú configuration.
+Validates the basic structure of an AsbruX configuration.
 
 =cut
 
@@ -428,7 +428,7 @@ This module enhances the existing YAML and Storable functionality:
 
 =head1 CONFIGURATION STRUCTURE
 
-The module expects Ásbrú configuration files to have this basic structure:
+The module expects AsbruX configuration files to have this basic structure:
 
 ```yaml
 defaults:
@@ -442,7 +442,7 @@ environments:
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024. All configuration handling follows
 current best practices for data integrity and security.
 

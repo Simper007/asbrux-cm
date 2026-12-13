@@ -9,9 +9,9 @@ VERSION=$(grep -oP "APPVERSION = '\K[^']+" lib/PACUtils.pm)
 
 xgettext --from-code=UTF-8 --language=Perl --keyword= --keyword=_t \
     --add-comments=TRANSLATORS --sort-by-file \
-    --package-name=asbru-cm --package-version="$VERSION" \
-    --msgid-bugs-address=https://github.com/asbru-cm/asbru-cm/issues \
-    -o po/perl.pot asbru-cm lib/*.pm lib/edit/*.pm lib/method/*.pm
+    --package-name=asbrux-cm --package-version="$VERSION" \
+    --msgid-bugs-address=https://github.com/Simper007/asbrux-cm/issues \
+    -o po/perl.pot asbrux-cm lib/*.pm lib/edit/*.pm lib/method/*.pm
 xgettext --from-code=UTF-8 --language=Glade -o po/glade.pot res/asbru.glade
 msgcat --use-first po/perl.pot po/glade.pot -o po/asbru-cm.pot
 rm -f po/perl.pot po/glade.pot

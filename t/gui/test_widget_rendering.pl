@@ -88,7 +88,7 @@ subtest 'GTK4 Box Container Tests' => sub {
 subtest 'Widget Hierarchy Tests' => sub {
     plan tests => 4;
     
-    # Create a typical Ásbrú window structure
+    # Create a typical AsbruX window structure
     my $window = create_mock_gtk_widget('Gtk4::Window');
     my $main_box = create_mock_gtk_widget('Gtk4::Box');
     my $toolbar = create_mock_gtk_widget('Gtk4::Box');

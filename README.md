@@ -1,12 +1,12 @@
-# Ásbrú Connection Manager — Modernized Fork
+# AsbruX Connection Manager — Modernized Fork
 
-[<img src="https://github.com/totoshko88/asbru-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/totoshko88/asbru-cm/tree/master)
+[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm/tree/master)
 
-## A free and open-source connection manager (updated for PopOS 24.04 and Wayland)
+## A free and open-source connection manager (updated for modern Linux and Wayland)
 
-> Note: This is a modernized fork of the original [asbru-cm/asbru-cm](https://github.com/asbru-cm/asbru-cm) project, updated for modern Linux distributions including PopOS 24.04, GTK4, and Wayland.
+> Note: This is a modernized fork of the original [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm) project, updated for modern Linux distributions. The application uses GTK3; Wayland sessions are supported through XWayland for terminal embedding.
 
-Ásbrú Connection Manager is a user interface that helps organize remote terminal sessions and automate repetitive tasks.
+AsbruX Connection Manager (AsbruX-CM) is a user interface that helps organize remote terminal sessions and automate repetitive tasks.
 
 > Motivation / Case study: The background and reasons behind this modernization are described here —
 > https://builder.aws.com/content/31O9whqNkNVmcFCTX7Uce1q5vTu/the-asbru-and-kirodev-case-study
@@ -26,45 +26,45 @@
   - Desktop: COSMIC on Wayland
   - RDP embedding verified under Wayland/Xwayland
 
-Connection tests and UI smoke checks were executed; protocol mocks are skipped if Test::MockObject is missing. See `RELEASE_NOTES_7.1.0.md` for highlights and full change log.
+Connection tests and UI smoke checks were executed; protocol mocks are skipped if Test::MockObject is missing. See `RELEASE_NOTES_1.0.0.md` for highlights and full change log.
 
 ## 📦 Installation
 
 ### AppImage (recommended for any distro)
 ```bash
-wget https://github.com/totoshko88/asbru-cm/releases/latest/download/Asbru-CM.AppImage
-chmod +x Asbru-CM.AppImage
-./Asbru-CM.AppImage
+wget https://github.com/Simper007/asbrux-cm/releases/latest/download/AsbruX-CM.AppImage
+chmod +x AsbruX-CM.AppImage
+./AsbruX-CM.AppImage
 ```
 
 ### PopOS / Ubuntu (DEB)
 1) Download the .deb from Releases:
-   https://github.com/totoshko88/asbru-cm/releases
+   https://github.com/Simper007/asbrux-cm/releases
 
 2) Install with apt (auto-resolves dependencies):
 ```bash
-sudo apt install ./asbru-cm_<version>_all.deb
+sudo apt install ./asbrux-cm_<version>_all.deb
 ```
 
 Alternative (dpkg then fix deps):
 ```bash
-sudo dpkg -i asbru-cm_<version>_all.deb || sudo apt -f install
+sudo dpkg -i asbrux-cm_<version>_all.deb || sudo apt -f install
 ```
 
 ### openSUSE / RPM-based (RPM)
 ```bash
-wget https://github.com/totoshko88/asbru-cm/releases/download/v7.1.0/asbru-cm-7.1.0-2.noarch.rpm
-sudo zypper install ./asbru-cm-7.1.0-2.noarch.rpm   # or: sudo dnf install ./asbru-cm-7.1.0-2.noarch.rpm
+wget https://github.com/Simper007/asbrux-cm/releases/download/v1.0.0/asbrux-cm-1.0.0-1.noarch.rpm
+sudo zypper install ./asbrux-cm-1.0.0-1.noarch.rpm   # or: sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
 ```
 
 For other distros, grab assets from the latest Release page:
-https://github.com/totoshko88/asbru-cm/releases
+https://github.com/Simper007/asbrux-cm/releases
 
 ### From source
 ```bash
-git clone https://github.com/totoshko88/asbru-cm.git
-cd asbru-cm
-./asbru-cm
+git clone https://github.com/Simper007/asbrux-cm.git
+cd asbrux-cm
+./asbrux-cm
 ```
 
 #### Dependencies (Ubuntu/Debian)
@@ -79,7 +79,7 @@ sudo apt install -y perl libgtk3-perl libvte-2.91-0 libvte-2.91-dev \
 ### Debian Package
 ```bash
 ./make_debian.sh
-# Produces asbru-cm_<version>_all.deb
+# Produces asbrux-cm_<version>_all.deb
 ```
 
 ### RPM Package
@@ -163,7 +163,7 @@ rdesktop -X 52442142 -g 740x443 -u 'user' -p 'password' server:3389
 
 - Ubuntu 24.04 LTS
 - Wayland display server
-- GTK3 and GTK4 environments
+- GTK3 (GTK4 is not supported yet)
 
 ## 🔗 Original Project
 
@@ -171,9 +171,19 @@ This fork is based on the excellent work of the original [Ásbrú Connection Man
 
 ## 🎨 Logo & Cultural Symbolism
 
-The Ásbrú name evokes the rainbow bridge motif in Norse tradition. In Slavic and Ukrainian culture, the rainbow bridge (Калинів міст / Kalyniv Mist) symbolizes connection and resilience. This project embraces that universal symbolism of bridges—linking systems and people across distances.
+The AsbruX name evokes the rainbow bridge motif in Norse tradition. In Slavic and Ukrainian culture, the rainbow bridge (Калинів міст / Kalyniv Mist) symbolizes connection and resilience. This project embraces that universal symbolism of bridges—linking systems and people across distances.
 
 Logo assets are used under the project's GPLv3 license with attribution to the original authors.
+
+## 👥 Authors and copyright
+
+AsbruX-CM is an independent fork. Artem Naumov is the current maintainer of the
+fork, not a member of the original Ásbrú project team.
+
+- Copyright © 2026 Artem Naumov
+- Copyright © 2025 Anton Isaiev
+- Copyright © 2017-2022 Ásbrú Connection Manager team
+- Copyright © 2010-2016 David Torrejón Vaquerizas
 
 ## 📄 License
 

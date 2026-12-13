@@ -1,23 +1,24 @@
 package PACTray;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 use utf8;
@@ -339,7 +340,7 @@ sub _all_props {
     my $icon_path = $FindBin::RealBin . '/res';
     return (
         Category => 'ApplicationStatus',
-        Id => 'asbru-cm',
+        Id => 'asbrux-cm',
         Title => $PACUtils::APPNAME,
         Status => 'Active',
         IconName => $icon_name,
@@ -355,13 +356,13 @@ sub SecondaryActivate {
 }
 
 # SNI properties (required)
-sub Id { return "asbru-cm"; }
-sub Title { return "Ásbrú Connection Manager"; }  
+sub Id { return "asbrux-cm"; }
+sub Title { return "AsbruX Connection Manager"; }  
 sub Category { return "ApplicationStatus"; }
 sub Status { return "Active"; }
-sub IconName { return "asbru-cm"; }
+sub IconName { return "asbrux-cm"; }
 sub ToolTip { 
-    return ("", [], "Ásbrú Connection Manager", "Connection Manager");
+    return ("", [], "AsbruX Connection Manager", "Connection Manager");
 }
 
 1;

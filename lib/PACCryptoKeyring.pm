@@ -368,7 +368,7 @@ This allows the system to automatically determine how to retrieve each password.
 
 =head1 AI ASSISTANCE DISCLOSURE
 
-This module was created with AI assistance as part of the Ásbrú Connection
+This module was created with AI assistance as part of the AsbruX Connection
 Manager modernization project in 2024.
 
 =cut

@@ -1,17 +1,17 @@
 #!/bin/bash
 
-PRODUCT=${PRODUCT:-asbru-cm}
+PRODUCT=${PRODUCT:-asbrux-cm}
 
-# Check build environment for GTK4 support
-echo "Checking build environment for modern dependencies..."
+# Check build environment for required dependencies
+echo "Checking build environment for dependencies..."
 
-# Check for GTK4 development packages
-if pkg-config --exists gtk4; then
-    echo "✓ GTK4 development packages found"
-    export GTK4_AVAILABLE=1
+# Check for GTK3 development packages
+if pkg-config --exists gtk+-3.0; then
+    echo "✓ GTK3 development packages found"
+    export GTK3_AVAILABLE=1
 else
-    echo "⚠ GTK4 development packages not found, using GTK3 compatibility"
-    export GTK4_AVAILABLE=0
+    echo "⚠ GTK3 development packages not found"
+    export GTK3_AVAILABLE=0
 fi
 
 # Check for Wayland development support
@@ -72,7 +72,7 @@ if command -v lintian >/dev/null 2>&1 && [ -f "build/${PRODUCT}_${VERSION}-1_all
 fi
 
 echo "Build completed. Package features:"
-echo "  GTK4 Support: ${GTK4_AVAILABLE:-0}"
-echo "  Wayland Support: ${WAYLAND_AVAILABLE:-0}"
+echo "  GTK3 Support: ${GTK3_AVAILABLE:-0}"
+echo "  Wayland/XWayland Support: ${WAYLAND_AVAILABLE:-0}"
 echo "  Adwaita Support: ${ADWAITA_AVAILABLE:-0}"
 

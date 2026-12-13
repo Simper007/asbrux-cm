@@ -5,7 +5,7 @@ VERSION=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/\1/")
 RELEASE=1
 SPEC=dist/rpm/asbru.spec
 WORK=dist/rpm
-TARBALL=$WORK/asbru-cm-${VERSION}.tar.gz
+TARBALL=$WORK/asbrux-cm-${VERSION}.tar.gz
 if [ ! -f "$TARBALL" ]; then
   echo "Source tarball $TARBALL missing. Run tar creation step first." >&2
   exit 1

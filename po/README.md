@@ -1,6 +1,6 @@
 # Translations
 
-Ásbrú uses gettext (text domain `asbru-cm`).
+AsbruX uses gettext (text domain `asbru-cm`).
 
 - Perl code marks user visible strings with `_t('...')`; strings with
   variables use `sprintf(_t('... %s ...'), $value)`.

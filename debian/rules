@@ -9,10 +9,10 @@
 override_dh_install:
 	dh_install
 	# Install launcher wrapper to /usr/bin
-	mkdir -p debian/asbru-cm/usr/bin
-	echo '#!/bin/sh' > debian/asbru-cm/usr/bin/asbru-cm
-	echo 'exec perl /usr/share/asbru/asbru-cm "$$@"' >> debian/asbru-cm/usr/bin/asbru-cm
-	chmod 755 debian/asbru-cm/usr/bin/asbru-cm
+	mkdir -p debian/asbrux-cm/usr/bin
+	echo '#!/bin/sh' > debian/asbrux-cm/usr/bin/asbrux-cm
+	echo 'exec perl /usr/share/asbru/asbrux-cm "$$@"' >> debian/asbrux-cm/usr/bin/asbrux-cm
+	chmod 755 debian/asbrux-cm/usr/bin/asbrux-cm
 	# Ensure helper scripts are executable
-	chmod 755 debian/asbru-cm/usr/share/asbru/utils/anonymize.pl || true
+	chmod 755 debian/asbrux-cm/usr/share/asbru/utils/anonymize.pl || true
 

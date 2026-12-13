@@ -1,24 +1,25 @@
 package PACConfig;
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2017-2022 Ásbrú Connection Manager team (https://asbru-cm.net)
 # Copyright (C) 2010-2016 David Torrejon Vaquerizas
 # Copyright (C) 2025 Anton Isaiev totoshko88@gmail.com
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -432,7 +433,7 @@ sub _setupCallbacks {
         return 1;
     });
 
-    # Capture the "Protect Ásbrú with startup password" checkbutton
+    # Capture the "Protect AsbruX with startup password" checkbutton
     _($self, 'cbCfgUseGUIPassword')->signal_connect('toggled' => sub {
         if (!$$self{_CFGTOGGLEPASS}) {
             return $$self{_CFGTOGGLEPASS} = 1;
@@ -452,7 +453,7 @@ sub _setupCallbacks {
             if (!$CIPHER->salt()) {
                 $CIPHER->salt(pack('Q',$SALT));
             }
-            my $pass = _wEnterValue($$self{_WINDOWCONFIG}, _t('Ásbrú GUI Password Removal'), _t('Enter current Ásbrú GUI Password to remove protection...'), undef, 0, 'asbru-protected');
+            my $pass = _wEnterValue($$self{_WINDOWCONFIG}, _t('AsbruX GUI Password Removal'), _t('Enter current AsbruX GUI Password to remove protection...'), undef, 0, 'asbru-protected');
             if ((! defined $pass) || ($pass ne $CIPHER->decrypt_hex($$self{_CFG}{'defaults'}{'gui password'}))) {
                 $$self{_CFGTOGGLEPASS} = 0;
                 _($self, 'cbCfgUseGUIPassword')->set_active(1);
@@ -795,7 +796,7 @@ sub _exporter {
         _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("'%s' file succesfully saved to:\n\n%s"), $format, $file));
     } elsif (defined $w) {
         $w->destroy();
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save Ásbrú Config file '%s':\n\n%s"), $file, $@));
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), $file, $@));
     }
     delete $$self{_CFG}{'__PAC__EXPORTED__'};
     delete $$self{_CFG}{'__PAC__EXPORTED__FULL__'};
@@ -1641,7 +1642,7 @@ sub _saveConfiguration {
     if (_($self, 'cbCfgAutoStart')->get_active()) {
         my $autostart_dir = "$ENV{HOME}/.config/autostart";
 
-        $PACUtils::PACDESKTOP[6] = 'Exec=env GDK_BACKEND=x11 /usr/bin/asbru-cm --no-splash' . ($$self{_CFG}{'defaults'}{'start iconified'} ? ' --iconified' : '');
+        $PACUtils::PACDESKTOP[6] = 'Exec=env GDK_BACKEND=x11 /usr/bin/asbrux-cm --no-splash' . ($$self{_CFG}{'defaults'}{'start iconified'} ? ' --iconified' : '');
         if (!-e $autostart_dir) {
             mkdir($autostart_dir);
         }

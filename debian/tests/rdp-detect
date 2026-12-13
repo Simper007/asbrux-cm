@@ -18,7 +18,7 @@ defaults:
   shell directory: /tmp
   shell options: ''
   tabs in main window: 1
-  version: 7.0.0
+  version: 1.0.0
 environments:
   $UUID:
     name: TestRDP
@@ -51,5 +51,5 @@ environments:
     variables: []
 YAML
 rm -f "$CFGDIR/asbru.nfreeze"
-ASBRU_TEST_VERBOSE=1 ASBRU_DISABLE_COSMIC=1 DBUS_SESSION_BUS_ADDRESS=unix:path=$CFGDIR/dummy-bus timeout 25 asbru-cm --config-dir="$CFGDIR" --no-splash --verbose --start-uuid=$UUID 2>&1 | grep -E 'TEST_DIAG:.*RDP_METHOD:' >/dev/null
+ASBRU_TEST_VERBOSE=1 ASBRU_DISABLE_COSMIC=1 DBUS_SESSION_BUS_ADDRESS=unix:path=$CFGDIR/dummy-bus timeout 25 asbrux-cm --config-dir="$CFGDIR" --no-splash --verbose --start-uuid=$UUID 2>&1 | grep -E 'TEST_DIAG:.*RDP_METHOD:' >/dev/null
 exit 0

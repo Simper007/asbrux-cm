@@ -67,7 +67,7 @@ Example macros as list
     
     + screen resolution (the higher the resolution, more pixels to repaint)
     + desktop environment performance : gnome-shell, gnome-classic, cinnamon, xfce, etc.
-    + Additional visual effects used in Ásbrú: show tooltips.
+    + Additional visual effects used in AsbruX: show tooltips.
     + Number of CPUs, amount of ram, graphics card, etc.
 
     For a discussion about this you can check this thread: [Discussion about CPU usage](https://github.com/asbru-cm/asbru-cm/issues/533#issuecomment-607359378)

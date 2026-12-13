@@ -576,7 +576,7 @@ test_performance_stability.pl - Performance and Stability Testing
 =head1 DESCRIPTION
 
 This test script performs comprehensive performance and stability testing
-of Ásbrú Connection Manager including:
+of AsbruX Connection Manager including:
 
 - Application startup performance
 - Memory usage and leak detection  
@@ -586,7 +586,7 @@ of Ásbrú Connection Manager including:
 
 =head1 AUTHOR
 
-Ásbrú Connection Manager Development Team
+AsbruX Connection Manager Development Team
 
 This test was developed with AI assistance as part of the modernization project.
 

@@ -1,22 +1,23 @@
 #!/usr/bin/perl
 
 ###############################################################################
-# This file is part of Ásbrú Connection Manager
+# This file is part of AsbruX Connection Manager
 #
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
 # Copyright (C) 2020 Ásbrú Connection Manager team (https://asbru-cm.net)
 #
-# Ásbrú Connection Manager is free software: you can redistribute it and/or
+# AsbruX Connection Manager is free software: you can redistribute it and/or
 # modify it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 #
-# Ásbrú Connection Manager is distributed in the hope that it will be useful,
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License version 3
-# along with Ásbrú Connection Manager.
+# along with AsbruX Connection Manager.
 # If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
 ###############################################################################
 
@@ -36,7 +37,7 @@ our $BACKUP_DIR     = "bak";
 our $CFG_FILE_NAME  = "asbru.yml";
 
 if ($VERBOSE) {
-    print STDERR "INFO: Executing migration from PAC to Ásbrú\n";
+    print STDERR "INFO: Executing migration from PAC to AsbruX\n";
     print STDERR "INFO: $ARGV[0] , $ARGV[1]\n";
     print STDERR "INFO: RealBin = $RealBin\n";
 }
@@ -58,12 +59,12 @@ sub migrate {
         print "INFO: Migration messages:\n";
         print "  - Show confirmation dialog\n";
     }
-    my $resp = _wPopUP('Confirm', 'Ásbrú Migration Confirmation', setMessage("$old_dir.old"));
+    my $resp = _wPopUP('Confirm', 'AsbruX Migration Confirmation', setMessage("$old_dir.old"));
     if ($resp ne 'OK') {
         if ($resp eq 'NOT AVAILABLE') {
             print "WARN: Continue without gtk3 warning\n";
         } else {
-            print "WARN: Ásbrú migration aborted\n";
+            print "WARN: AsbruX migration aborted\n";
             if ($old_dir =~ /\.migration/) {
                 # Fix non standard config dir back to how it was
                 if ($VERBOSE) {
@@ -165,7 +166,7 @@ sub migrate {
     # Pango markup is OK
     sub setMessage {
         my $dir = shift;
-        my $msg = qq”Before you can use this version of Ásbrú Connection Manager, your configuration needs to be migrated.
+        my $msg = qq”Before you can use this version of AsbruX Connection Manager, your configuration needs to be migrated.
 
         A backup copy of your original configuration will be created at : <b>$dir</b>
 
@@ -176,7 +177,7 @@ sub migrate {
         ”;
 
         if (!$VERBOSE) {
-            $msg .= "\nTo see detailed messages during the migration process,\nrun <b><i>asbru-cm --verbose</i></b> in a terminal.\n";
+            $msg .= "\nTo see detailed messages during the migration process,\nrun <b><i>asbrux-cm --verbose</i></b> in a terminal.\n";
         }
 
         return $msg;

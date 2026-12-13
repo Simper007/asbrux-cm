@@ -16,7 +16,7 @@ use PACCryptoCompat;
 use PACKeyring qw(is_keyring_available get_default_keyring list_available_keyrings);
 use PACCryptoKeyring qw(is_keyring_enabled enable_keyring get_keyring_status);
 
-print "Ásbrú Connection Manager - Cryptographic Module Test\n";
+print "AsbruX Connection Manager - Cryptographic Module Test\n";
 print "=" x 60 . "\n\n";
 
 # Test basic AES encryption
