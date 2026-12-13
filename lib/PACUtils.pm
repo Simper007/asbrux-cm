@@ -1640,12 +1640,12 @@ sub _sortTreeData {
     my $cfg = $PACMain::FUNCS{_MAIN}{_CFG};
     my $groups_1st = $$cfg{'defaults'}{'sort groups first'} // 1;
 
-    $a_name = lc($$a{'value'}[1]);
+    $a_name = lc($$a{'value'}[1] // '');
     $a_name =~ s/<.+>(.+?)<\/.+>/$1/go;
-    $b_name = lc($$b{'value'}[1]);
+    $b_name = lc($$b{'value'}[1] // '');
     $b_name =~ s/<.+>(.+?)<\/.+>/$1/go;
-    $a_is_group = $$cfg{'environments'}{$$a{'value'}[2]}{'_is_group'};
-    $b_is_group = $$cfg{'environments'}{$$b{'value'}[2]}{'_is_group'};
+    $a_is_group = $$cfg{'environments'}{$$a{'value'}[2] // ''}{'_is_group'} // 0;
+    $b_is_group = $$cfg{'environments'}{$$b{'value'}[2] // ''}{'_is_group'} // 0;
 
     if ($groups_1st) {
         if ($a_is_group && ! $b_is_group) {

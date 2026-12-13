@@ -23,10 +23,12 @@
 - Fixed the SSH connection start line so the whole `Establishing ... connection...` message is translated.
 - The Italian interface now loads even when the `it_IT` system locale is not generated: `LANGUAGE` selects the catalog independently of the base locale.
 - Translated the Keybindings window names, action descriptions and column headers, and the terminal tab menu entries **Add to Cluster** / **Change to Cluster**.
+- Existing configurations refresh stored keybinding labels, so legacy entries such as `Exit Ásbrú` show the current translated name.
+- Silenced the uninitialized-value warning when sorting connection tree entries.
 
 ### 🎨 Themes
 - The blue gradient banner is now shown in Preferences and Edit Connection for every theme, not only after switching themes.
-- `asbru-dark` now styles the whole window (header bar, notebook, menus, entries, dialogs) instead of only the connection tree.
+- `asbru-dark` now styles the whole window (header bar, notebook, menus, entries, dialogs, settings pages and cluster manager panels) instead of only the connection tree.
 - Switching back to `default` follows the system palette again instead of forcing the light stylesheet.
 
 ### 📚 Documentation

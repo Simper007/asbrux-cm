@@ -10,10 +10,30 @@
 @define-color asbru_dark_border   #474747;
 @define-color asbru_dark_accent   #3584e4;
 
+/* Containers: GtkBox/Grid/Stack/Viewport often inherit a light background
+   from the system theme, which is why large parts of dialogs stayed white. */
 window,
-.background {
+window.background,
+.background,
+box,
+eventbox,
+grid,
+stack,
+overlay,
+notebook,
+notebook > stack,
+scrolledwindow,
+viewport,
+paned,
+frame,
+dialog,
+messagedialog {
     background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
+}
+
+frame > border {
+    border-color: @asbru_dark_border;
 }
 
 headerbar,
@@ -21,7 +41,8 @@ headerbar,
 toolbar,
 .toolbar,
 menubar,
-statusbar {
+statusbar,
+infobar {
     background-image: none;
     background-color: @asbru_dark_bg_alt;
     color: @asbru_dark_fg;
@@ -40,7 +61,8 @@ label {
 
 label:disabled,
 button:disabled,
-entry:disabled {
+entry:disabled,
+.dim-label {
     color: @asbru_dark_dim;
 }
 
@@ -69,6 +91,10 @@ button:focus {
 entry,
 spinbutton,
 combobox,
+combobox box,
+combobox button,
+combobox cellview,
+combobox entry,
 .combo,
 textview text,
 textview,
@@ -86,25 +112,38 @@ textview text:focus {
     border-color: @asbru_dark_accent;
 }
 
+entry selection,
+textview selection {
+    background-color: @asbru_dark_accent;
+    color: #ffffff;
+}
+
 menu,
 .menu,
 popover,
-popover.background {
+popover.background,
+popover box {
     background-color: @asbru_dark_bg_alt;
     color: @asbru_dark_fg;
     border-color: @asbru_dark_border;
 }
 
 menuitem,
-menu > menuitem {
+menu > menuitem,
+modelbutton {
     background-color: transparent;
     color: @asbru_dark_fg;
 }
 
 menuitem:hover,
-menu > menuitem:hover {
+menu > menuitem:hover,
+modelbutton:hover {
     background-color: @asbru_dark_accent;
     color: #ffffff;
+}
+
+menuitem accelerator {
+    color: @asbru_dark_dim;
 }
 
 notebook,
@@ -120,6 +159,10 @@ notebook tab {
     border-color: @asbru_dark_border;
 }
 
+notebook tab:hover {
+    background-color: #3d3d3d;
+}
+
 notebook tab:checked,
 notebook tab:active {
     background-color: @asbru_dark_bg;
@@ -133,20 +176,23 @@ separator {
     border-color: @asbru_dark_border;
 }
 
-frame > border {
-    border-color: @asbru_dark_border;
-}
-
-scrolledwindow,
-viewport {
-    background-color: @asbru_dark_bg;
-}
-
 treeview,
 .asbru-connection-tree,
-treeview.view {
+treeview.view,
+list row,
+cellview {
     background-color: @asbru_dark_base;
     color: @asbru_dark_fg;
+}
+
+treeview header,
+treeview header button,
+.column-header,
+.column-header button {
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+    text-shadow: none;
 }
 
 treeview:selected,
@@ -158,12 +204,14 @@ list row:selected {
 }
 
 treeview:hover,
-.asbru-connection-tree:hover {
+.asbru-connection-tree:hover,
+list row:hover {
     background-color: #343434;
 }
 
 treeview:selected:hover,
-.asbru-connection-tree:selected:hover {
+.asbru-connection-tree:selected:hover,
+list row:selected:hover {
     background-color: #4a90d9;
 }
 
@@ -181,12 +229,6 @@ treeview:selected cell,
     color: #ffffff;
 }
 
-treeview header button {
-    background-color: @asbru_dark_bg_alt;
-    color: @asbru_dark_fg;
-    border-color: @asbru_dark_border;
-}
-
 checkbutton,
 radiobutton {
     color: @asbru_dark_fg;
@@ -197,6 +239,27 @@ radiobutton:hover {
     color: #ffffff;
 }
 
+checkbutton check,
+radiobutton radio {
+    background-color: @asbru_dark_base;
+    border-color: @asbru_dark_border;
+}
+
+checkbutton check:checked,
+radiobutton radio:checked {
+    background-color: @asbru_dark_accent;
+    border-color: @asbru_dark_accent;
+}
+
+switch {
+    background-color: #3a3a3a;
+    border-color: @asbru_dark_border;
+}
+
+switch:checked {
+    background-color: @asbru_dark_accent;
+}
+
 progressbar trough {
     background-color: #1e1e1e;
     border-color: @asbru_dark_border;
@@ -204,6 +267,19 @@ progressbar trough {
 
 progressbar progress {
     background-color: @asbru_dark_accent;
+}
+
+scale trough {
+    background-color: #1e1e1e;
+    border-color: @asbru_dark_border;
+}
+
+scale highlight {
+    background-color: @asbru_dark_accent;
+}
+
+scale slider {
+    background-color: #4a4a4a;
 }
 
 scrollbar {
@@ -218,12 +294,6 @@ scrollbar slider {
 
 scrollbar slider:hover {
     background-color: #5a5a5a;
-}
-
-dialog,
-messagedialog {
-    background-color: @asbru_dark_bg;
-    color: @asbru_dark_fg;
 }
 
 tooltip {

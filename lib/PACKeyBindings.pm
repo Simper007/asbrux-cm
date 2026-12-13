@@ -415,11 +415,13 @@ sub _updateConfig {
     my %keybindings = ();
 
     # List all keybindings in default configurating
+    my %default_labels;
     foreach my $w (keys %$default_cfg) {
         my $wk = $$default_cfg{$w};
         foreach my $k (keys %$wk) {
             my $action = $$wk{$k}[1];
             %{$keybindings{"$w-$action"}} = ('window' => $w, 'key' => $k);
+            $default_labels{"$w-$action"} = [$$wk{$k}[0], $$wk{$k}[2]];
         }
     }
     # Remove all used keybindings defined in the current configuration
@@ -428,6 +430,13 @@ sub _updateConfig {
         my $wk = $$cfg{$w};
         foreach my $k (keys %$wk) {
             my $action = $$wk{$k}[1];
+            # Refresh legacy window/action descriptions (for example the old
+            # "Exit Ásbrú" label) from the canonical defaults.  Keys and user
+            # assignments are left untouched.
+            if (my $label = $default_labels{"$w-$action"}) {
+                $$wk{$k}[0] = $$label[0];
+                $$wk{$k}[2] = $$label[1];
+            }
             if (defined($keybindings{"$w-$action"})) {
                 delete $keybindings{"$w-$action"};
             }
