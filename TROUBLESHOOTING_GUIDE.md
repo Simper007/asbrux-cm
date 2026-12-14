@@ -57,6 +57,30 @@ ASBRU_DEBUG=1 asbrux-cm
 # Switch to a different theme and back in system settings
 ```
 
+#### Problem: The `default` Theme Stays Light on a Dark Desktop
+`default` follows the palette reported by GTK. Check what the app sees:
+
+```bash
+ASBRU_DEBUG=1 asbrux-cm 2>&1 | grep -i 'system theme'
+```
+
+If it reports `light`, enable the dark preference for GTK3:
+
+```bash
+# GNOME / COSMIC
+gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+
+# Any GTK3 desktop: add to ~/.config/gtk-3.0/settings.ini
+[Settings]
+gtk-application-prefer-dark-theme=1
+```
+
+For a single run, use the GTK3 variant syntax (note the colon):
+`GTK_THEME=Adwaita:dark asbrux-cm`.
+
+If the window itself is dark but you want the bundled palette, select **asbru-dark**
+in Preferences → Look & Feel.
+
 ### Performance Issues
 
 #### Problem: Slow Configuration Import
@@ -90,18 +114,36 @@ du -sh ~/.config/pac/
 ### Protocol Connection Issues
 
 #### Problem: RDP Connections Fail to Embed
-**Solution:**
-```bash
-# Check RDP client availability
-which xfreerdp rdesktop
+Version 1.0.0 embeds RDP windows through a real `GtkSocket` XID, including under
+Wayland via Xwayland. Check the client, the display and the embedding log:
 
-# Test RDP client directly
-xfreerdp --version
-rdesktop -h
+```bash
+# Check RDP client availability and version
+which xfreerdp rdesktop
+xfreerdp /version
+
+# Wayland: embedding needs Xwayland and the X11 GDK backend
+echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY DISPLAY=$DISPLAY GDK_BACKEND=$GDK_BACKEND"
+# DISPLAY must be set (for example :0) and GDK_BACKEND should be x11
 
 # Enable RDP debugging
 ASBRU_DEBUG=1 asbrux-cm
-# Look for RDP_EMBED messages in output
+# Expected in the log:
+#   DIAG: Socket XID=<number>
+#   DIAG: Embedding ENABLED with XID=<number>
+#   RDP_EMBED: xid=<same number> size=<W>x<H>
+```
+
+If the XID in `RDP_EMBED` differs from the one in `Socket XID`, the window will
+open detached instead of inside the tab. This mismatch was fixed in 1.0.0.
+
+FreeRDP 3.x renamed several switches; saved FreeRDP 2.x options are converted
+automatically at launch (`/cert-ignore` → `/cert:ignore`, `-sec-nla` →
+`/sec:nla:off`, `/tls-seclevel:` → `/tls:seclevel:`). Only `-fast-path` is
+dropped because FreeRDP 3 no longer offers that toggle. Manual test:
+
+```bash
+xfreerdp /v:HOST:3389 /cert:ignore /parent-window:<xid>
 ```
 
 #### Problem: SSH Connections Don't Work

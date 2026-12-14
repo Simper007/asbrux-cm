@@ -30,6 +30,15 @@
 - The blue gradient banner is now shown in Preferences and Edit Connection for every theme, not only after switching themes.
 - `asbru-dark` now styles the whole window (header bar, notebook, menus, entries, dialogs, settings pages and cluster manager panels) instead of only the connection tree.
 - Switching back to `default` follows the system palette again instead of forcing the light stylesheet.
+- `default` honors a dark system palette at startup and at runtime. To emulate it:
+  - GNOME/COSMIC: `gsettings set org.gnome.desktop.interface color-scheme prefer-dark`
+  - any GTK3 desktop: set `gtk-application-prefer-dark-theme=1` under `[Settings]` in `~/.config/gtk-3.0/settings.ini`
+  - single run: `GTK_THEME=Adwaita:dark asbrux-cm` (GTK3 uses the `Theme:variant` form)
+
+### 🖥️ RDP Embedding
+- Fixed RDP embedding on X11 and under Wayland/Xwayland: the `GtkSocket`'s real XID is passed to `xfreerdp /parent-window:` unchanged. The previous code added a synthetic offset to the XID, so the client could never find the socket and opened a detached window instead.
+- Verified end-to-end on WSLg/Wayland: the app runs with `GDK_BACKEND=x11`, and the `xfreerdp` window is reparented inside the AsbruX tab.
+- Added FreeRDP 3.x compatibility: saved legacy switches are translated automatically (`/cert-ignore` → `/cert:ignore`, `-sec-rdp|-sec-tls|-sec-nla` → `/sec:rdp:off` etc., `/tls-seclevel:` → `/tls:seclevel:`); the removed `-fast-path` toggle is dropped. FreeRDP 2.x still receives the original syntax.
 
 ### 📚 Documentation
 - Documented garbled Windows OpenSSH output (console code page mismatch) and the `conhost.exe` startup line.

@@ -27,9 +27,6 @@ binmode STDERR, ':utf8';
 
 $|++;
 
-# Global XID counter for ensuring unique XIDs across all terminals
-our $GLOBAL_XID_COUNTER = 0;
-
 ###################################################################
 # Import Modules
 
@@ -1384,53 +1381,27 @@ sub _initEmbedSocket {
     # Retrieve (with polling) the XID of the window on which the external process will plug into
     my $attempts = 0;
     # Note: $is_wayland already declared in this scope above
-    
+
     while ($attempts < 10) {
         if ($$self{_GUI}{_SOCKET}->get_window()) {
-            my $original_xid = $$self{_GUI}{_SOCKET}->get_window()->get_xid();
-            $$self{_CFG}{'tmp'}{'xid'} = $original_xid;
-            $$self{FOCUS} = $$self{_GUI}{_SOCKET};
-            print STDERR "DIAG: Original socket XID=$original_xid uuid=$$self{_UUID} attempts=$attempts wayland=$is_wayland\n" if $ENV{ASBRU_DEBUG};
-            
-            # On Wayland, XID might be 0 or invalid, but we can still try embedding
-            if ($is_wayland) {
-                # For Wayland, use a fallback approach - get the socket drawable
-                if (!$$self{_CFG}{'tmp'}{'xid'} || $$self{_CFG}{'tmp'}{'xid'} <= 0) {
-                    # Try to get a valid window identifier using the socket
-                    my $socket_window = $$self{_GUI}{_SOCKET}->get_window();
-                    if ($socket_window) {
-                        # Use a unique XID with global counter for Wayland
-                        $GLOBAL_XID_COUNTER++;
-                        my $base_xid = $socket_window + 0;
-                        $$self{_CFG}{'tmp'}{'xid'} = $base_xid + $GLOBAL_XID_COUNTER * 1000;
-                        print STDERR "DIAG: Wayland unique XID=$$self{_CFG}{'tmp'}{'xid'} (base=$base_xid + counter=$GLOBAL_XID_COUNTER) uuid=$$self{_UUID}\n" if $ENV{ASBRU_DEBUG};
-                    }
-                }
-                # Accept any XID on Wayland, even if it seems invalid
-                if ($$self{_CFG}{'tmp'}{'xid'}) {
-                    last;
-                }
-            } 
-            
-            # Always ensure uniqueness regardless of display server
-            if ($$self{_CFG}{'tmp'}{'xid'} && $$self{_CFG}{'tmp'}{'xid'} ne '' && $$self{_CFG}{'tmp'}{'xid'} > 0) {
-                # Add counter to ensure uniqueness for all connections
-                $GLOBAL_XID_COUNTER++;
-                my $base_xid = $$self{_CFG}{'tmp'}{'xid'};
-                $$self{_CFG}{'tmp'}{'xid'} = $base_xid + $GLOBAL_XID_COUNTER * 1000;
-                print STDERR "DIAG: Unique XID=$$self{_CFG}{'tmp'}{'xid'} (base=$base_xid + counter=$GLOBAL_XID_COUNTER) uuid=$$self{_UUID} wayland=$is_wayland\n" if $ENV{ASBRU_DEBUG};
+            # The X server assigns a unique XID to every window, so the socket's own XID
+            # is exactly what external clients must embed into. Never synthesize or offset it.
+            my $xid = eval { $$self{_GUI}{_SOCKET}->get_window()->get_xid() };
+            if (defined $xid && $xid > 0) {
+                $$self{_CFG}{'tmp'}{'xid'} = $xid;
+                $$self{FOCUS} = $$self{_GUI}{_SOCKET};
+                print STDERR "DIAG: Socket XID=$xid uuid=$$self{_UUID} attempts=$attempts wayland=$is_wayland\n" if $ENV{ASBRU_DEBUG};
                 last;
-            } else {
-                print STDERR "DIAG: Invalid XID='$$self{_CFG}{'tmp'}{'xid'}', retrying... uuid=$$self{_UUID}\n" if $ENV{ASBRU_DEBUG};
-                delete $$self{_CFG}{'tmp'}{'xid'};
             }
+            print STDERR "DIAG: Socket did not provide a usable XID (got '" . (defined $xid ? $xid : 'undef') . "'), retrying... uuid=$$self{_UUID}\n" if $ENV{ASBRU_DEBUG};
+            delete $$self{_CFG}{'tmp'}{'xid'};
         }
         select(undef,undef,undef,0.05); # 50ms
         $attempts++;
     }
-    
-    if (!defined $$self{_CFG}{'tmp'}{'xid'} || (!$is_wayland && $$self{_CFG}{'tmp'}{'xid'} <= 0)) {
-        print STDERR "WARN: Gtk3::Socket no XID after polling uuid=$$self{_UUID} -> disabling EMBED for this session (wayland=$is_wayland)\n";
+
+    if (!defined $$self{_CFG}{'tmp'}{'xid'} || $$self{_CFG}{'tmp'}{'xid'} <= 0) {
+        print STDERR "WARN: Gtk3::Socket no usable XID after polling uuid=$$self{_UUID} -> disabling EMBED for this session (wayland=$is_wayland)\n";
         delete $$self{_CFG}{'tmp'}{'xid'}; # ensure asbru_conn treats as non-embed
         $$self{'EMBED'} = 0;
         return 0;

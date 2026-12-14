@@ -197,6 +197,61 @@ sub run_cmd {
     return ($out, $err, $code);
 }
 
+# Cached major version of the installed xfreerdp client (2, 3, or 0 when unavailable).
+# FreeRDP 3 renamed/removed several command-line switches that FreeRDP 2 accepted.
+our $_XFREERDP_MAJOR;
+sub xfreerdp_major_version {
+    return $_XFREERDP_MAJOR if defined $_XFREERDP_MAJOR;
+
+    my $bin = which_cached('xfreerdp');
+    if (!$bin) {
+        $_XFREERDP_MAJOR = 0;
+        return 0;
+    }
+
+    my ($out) = run_cmd({ argv => [$bin, '/version'] });
+    my $major = 0;
+    if (defined $out && $out =~ /\bversion\s+(\d+)\./i) {
+        $major = $1 + 0;
+    }
+    $_XFREERDP_MAJOR = $major;
+    return $major;
+}
+
+# Rewrite FreeRDP 2.x/3.x switches into the syntax of the installed client.
+# Returns the input unchanged when no client is detected.
+sub xfreerdp_modernize_options {
+    my $opts = shift // return '';
+
+    my $major = xfreerdp_major_version();
+    if ($major < 2) {
+        $opts =~ s/^\s+|\s+$//g;
+        return $opts;
+    }
+
+    if ($major >= 3) {
+        $opts =~ s{(?<![\w/])/cert-ignore(?![\w-])}{/cert:ignore}g;
+        # FreeRDP 3 dropped the fast-path toggle entirely; just remove the legacy flag
+        $opts =~ s{(?<![\w/])-fast-path(?![\w-])}{}g;
+        $opts =~ s{(?<![\w/])-sec-rdp(?![\w-])}{/sec:rdp:off}g;
+        $opts =~ s{(?<![\w/])-sec-tls(?![\w-])}{/sec:tls:off}g;
+        $opts =~ s{(?<![\w/])-sec-nla(?![\w-])}{/sec:nla:off}g;
+        $opts =~ s{/tls-seclevel:}{/tls:seclevel:}g;
+    } else {
+        # Configuration saved on a FreeRDP 3 system, launched with FreeRDP 2
+        $opts =~ s{(?<![\w/])/cert:ignore(?![\w-])}{/cert-ignore}g;
+        $opts =~ s{(?<![\w/])/sec:rdp:off(?![\w-])}{-sec-rdp}g;
+        $opts =~ s{(?<![\w/])/sec:tls:off(?![\w-])}{-sec-tls}g;
+        $opts =~ s{(?<![\w/])/sec:nla:off(?![\w-])}{-sec-nla}g;
+        $opts =~ s{/tls:seclevel:}{/tls-seclevel:}g;
+    }
+
+    $opts =~ s/\s+/ /g;
+    $opts =~ s/^\s+|\s+$//g;
+
+    return $opts;
+}
+
 sub _external_env_hash {
     # Convert ASBRU_ENV_FOR_EXTERNAL string (KEY='VAL' ...) to hash, best-effort
     my $s = $ENV{ASBRU_ENV_FOR_EXTERNAL} // '';

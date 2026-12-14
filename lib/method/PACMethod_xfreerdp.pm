@@ -269,16 +269,17 @@ sub _parseCfgToOptions {
         elsif ($opt =~ /^\/sound:sys:alsa$/go)    {$hash{redirSound} = 1;}
         elsif ($opt eq '+clipboard')    {$hash{redirClipboard} = 1;}
         elsif ($opt =~ /^\/d:(.+)$/go)        {$hash{domain} = $1;}
-        elsif ($opt eq '/cert-ignore')    {$hash{ignoreCert} = 1;}
+        elsif ($opt eq '/cert-ignore' || $opt eq '/cert:ignore')    {$hash{ignoreCert} = 1;}
         elsif ($opt =~ /^-authentication$/go)    {$hash{noAuth} = 1;}
-        elsif ($opt eq '-fast-path')    {$hash{nofastPath} = 1;}
+        elsif ($opt eq '-fast-path' || $opt eq '-fastpath')    {$hash{nofastPath} = 1;}
         elsif ($opt eq '/rfx')    {$hash{rfx} = 1;}
         elsif ($opt eq '/nsc')    {$hash{nsCodec} = 1;}
         elsif ($opt eq '/dynamic-resolution')    {$hash{dynamicResolution} = 1;}
-        elsif ($opt eq '-sec-rdp')    {$hash{noRDP} = 1;}
-        elsif ($opt eq '-sec-tls')    {$hash{noTLS} = 1;}
-        elsif ($opt eq '-sec-nla')    {$hash{noNLA} = 1;}
+        elsif ($opt eq '-sec-rdp' || $opt eq '/sec:rdp:off')    {$hash{noRDP} = 1;}
+        elsif ($opt eq '-sec-tls' || $opt eq '/sec:tls:off')    {$hash{noTLS} = 1;}
+        elsif ($opt eq '-sec-nla' || $opt eq '/sec:nla:off')    {$hash{noNLA} = 1;}
         elsif ($opt =~ /^\/tls-seclevel:([0-5])$/go) {$hash{tlsSecLevel} = $1;}
+        elsif ($opt =~ /^\/tls:seclevel:([0-5])$/go) {$hash{tlsSecLevel} = $1;}
         elsif ($opt eq '+fonts')    {$hash{fontSmooth} = 1;}
         elsif ($opt eq '-grab-keyboard')    {$hash{noGrabKbd} = 1;}
         elsif ($opt =~ /^\/drive:(.+),(.+)$/g)
@@ -355,6 +356,8 @@ sub _parseOptionsToCfg {
     $txt .= ' -grab-keyboard' if $$hash{noGrabKbd};
     foreach my $redir (@{$$hash{redirDisk}}) { $txt .= " /drive:$$redir{redirDiskShare},$$redir{redirDiskPath}"; }
     $txt .= ' ' . $$hash{otherOptions} if $$hash{otherOptions} ne '';
+    # FreeRDP 3 renamed several switches (and accepts neither the old ones nor their aliases)
+    $txt = ' ' . PACUtils::xfreerdp_modernize_options($txt);
     return $txt;
 }
 
