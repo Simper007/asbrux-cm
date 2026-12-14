@@ -89,6 +89,12 @@
 - **Wayland Segmentation Fault**: Eliminated GtkSocket crashes by implementing intelligent X11 backend switching
 - **Wayland Compatibility**: Complete solution for RDP embedding on Wayland with transparent Xwayland integration
 
+> **Correction (1.0.0):** the XID uniqueness logic introduced in this release
+> added a synthetic offset to the `GtkSocket` XID. `xfreerdp` could not find
+> that window, so embedding opened a detached top-level window instead of
+> plugging into the tab. Fixed in 1.0.0 and verified end-to-end on WSLg/Wayland
+> through Xwayland.
+
 ### ✨ Enhancements  
 - **COSMIC Desktop Integration**: Native StatusNotifierItem (SNI) support for System76's COSMIC environment
 - **Enhanced Theme Detection**: Automatic system theme detection with 5-second performance caching
