@@ -40,23 +40,38 @@ KEYS = ('name', 'title', 'description', 'method', 'ip', 'port', 'user',
 
 
 def read_blocks(lines):
-    """Split the environments section into per-UUID line blocks."""
+    """Split the environments section into per-connection line blocks.
+
+    Environment keys are not always UUIDs: `__PAC_SHELL__` and `__PAC__ROOT__`
+    are regular entries of the `environments` mapping.  Keys inside a
+    connection (terminal options, connection options, ...) are indented by at
+    least four spaces, so two spaces mark a new entry.
+    """
+    try:
+        start = lines.index('environments:') + 1
+    except ValueError:
+        sys.exit('no environments section')
+    try:
+        stop = lines.index('tmp:')
+    except ValueError:
+        stop = len(lines)
+
     blocks = []
     cur = None
-    for line in lines:
-        if re.match(r'^  [0-9a-f]{8}-[0-9a-f-]{27}:\s*$', line):
+    for line in lines[start:stop]:
+        if re.match(r'^  \S.*:\s*$', line):
             if cur:
                 blocks.append(cur)
             cur = [line]
         elif cur is not None:
-            if line == 'tmp:':
-                blocks.append(cur)
-                cur = None
-            else:
-                cur.append(line)
+            cur.append(line)
     if cur:
         blocks.append(cur)
     return blocks
+
+
+def block_key(block):
+    return block[0].strip().rstrip(':')
 
 
 def pick_template(blocks):
@@ -64,6 +79,8 @@ def pick_template(blocks):
     for block in blocks:
         text = '\n'.join(block)
         if '_is_group: 0' not in text:
+            continue
+        if block_key(block) in ('__PAC_SHELL__', '__PAC__ROOT__'):
             continue
         match = re.search(r'^    method: (.*)$', text, re.M)
         if not match:
@@ -81,18 +98,30 @@ def main():
     path, stub_dir = sys.argv[1], sys.argv[2]
 
     lines = io.open(path, encoding='utf-8').read().splitlines()
-    template = pick_template(read_blocks(lines))
+    blocks = read_blocks(lines)
+    template = pick_template(blocks)
     if not template:
         sys.exit('no suitable template connection found in %s' % path)
     while template and template[-1].strip() == '':
         template.pop()
 
+    has_shell = any(block_key(block) == '__PAC_SHELL__'
+                    and re.search(r'^    method: PACShell$', '\n'.join(block), re.M)
+                    for block in blocks)
+
     new_blocks = []
     result = []
     for tag, method, ip, port, options, embed, binary, kind in SPECS:
+        if method == 'PACShell' and has_shell:
+            # Use the built-in local-shell entry instead of cloning it.
+            result.append('pacshell\t__PAC_SHELL__\tbash\t0\tshell')
+            continue
         conn_uuid = str(uuidlib.uuid4())
         block = list(template)
         block[0] = '  ' + conn_uuid + ':'
+        for line in block[1:]:
+            if re.match(r'^  \S', line):
+                sys.exit('internal error: template block leaks a nested entry: %s' % line)
         if ip is None:
             ip = os.path.join(stub_dir, binary)
         seen = set()
