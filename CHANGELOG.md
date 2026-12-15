@@ -40,6 +40,10 @@
 - Verified end-to-end on WSLg/Wayland: the app runs with `GDK_BACKEND=x11`, and the `xfreerdp` window is reparented inside the AsbruX tab.
 - Added FreeRDP 3.x compatibility: saved legacy switches are translated automatically (`/cert-ignore` → `/cert:ignore`, `-sec-rdp|-sec-tls|-sec-nla` → `/sec:rdp:off` etc., `/tls-seclevel:` → `/tls:seclevel:`); the removed `-fast-path` toggle is dropped. FreeRDP 2.x still receives the original syntax.
 
+### 🔌 Connection Methods
+- Fixed `PACUtils::run_cmd()` leaking its sanitized child environment into the GUI process: after the first helper command, `PATH` stayed `/usr/bin:/bin` and `LD_LIBRARY_PATH`/GTK variables stayed removed for the rest of the session. Clients installed in `~/.local/bin`, `/usr/local/bin`, `/snap/bin` or Flatpak wrappers could then not be launched by any method.
+- Added regression tests covering telnet, mosh, WebDAV, serial (`cu`), remote-tty, IBM 3270, SFTP, FTP, VNC, generic commands, the local shell and rdesktop, plus option round-trip tests for every method module.
+
 ### 📚 Documentation
 - Documented garbled Windows OpenSSH output (console code page mismatch) and the `conhost.exe` startup line.
 

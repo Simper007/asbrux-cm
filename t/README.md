@@ -33,6 +33,26 @@ perl t/gui/run_gui_tests.pl
 perl t/protocols/run_protocol_tests.pl
 ```
 
+### Connection Method Regression Tests
+```bash
+# Option parser round-trips for every lib/method/PACMethod_*.pm
+perl t/protocols/option_roundtrip.pl
+
+# run_cmd() must not leak its child environment into the GUI process
+prove -v t/lib/test_run_cmd_env.pl
+
+# Full GUI end-to-end run: one connection per method, with stub clients
+t/protocols/test_all_methods_e2e.sh            # all methods
+t/protocols/test_all_methods_e2e.sh vnc rdesktop
+WAIT=15 t/protocols/test_all_methods_e2e.sh    # slower machines
+```
+
+`test_all_methods_e2e.sh` copies `~/.config/asbru` to a temporary directory, so
+the real configuration is not modified. It needs a display (X11 or Xwayland),
+`python3` and `dbus-launch`; each run uses its own D-Bus session, so an already
+running AsbruX instance does not block the test. Use
+`ASBRU_SOURCE_CONFIG=/path/to/config` to test another profile.
+
 ### Performance Tests Only
 ```bash
 perl t/performance/run_performance_tests.pl

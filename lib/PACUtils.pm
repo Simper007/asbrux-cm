@@ -153,45 +153,48 @@ sub run_cmd {
 
     my $old_cwd;
     if ($cwd) { $old_cwd = Cwd::getcwd(); chdir $cwd; }
-    my %env_backup;
-    if ($envp && %$envp) {
-        # Start from current env, but scrub noisy libs unless explicitly provided
-        foreach my $k (keys %$envp) { $env_backup{$k} = $ENV{$k}; $ENV{$k} = $envp->{$k}; }
-    }
-    # Ensure host shell and helpers don't inherit our AppImage library paths by default
-    delete $ENV{LD_LIBRARY_PATH} unless ($opt{preserve_app_env});
-    if (!exists $envp->{GTK_PATH}) { delete $ENV{GTK_PATH}; }
-    if (!exists $envp->{GDK_PIXBUF_MODULE_FILE}) { delete $ENV{GDK_PIXBUF_MODULE_FILE}; }
-    if (!exists $envp->{GTK_IM_MODULE}) { delete $ENV{GTK_IM_MODULE}; }
-    if (!exists $envp->{GTK_IM_MODULE_FILE}) { delete $ENV{GTK_IM_MODULE_FILE}; }
-    if (!exists $envp->{PANGO_LIBDIR}) { delete $ENV{PANGO_LIBDIR}; }
-    # Force a sane host PATH unless the caller supplied one
-    if (!exists $envp->{PATH}) { $ENV{PATH} = '/usr/bin:/bin'; }
 
+    # The child environment is built in a localized copy of %ENV: modifications
+    # must not leak into the GUI process (a one-way PATH/LD_LIBRARY_PATH change
+    # used to break later connection launches in the same process).
     my $err_fh = gensym;
     my $ran = 0;
-    eval {
-        $pid = open3(my $w, my $r, $err_fh, @$argv);
-        if (defined $stdin) {
-            binmode($w, ':raw');
-            print {$w} $stdin;
+    {
+        local %ENV = %ENV;
+        if ($envp && %$envp) {
+            # Start from current env, but scrub noisy libs unless explicitly provided
+            foreach my $k (keys %$envp) { $ENV{$k} = $envp->{$k}; }
         }
-        close $w;
-        local $/; $out = <$r> // '';
-        close $r;
-        $err = do { local $/; <$err_fh> } // '';
-        close $err_fh;
-        waitpid($pid, 0);
-        $ran = 1;
-        1;
-    } or do {
-        $err ||= "Failed to execute: $@";
-    };
+        # Ensure host shell and helpers don't inherit our AppImage library paths by default
+        delete $ENV{LD_LIBRARY_PATH} unless ($opt{preserve_app_env});
+        if (!exists $envp->{GTK_PATH}) { delete $ENV{GTK_PATH}; }
+        if (!exists $envp->{GDK_PIXBUF_MODULE_FILE}) { delete $ENV{GDK_PIXBUF_MODULE_FILE}; }
+        if (!exists $envp->{GTK_IM_MODULE}) { delete $ENV{GTK_IM_MODULE}; }
+        if (!exists $envp->{GTK_IM_MODULE_FILE}) { delete $ENV{GTK_IM_MODULE_FILE}; }
+        if (!exists $envp->{PANGO_LIBDIR}) { delete $ENV{PANGO_LIBDIR}; }
+        # Force a sane host PATH unless the caller supplied one
+        if (!exists $envp->{PATH}) { $ENV{PATH} = '/usr/bin:/bin'; }
+
+        eval {
+            $pid = open3(my $w, my $r, $err_fh, @$argv);
+            if (defined $stdin) {
+                binmode($w, ':raw');
+                print {$w} $stdin;
+            }
+            close $w;
+            local $/; $out = <$r> // '';
+            close $r;
+            $err = do { local $/; <$err_fh> } // '';
+            close $err_fh;
+            waitpid($pid, 0);
+            $ran = 1;
+            1;
+        } or do {
+            $err ||= "Failed to execute: $@";
+        };
+    }
 
     if ($cwd) { chdir $old_cwd if defined $old_cwd; }
-    if ($envp && %$envp) {
-        foreach my $k (keys %env_backup) { defined $env_backup{$k} ? ($ENV{$k} = $env_backup{$k}) : delete $ENV{$k}; }
-    }
 
     my $code = $ran ? ($? >> 8) : 127;
     return ($out, $err, $code);
