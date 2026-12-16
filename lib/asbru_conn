@@ -1637,16 +1637,19 @@ if (defined $METHOD) {
         my $method = 'VNC';
         my $vncviewer_cmd = "LC_ALL=C $METHOD";
         $CONNECT_OPTS =~ s/\s*-embed//go;
-        my ($vnc_help) = PACUtils::run_cmd({ argv => ['vncviewer','--help'], env => PACUtils::_external_env_hash() });
-        if (($vnc_help // '') =~ /RealVNC/i) {
-            $method = 'RealVNC';
-        } elsif (($vnc_help // '') =~ /TigerVNC/i) {
-            $method = 'TigerVNC';
-        }
+        my ($vnc_help, $vnc_help_err) = PACUtils::run_cmd({ argv => ['vncviewer','--help'], env => PACUtils::_external_env_hash() });
+        # TigerVNC prints its help to stderr and exits non-zero, so inspect both streams.
+        my $vnc_info = ($vnc_help // '') . ($vnc_help_err // '');
+        my $flavor = PACUtils::vncviewer_flavor($vnc_info);
+        $method = $flavor if $flavor ne 'TightVNC';
     # Diagnostics for AsbruX runtime (captured by main => helps automated tests)
     ctrl("VNC_METHOD:$method");
         _setProxy($method);
         if ($method eq 'TigerVNC') {
+            # Profiles saved with TightVNC-style switches ('-quality', '-depth',
+            # '-encodings', '-autopass') are rejected by TigerVNC ("Unrecognized
+            # option"), so translate them for this launch only.
+            $CONNECT_OPTS = PACUtils::vncviewer_modernize_options($CONNECT_OPTS);
             my $pfile = "$CFG_DIR/tmp/asbru_conn_{$$}_$UUID";
             # Generate VNC password file securely
             my ($out,$err,$code) = PACUtils::run_cmd({ argv => ['vncpasswd','-f'] , stdin => ($PASS // '') });

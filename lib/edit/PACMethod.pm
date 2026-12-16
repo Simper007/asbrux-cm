@@ -89,8 +89,11 @@ eval {require "$RealBin/lib/method/PACMethod_xfreerdp.pm";}; die $@ if $@;
 $METHODS{'RDP (xfreerdp)'} = "PACMethod_xfreerdp"->new($CONTAINER);
 
 my ($vhelp, $vherr, $vhcode) = PACUtils::run_cmd({ argv => ['vncviewer','--help'], env => PACUtils::_external_env_hash() });
-my $tigervnc = ($vhelp =~ /TigerVNC/i) ? $vhelp : '';
-my $realvnc = ($vhelp =~ /RealVNC/i) ? $vhelp : '';
+# TigerVNC prints its help to stderr and exits non-zero, so inspect both streams.
+my $vinfo = ($vhelp // '') . ($vherr // '');
+my $vflavor = PACUtils::vncviewer_flavor($vinfo);
+my $tigervnc = ($vflavor eq 'TigerVNC') ? $vinfo : '';
+my $realvnc = ($vflavor eq 'RealVNC') ? $vinfo : '';
 
 if ($tigervnc) {
     # Use TigerVNC

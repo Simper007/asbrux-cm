@@ -163,6 +163,12 @@ while IFS=$'\t' read -r tag uuid binary embed kind; do
         'already running|can.t locate|undefined subroutine|syntax error|unsupported connection method|spawn_sync failed|could not open socket|: not found' \
         "$LOGS/$tag.out" "$LOGS/$tag.err" | head -3)
 
+    # The vnc stub reports itself as TigerVNC, so TightVNC-only switches must
+    # have been translated ('-quality' -> '-QualityLevel=' etc.).
+    if [ "$tag" = vnc ] && grep -qE '\[-quality\]|\[-encodings\]|\[-autopass\]' "$LOG"; then
+        errors="${errors}VNC: TightVNC-only options were not translated"
+    fi
+
     status=OK
     [ "$called" = yes ] || status=FAIL
     [ "$xid" = - ] || case "$xid" in match*) ;; *) status=FAIL ;; esac

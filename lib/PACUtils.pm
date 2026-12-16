@@ -55,6 +55,7 @@ use File::Path qw(remove_tree);
 use Cwd qw(getcwd);
 use IPC::Open3;
 use Symbol 'gensym';
+use Text::ParseWords qw(shellwords);
 
 # GTK
 use Gtk3 '-init';
@@ -253,6 +254,88 @@ sub xfreerdp_modernize_options {
     $opts =~ s/^\s+|\s+$//g;
 
     return $opts;
+}
+
+# Return the VNC viewer flavour from its `--help` output.
+sub vncviewer_flavor {
+    my $help = shift // '';
+    return 'TigerVNC' if $help =~ /TigerVNC/i;
+    return 'RealVNC'  if $help =~ /RealVNC/i;
+    return 'TightVNC';
+}
+
+# TightVNC levels are 0..9; the GUI sliders still allow larger values.
+sub _vnc_level {
+    my ($value, $default) = @_;
+    return $default unless defined $value && $value =~ /^\d+$/;
+    return $value < 0 ? 0 : $value > 9 ? 9 : $value;
+}
+
+sub _vnc_flag {
+    my $value = shift;
+    return 1 if !defined $value || $value eq '';
+    return $value =~ /^(?:0|false|off|no)$/i ? 0 : 1;
+}
+
+# TigerVNC rejects TightVNC-only switches such as '-quality' with
+# "Unrecognized option". Translate the options saved by older profiles at
+# launch instead of rewriting the stored connection. TigerVNC parameter names
+# are case-insensitive and accept both '-Name value' and '-Name=value'.
+sub vncviewer_modernize_options {
+    my $opts = shift // '';
+    return '' if $opts eq '';
+
+    my @tokens = shellwords($opts);
+    my @out;
+    while (defined(my $token = shift @tokens)) {
+        my ($name, $inline) = $token =~ /^--?([A-Za-z][\w-]*)(?:=(.*))?$/;
+        if (!defined $name) {
+            push @out, $token;
+            next;
+        }
+        $name = lc $name;
+
+        # Value is either inline ('-name=value') or the next word; never swallow
+        # the following option.
+        my $take = sub {
+            return $inline if defined $inline;
+            return undef if !@tokens || $tokens[0] =~ /^-/;
+            return shift @tokens;
+        };
+
+        if ($name eq 'fullscreen') {
+            push @out, '-FullScreen=' . _vnc_flag($take->());
+        } elsif ($name eq 'listen') {
+            push @out, '-listen=' . _vnc_flag($take->());
+        } elsif ($name eq 'viewonly') {
+            push @out, '-ViewOnly=' . _vnc_flag($take->());
+        } elsif ($name eq 'autopass') {
+            # TigerVNC gets the password through -PasswordFile (set by AsbruX-CM).
+        } elsif ($name eq 'quality') {
+            my $value = $take->();
+            push @out, '-QualityLevel=' . _vnc_level($value, 8)
+                if defined $value && $value ne '';
+        } elsif ($name eq 'compresslevel') {
+            my $value = $take->();
+            push @out, '-CompressLevel=' . _vnc_level($value, 2)
+                if defined $value && $value ne '';
+        } elsif ($name eq 'depth') {
+            my $value = $take->();
+            next if !defined $value || $value eq '' || $value =~ /^default$/i;
+            push @out, ($value =~ /^\d+$/ && $value >= 24) ? '-FullColor=1' : '-FullColor=0';
+        } elsif ($name eq 'encodings') {
+            my $value = $take->() // '';
+            my $encoding = '';
+            for my $candidate (qw(Tight ZRLE Hextile Raw)) {
+                if ($value =~ /\b\Q$candidate\E\b/i) { $encoding = $candidate; last; }
+            }
+            push @out, "-PreferredEncoding=$encoding" if $encoding ne '';
+        } else {
+            push @out, $token;
+        }
+    }
+
+    return join(' ', @out);
 }
 
 sub _external_env_hash {
@@ -902,8 +985,10 @@ sub _getMethods {
     };
 
     my $xtightvncviewer = PACUtils::which_cached('vncviewer') ? 1 : 0;
-    my ($vnc_help) = run_cmd({ argv => ['vncviewer', '--help'], env => _external_env_hash() });
-    my $tigervnc = ($vnc_help // '') =~ /TigerVNC/i ? 1 : 0;
+    my ($vnc_help, $vnc_help_err) = run_cmd({ argv => ['vncviewer', '--help'], env => _external_env_hash() });
+    # Some viewers write their help to stderr (TigerVNC does and exits non-zero).
+    my $vnc_info = ($vnc_help // '') . ($vnc_help_err // '');
+    my $tigervnc = vncviewer_flavor($vnc_info) eq 'TigerVNC' ? 1 : 0;
     $methods{'VNC'} = {
         'installed' => sub {return $xtightvncviewer || $tigervnc ? 1 : "No 'vncviewer' binary found.\nTo use this option, please, install any of:\n'xtightvncviewer' or 'tigervnc'\n'tigervnc' is preferred, since it allows embedding its window into AsbruX Connection Manager.";},
         'checkCFG' => sub {
@@ -1738,8 +1823,15 @@ sub _menuFavouriteConnections {
             next;
         }
 
-        my $group = $$cfg{'environments'}{$uuid}{'parent'} ? "$$cfg{'environments'}{$$cfg{'environments'}{$uuid}{'parent'}}{'name'} : " : '';
-        my $name = "$group$$cfg{'environments'}{$uuid}{'name'}";
+        # Root-level favourites have no group prefix. '__PAC__ROOT__' has no
+        # name, and an orphaned parent must not produce a bogus ' : ' prefix.
+        my $parent_uuid = $$cfg{'environments'}{$uuid}{'parent'} // '';
+        my $group = '';
+        if ($parent_uuid ne '' && $parent_uuid ne '__PAC__ROOT__') {
+            my $parent_name = $$cfg{'environments'}{$parent_uuid}{'name'} // '';
+            $group = "$parent_name : " if $parent_name ne '';
+        }
+        my $name = "$group" . ($$cfg{'environments'}{$uuid}{'name'} // '');
 
         if ($terminal) {
             push(@fav, {

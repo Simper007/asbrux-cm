@@ -42,6 +42,9 @@
 
 ### 🔌 Connection Methods
 - Fixed `PACUtils::run_cmd()` leaking its sanitized child environment into the GUI process: after the first helper command, `PATH` stayed `/usr/bin:/bin` and `LD_LIBRARY_PATH`/GTK variables stayed removed for the rest of the session. Clients installed in `~/.local/bin`, `/usr/local/bin`, `/snap/bin` or Flatpak wrappers could then not be launched by any method.
+- Fixed VNC connections failing under TigerVNC with `Unrecognized option '-quality'`: options saved in the legacy TightVNC syntax (`-quality`, `-compresslevel`, `-depth`, `-encodings`, `-autopass`) are translated to their TigerVNC equivalents (`-QualityLevel=`, `-CompressLevel=`, `-FullColor=`, `-PreferredEncoding=`) at launch. Stored connection data is not rewritten, and already valid TigerVNC options pass through unchanged.
+- Fixed TigerVNC detection in the connection editor: `vncviewer --help` prints to stderr and exits non-zero, so only stdout was inspected and the TightVNC option layout was used even when TigerVNC was installed. Both streams are now checked, and the TigerVNC method also reads legacy TightVNC-style options so opening and saving a connection does not reset its settings.
+- Fixed `Use of uninitialized value in concatenation` when opening the terminal context menu (for example, to copy text): favourite connections at the tree root were prefixed with the nameless `__PAC__ROOT__` entry, producing a bogus ` : ` prefix and a warning.
 - Added regression tests covering telnet, mosh, WebDAV, serial (`cu`), remote-tty, IBM 3270, SFTP, FTP, VNC, generic commands, the local shell and rdesktop, plus option round-trip tests for every method module.
 
 ### 📚 Documentation

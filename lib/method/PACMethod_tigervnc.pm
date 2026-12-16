@@ -148,9 +148,24 @@ sub _parseCfgToOptions {
         $opt =~ /^CompressLevel=(\d+)$/go    and    $hash{compressLevel} = $1;
         $opt =~ /^QualityLevel=(\d+)$/go    and    $hash{quality} = $1;
         $opt =~ /^DotWhenNoCursor=(\d+)$/go        and    $hash{showDotCursor} = $1;
+
+        # Legacy TightVNC-style options saved before TigerVNC was detected.
+        $opt eq 'fullscreen'                and    $hash{fullScreen} = 1;
+        $opt eq 'listen'                    and    $hash{listen} = 1;
+        $opt eq 'viewonly'                  and    $hash{viewOnly} = 1;
+        $opt =~ /^CompressLevel\s+(\d+)$/go and    $hash{compressLevel} = $1;
+        $opt =~ /^QualityLevel\s+(\d+)$/go  and    $hash{quality} = $1;
+        $opt =~ /^compresslevel\s+(\d+)$/go and    $hash{compressLevel} = $1;
+        $opt =~ /^quality\s+(\d+)$/go       and    $hash{quality} = $1;
     }
 
     return \%hash;
+}
+
+sub _clamp_level {
+    my $value = shift;
+    return 0 unless defined $value && $value =~ /^\d+$/;
+    return $value < 0 ? 0 : $value > 9 ? 9 : $value;
 }
 
 sub _parseOptionsToCfg {
@@ -163,8 +178,8 @@ sub _parseOptionsToCfg {
     $txt .= ' -FullScreen='        . ($$hash{fullScreen}    || '0');
     $txt .= ' -listen='            . ($$hash{listen}        || '0');
     $txt .= ' -ViewOnly='        . ($$hash{viewOnly}    || '0');
-    $txt .= ' -CompressLevel='    . $$hash{compressLevel};
-    $txt .= ' -QualityLevel='    . $$hash{quality};
+    $txt .= ' -CompressLevel='    . _clamp_level($$hash{compressLevel});
+    $txt .= ' -QualityLevel='    . _clamp_level($$hash{quality});
     $txt .= ' -DotWhenNoCursor=' . ($$hash{showDotCursor}    || '0');
 
     return $txt;
