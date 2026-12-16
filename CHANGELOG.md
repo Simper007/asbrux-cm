@@ -22,6 +22,7 @@
 - Includes Russian localization fixes, translated status messages, About dialog cleanup and pane width persistence from the 7.1 development line.
 - Fixed the SSH connection start line so the whole `Establishing ... connection...` message is translated.
 - The Italian interface now loads even when the `it_IT` system locale is not generated: `LANGUAGE` selects the catalog independently of the base locale.
+- Completed the Italian catalog: all UI messages are now translated (1357 of 1385 entries), 39 previously fuzzy entries were corrected and 117 missing translations were added. Only technical defaults that must not change (variable names, ports, paths and similar placeholders) remain untranslated, matching the Russian catalog.
 - Translated the Keybindings window names, action descriptions and column headers, and the terminal tab menu entries **Add to Cluster** / **Change to Cluster**.
 - Existing configurations refresh stored keybinding labels, so legacy entries such as `Exit Ásbrú` show the current translated name.
 - Silenced the uninitialized-value warning when sorting connection tree entries.
