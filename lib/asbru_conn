@@ -66,7 +66,12 @@ use Gtk3 '-init';
 # the other locale categories in C for command output parsing.
 PACUtils::init_message_locale();
 
-binmode STDOUT, ':utf8';
+# Expect mirrors the raw remote PTY stream to STDOUT, and it is also the
+# stream VTE receives.  Keep the handle raw: a ':utf8' layer would treat every
+# raw byte as a character and re-encode it, turning valid UTF-8 from the remote
+# (e.g. `операция`) into mojibake (`Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ`).  Our own messages are
+# character strings and are encoded explicitly by _out().
+binmode STDOUT, ':raw';
 binmode STDERR, ':utf8';
 
 # END OF : Modules import
@@ -196,6 +201,20 @@ my $NAME = $$CFG{'environments'}{$UUID}{'name'};
 my $RESTART = $$CFG{'environments'}{$UUID}{'autoreconnect'} // 0;
 my $SEND_SLOW = ($$CFG{'environments'}{$UUID}{'send slow'} // 0) / 1000;
 my $TITLE = $$CFG{'environments'}{$UUID}{'title'};
+
+# Character set VTE uses to decode the bytes we write to its PTY.  It must
+# match the one PACTerminal passes to Vte::Terminal::set_encoding(), otherwise
+# our own status lines are decoded as the wrong charset.
+my $TERM_ENCODING = 'UTF-8';
+{
+    my $u = $$CFG{'environments'}{$UUID};
+    if ($$u{'terminal options'}{'use personal settings'}) {
+        $TERM_ENCODING = $$u{'terminal options'}{'terminal character encoding'} // 'UTF-8';
+    } else {
+        $TERM_ENCODING = $$CFG{'defaults'}{'terminal character encoding'} // 'UTF-8';
+    }
+}
+
 my $EXPECT = defined $$CFG{'environments'}{$UUID}{'expect'};
 my $USE_PREPEND_COMMAND = $$CFG{'environments'}{$UUID}{'use prepend command'};
 my $PREPEND_COMMAND = $$CFG{'environments'}{$UUID}{'prepend command'};
@@ -305,7 +324,7 @@ if ($CONNECT_OPTS =~ /(-[LR] .+?)( |$)/) {
     my $y = $1;
     if ((($ps_out // '')) =~ /$y/) {
         $y =~ s/-[LR] //g;
-        print "$COLOR{'log'}Skip tunnel opening $y, already open in different terminal. $COLOR{'norm'}\n\n";
+        _out("$COLOR{'log'}Skip tunnel opening $y, already open in different terminal. $COLOR{'norm'}\n\n");
         $CONNECT_OPTS =~ s/(-[LR] .+?)( |$)//g;
     }
 }
@@ -341,10 +360,22 @@ sub open_socket {
     $SOCKET_EXEC->autoflush;
 }
 
+sub _out {
+    my $text = join('', map { defined $_ ? $_ : '' } @_);
+
+    # VTE decodes our bytes with the connection's character set.  Convert the
+    # UTF-8 we build here so status lines stay readable for non-UTF-8
+    # terminals (e.g. legacy CP866 Windows consoles).
+    $text = PACUtils::encode_terminal_text($text, $TERM_ENCODING);
+
+    print STDOUT $text;
+    return 1;
+}
+
 sub msg {
     my $msg = shift or die "$COLOR{'err'}ERROR: You must provide a message to 'msg'!!$COLOR{'norm'}";
 
-    print "$COLOR{'log'}\[$Script($$)][$NAME][$TITLE]: $msg\r\f$COLOR{'norm'}";
+    _out("$COLOR{'log'}\[$Script($$)][$NAME][$TITLE]: $msg\r\f$COLOR{'norm'}");
     return 1;
 }
 
@@ -357,7 +388,7 @@ sub ctrl {
     if (!defined $SOCKET) {
         # When running without PACMain socket (e.g., tests), emit a plain line
         if ($ENV{ASBRU_TEST_VERBOSE} || $ENV{ASBRU_SKIP_SOCKETS}) {
-            print "$msg\n";
+            _out("$msg\n");
         }
         return 1;
     }
@@ -1142,13 +1173,13 @@ sub getJumpPassword {
     my $debug = $DEBUG ? $DEBUG : $ENV{'VERBOSE'};
 
     if ($debug) {
-        print "\n$COLOR{log}",
+        _out("\n$COLOR{log}",
         "MATCH   : >$match<\n",
         "IP      : $IP\n",
         "JUMP IP : $proxy_ip\n",
         "DEFAULT  KEY : $$CFG{'defaults'}{'jump key'}\n",
         "TERMINAL KEY : $$CFG{'environments'}{$UUID}{'jump key'}\n",
-        "$COLOR{'norm'}";
+        "$COLOR{'norm'}");
     }
 
     if ($$CFG{'environments'}{$UUID}{'use proxy'} == 3 && !$JUMP_PASS) {
@@ -1157,12 +1188,12 @@ sub getJumpPassword {
             $JUMP_PASS++;
             if ($proxy_pass) {
                 if ($debug) {
-                    print "$COLOR{cyan}TRY JUMP UUID PASSPRHASE$COLOR{'norm'}\n";
+                    _out("$COLOR{cyan}TRY JUMP UUID PASSPRHASE$COLOR{'norm'}\n");
                 }
                 return $proxy_pass;
             }
             if ($debug) {
-                print "$COLOR{recv}* ASK JUMP UUID PASSPRHASE$COLOR{'norm'}\n";
+                _out("$COLOR{recv}* ASK JUMP UUID PASSPRHASE$COLOR{'norm'}\n");
             }
             return askPassword();
         }
@@ -1172,12 +1203,12 @@ sub getJumpPassword {
             $JUMP_PASS++;
             if ($proxy_pass) {
                 if ($debug) {
-                    print "$COLOR{cyan}TRY JUMP DEFAULT PASSPHRASE OK!$COLOR{'norm'}\n";
+                    _out("$COLOR{cyan}TRY JUMP DEFAULT PASSPHRASE OK!$COLOR{'norm'}\n");
                 }
                 return $proxy_pass;
             }
             if ($debug) {
-                print "$COLOR{recv}* ASK JUMP DEFAULT PASSPRHASE$COLOR{'norm'}\n";
+                _out("$COLOR{recv}* ASK JUMP DEFAULT PASSPRHASE$COLOR{'norm'}\n");
             }
             return askPassword();
         }
@@ -1185,24 +1216,24 @@ sub getJumpPassword {
         $TERM_PASS++;
         if ($PASSPHRASE) {
             if ($debug) {
-                print "$COLOR{cyan}TRY TERMINAL PASSPHRASE ($TERM_PASS)$COLOR{'norm'}\n";
+                _out("$COLOR{cyan}TRY TERMINAL PASSPHRASE ($TERM_PASS)$COLOR{'norm'}\n");
             }
             return $PASSPHRASE;
         }
         if ($debug) {
-            print "$COLOR{recv}* ASK TERMINAL PASSPHRASE ($TERM_PASS)$COLOR{'norm'}\n";
+            _out("$COLOR{recv}* ASK TERMINAL PASSPHRASE ($TERM_PASS)$COLOR{'norm'}\n");
         }
         return askPassword();
     }
     if ($debug) {
-        print "$COLOR{log}",
+        _out("$COLOR{log}",
         "JUMP PASS? $JUMP_PASS\n",
         "TERM PASS? $TERM_PASS",
-        "$COLOR{'norm'}\n";
+        "$COLOR{'norm'}\n");
     }
     if (!$JUMP_PASS && $proxy_pass) {
         if ($debug) {
-            print "$COLOR{cyan}TRY DEFAULT JUMP$COLOR{'norm'}\n";
+            _out("$COLOR{cyan}TRY DEFAULT JUMP$COLOR{'norm'}\n");
         }
         $JUMP_PASS++;
         return $proxy_pass;
@@ -1213,18 +1244,18 @@ sub getJumpPassword {
         $TERM_PASS++;
         if ($AUTH eq 'publickey' && $PASSPHRASE) {
             if ($debug) {
-                print "$COLOR{cyan}TRY DESTINATION PASSPHRASE$COLOR{'norm'}\n";
+                _out("$COLOR{cyan}TRY DESTINATION PASSPHRASE$COLOR{'norm'}\n");
             }
             return $PASSPHRASE;
         } elsif ($AUTH eq 'userpass' && $PASS && $PASS ne '<<ASK_PASS>>') {
             if ($debug) {
-                print "$COLOR{cyan}TRY DESTINATION PASSWORD$COLOR{'norm'}\n";
+                _out("$COLOR{cyan}TRY DESTINATION PASSWORD$COLOR{'norm'}\n");
             }
             return $PASS;
         }
     }
     if ($debug) {
-        print "$COLOR{recv}* ASK PASSWORD$COLOR{'norm'}\n";
+        _out("$COLOR{recv}* ASK PASSWORD$COLOR{'norm'}\n");
     }
     # Extract the last line and use it is as prompt for the request password dialog
     return askPassword();
@@ -1744,8 +1775,8 @@ if ($$CFG{'environments'}{$UUID}{'terminal options'}{'use personal settings'}) {
 
 $connection_cmd = subst($connection_cmd);
 if ($GETCMD) {
-    print "<b>Command line:</b>\n";
-    print Glib::Markup::escape_text($connection_cmd);
+    _out("<b>Command line:</b>\n");
+    _out(Glib::Markup::escape_text($connection_cmd));
     if ($proxy_user ne '') {
         if (PACUtils::which_cached('ncat')) {
             return "ncat --proxy $proxy_ip:$proxy_port --proxy-type $proxy_type --proxy-auth $proxy_user:\\\"$proxy_pass\\\"";
@@ -1765,7 +1796,7 @@ if (open(LOG,">:raw",$LOG_FILE)) {
         $EXP->log_file($LOG_FILE);
     }
 } else {
-    print "\n$COLOR{'err'}ERROR: could not open log file :$LOG_FILE$COLOR{'norm'}\n(check path and permissions)\n\n";
+    _out("\n$COLOR{'err'}ERROR: could not open log file :$LOG_FILE$COLOR{'norm'}\n(check path and permissions)\n\n");
 }
 
 # Prepare command file that is only accessible to the user

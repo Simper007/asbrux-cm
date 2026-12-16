@@ -4052,7 +4052,9 @@ sub _getEncodings {
         "BS_4730" => "ECMA registry",
         "BS_viewdata" => "ECMA registry",
         "CESU-8" => "<http://www.unicode.org/unicode/reports/tr26>",
+        "CP1251" => "Microsoft Windows Cyrillic (code page 1251)",
         "CP51932" => "See <http://www.iana.org/assignments/charset-reg/CP51932>",
+        "CP866" => "IBM/DOS Cyrillic (code page 866, GOST 19768-74)",
         "CSA_Z243.4-1985-1" => "ECMA registry",
         "CSA_Z243.4-1985-2" => "ECMA registry",
         "CSA_Z243.4-1985-gr" => "ECMA registry",
@@ -4381,13 +4383,32 @@ sub _getSelectedRows {
     return @$aref;
 }
 
+sub encode_terminal_text {
+    my ($text, $encoding) = @_;
+
+    $text = '' unless defined $text;
+    utf8::encode($text) if utf8::is_utf8($text);
+
+    # UTF-8 is what we build internally, so there is nothing to convert.
+    return $text if !defined $encoding || $encoding eq '' || $encoding =~ /^utf-?8$/i;
+
+    my $converted = eval {
+        Encode::encode($encoding, Encode::decode('UTF-8', $text, Encode::FB_DEFAULT));
+    };
+
+    return defined $converted ? $converted : $text;
+}
+
 sub _vteFeed {
     my $vte = shift;
     my $str = shift;
 
-    # VTE expects raw UTF-8 bytes; translated strings are Perl character
-    # strings, so encode them before unpacking to bytes.
-    utf8::encode($str) if utf8::is_utf8($str);
+    # VTE expects bytes; translated strings are Perl character strings, so
+    # encode them before unpacking to bytes.  It decodes the stream with the
+    # terminal's configured charset, so convert our UTF-8 text to that charset
+    # (e.g. CP866) to keep status messages readable.
+    my $enc = eval { $vte->get_encoding() };
+    $str = encode_terminal_text($str, $enc);
 
     my @arr = unpack ('C*', $str);
     $vte->feed(\@arr);

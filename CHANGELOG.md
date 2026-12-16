@@ -25,6 +25,8 @@
 - Translated the Keybindings window names, action descriptions and column headers, and the terminal tab menu entries **Add to Cluster** / **Change to Cluster**.
 - Existing configurations refresh stored keybinding labels, so legacy entries such as `Exit Ásbrú` show the current translated name.
 - Silenced the uninitialized-value warning when sorting connection tree entries.
+- Fixed double-encoded terminal output from UTF-8 hosts (for example Windows OpenSSH with **Use Unicode UTF-8** enabled): `asbru_conn` put a `:utf8` layer on its standard output, so raw remote UTF-8 bytes such as `операция` were treated as Latin-1 and re-encoded into `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ`. The PTY stream is now kept raw and only AsbruX's own messages are encoded.
+- Added `CP866` and `CP1251` to the terminal character encoding list. AsbruX status messages are converted to the selected charset, so they remain readable on legacy Windows consoles.
 
 ### 🎨 Themes
 - The blue gradient banner is now shown in Preferences and Edit Connection for every theme, not only after switching themes.

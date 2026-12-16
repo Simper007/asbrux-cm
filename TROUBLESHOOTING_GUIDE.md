@@ -449,19 +449,27 @@ telnet hostname 22
 #### Symptom
 
 After connecting to a Windows host over SSH, the remote banner and command
-output contain mojibake such as `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ` or `???????`, and a line with
+output may contain one of two different kinds of garbage, and a line with
 `C:\WINDOWS\system32\conhost.exe` may appear before the prompt.
+
+* `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ` — valid UTF-8 text shown as Latin-1 and re-encoded. This was an
+  AsbruX bug (fixed in 1.0.0) and is **not** a code page mismatch.
+* `��������` or `???????` — the host is sending a legacy OEM code page (CP866,
+  CP437, …) while the terminal expects UTF-8.
 
 #### Cause
 
-Windows OpenSSH runs the remote shell through the Windows console (`conhost.exe`),
-which writes text using the Windows OEM code page (for example CP866 or CP437).
-AsbruX opens the terminal as UTF-8 by default, so non-UTF-8 remote bytes are
-displayed as garbage. The `conhost.exe` line is printed by the Windows side, not
-by AsbruX.
+AsbruX used to add a `:utf8` layer to the byte stream coming from the SSH
+client, so UTF-8 output from a host with **Use Unicode UTF-8** enabled was
+encoded twice. That is fixed now; UTF-8 hosts need no extra configuration.
 
-There is no reliable way for the SSH client to detect and convert the remote
-code page, because it depends on the Windows host configuration.
+Windows OpenSSH can also run the remote shell through the Windows console
+(`conhost.exe`), which writes text using the Windows OEM code page (for example
+CP866 or CP437). If such a host is used with a UTF-8 terminal, the non-UTF-8
+bytes are displayed as garbage. There is no reliable way for AsbruX to detect
+the remote code page automatically, because it depends on the Windows host
+configuration. The `conhost.exe` line is printed by the Windows side, not by
+AsbruX.
 
 #### Solution
 
@@ -487,10 +495,15 @@ code page, because it depends on the Windows host configuration.
    ```
 
 **Option B - if the Windows host cannot be changed:** open the connection
-properties, go to the terminal options and set **Character encoding** to the
-code page used by the host (usually `CP866` for Russian `cmd.exe`, sometimes
-`CP1251`). This makes the legacy output readable, but commands that switch the
-host to UTF-8 later will need the setting changed back.
+properties, enable **Use personal settings** in the terminal options and set
+**Character encoding** to the code page used by the host (usually `CP866` for
+Russian `cmd.exe`, sometimes `CP1251`). `CP866` and `CP1251` are available in
+the list since 1.0.0. This makes the legacy output readable, but commands that
+switch the host to UTF-8 later will need the setting changed back.
+
+If the first banner line still contains `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ` after updating AsbruX,
+make sure the running build includes the 1.0.0 encoding fix and restart the
+application.
 
 If the `conhost.exe` line is unwanted, change the Windows OpenSSH default shell
 to `cmd.exe` or `powershell.exe` and remove custom shell wrappers that start
