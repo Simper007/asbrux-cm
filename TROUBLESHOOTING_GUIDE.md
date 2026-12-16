@@ -505,6 +505,13 @@ If the first banner line still contains `Ð¾Ð¿ÐµÑ€Ð°Ñ†Ð¸Ñ` after
 make sure the running build includes the 1.0.0 encoding fix and restart the
 application.
 
+Windows OpenSSH also emits Win32-input-mode control sequences (for example
+`ESC[?9001h`) at login. AsbruX strips `ESC[?9001h`, `ESC[?9001l` and `ESC[O`
+from the displayed stream, so terminals that do not understand them no longer
+show fragments such as `^[[O` before the banner. The sequences are still
+processed normally until they reach AsbruX's output filter, so the remote shell
+and pattern matching are unaffected.
+
 If the `conhost.exe` line is unwanted, change the Windows OpenSSH default shell
 to `cmd.exe` or `powershell.exe` and remove custom shell wrappers that start
 `conhost.exe` explicitly.

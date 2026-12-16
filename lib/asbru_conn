@@ -123,6 +123,8 @@ my %COLOR = (
 );
 
 # Create the Expect object
+# Drop conhost/Win32-input-mode sequences before they reach VTE.
+PACUtils::install_expect_output_filter();
 $Expect::Multiline_Matching = 1;
 my $EXP = new Expect();
 eval {

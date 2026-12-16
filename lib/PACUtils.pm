@@ -4399,6 +4399,59 @@ sub encode_terminal_text {
     return defined $converted ? $converted : $text;
 }
 
+# Windows OpenSSH/conhost emits Win32-input-mode sequences that some
+# terminals print as garbage before the Windows banner.  Strip them from the
+# displayed stream while leaving the data used for pattern matching intact.
+sub filter_console_sequences {
+    my ($state, $data) = @_;
+    $state ||= {};
+    $data = '' unless defined $data;
+
+    my $buf = ($state->{buf} // '') . $data;
+
+    # Complete conhost/Win32-input-mode sequences.
+    $buf =~ s/\e\[\?9001[hl]//g;
+    $buf =~ s/\e\[O//g;
+
+    # Hold back an incomplete sequence until the next read.
+    if ($buf =~ /(\e(?:\[(?:\?(?:9(?:0(?:0(?:1)?)?)?)?|O)?)?)\z/) {
+        my $tail = $1;
+        $state->{buf} = $tail;
+        $buf = substr($buf, 0, length($buf) - length($tail));
+    } else {
+        $state->{buf} = '';
+    }
+
+    return $buf;
+}
+
+my $expect_output_filter_installed = 0;
+
+sub install_expect_output_filter {
+    return 0 if $expect_output_filter_installed;
+    return 0 unless defined &Expect::_print_handles;
+
+    my $orig = \&Expect::_print_handles;
+    {
+        no warnings 'redefine';
+        *Expect::_print_handles = sub {
+            my ($self, $data) = @_;
+
+            # Only filter output coming from the spawned child; stdin input
+            # must pass through untouched (function keys use ESC sequences).
+            if (${*$self}{exp_Pid}) {
+                my $state = (${*$self}{pac_filter_state} ||= {});
+                $data = filter_console_sequences($state, $data);
+            }
+
+            return $orig->($self, $data);
+        };
+    }
+
+    $expect_output_filter_installed = 1;
+    return 1;
+}
+
 sub _vteFeed {
     my $vte = shift;
     my $str = shift;

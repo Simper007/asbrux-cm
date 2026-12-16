@@ -50,6 +50,9 @@ prove -v t/lib/test_favourites_menu.pl
 # Terminal encoding pipeline (raw PTY stream, CP866/CP1251 conversion)
 prove -v t/lib/test_encoding.pl
 
+# Windows conhost/Win32-input-mode escape sequences are stripped from output
+prove -v t/lib/test_console_filter.pl
+
 # Full GUI end-to-end run: one connection per method, with stub clients
 t/protocols/test_all_methods_e2e.sh            # all methods
 t/protocols/test_all_methods_e2e.sh vnc rdesktop
