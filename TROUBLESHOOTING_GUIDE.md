@@ -512,6 +512,17 @@ show fragments such as `^[[O` before the banner. The sequences are still
 processed normally until they reach AsbruX's output filter, so the remote shell
 and pattern matching are unaffected.
 
+Conhost can additionally echo an early focus report back as literal caret text
+(`^[[O` or `^[[I`). This happens only when the focus sequence reaches the
+Windows host before it has enabled Win32 input mode, so it is a race and may
+appear on some connections and not on others. AsbruX strips those caret copies
+during the session prelude only; the same text in later output (for example from
+`cat -v`) is left untouched. The prelude ends at the first visible text, at the
+Win32 marker (`ESC[?9001h`/`ESC[?9001l`) or after 64 KiB of output, whichever
+comes first. The byte limit is measured before each read, so the size of the
+first read does not affect the cleanup; only reads that begin after the prelude
+are left untouched.
+
 If the `conhost.exe` line is unwanted, change the Windows OpenSSH default shell
 to `cmd.exe` or `powershell.exe` and remove custom shell wrappers that start
 `conhost.exe` explicitly.

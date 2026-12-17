@@ -50,7 +50,7 @@ prove -v t/lib/test_favourites_menu.pl
 # Terminal encoding pipeline (raw PTY stream, CP866/CP1251 conversion)
 prove -v t/lib/test_encoding.pl
 
-# Windows conhost/Win32-input-mode escape sequences are stripped from output
+# Windows conhost/Win32-input-mode escapes and their caret echoes are stripped
 prove -v t/lib/test_console_filter.pl
 
 # Full GUI end-to-end run: one connection per method, with stub clients

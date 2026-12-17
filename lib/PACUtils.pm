@@ -4402,27 +4402,113 @@ sub encode_terminal_text {
 # Windows OpenSSH/conhost emits Win32-input-mode sequences that some
 # terminals print as garbage before the Windows banner.  Strip them from the
 # displayed stream while leaving the data used for pattern matching intact.
+#
+# Conhost also echoes an early focus report back as caret notation ("^[[O",
+# "^[[I") when the sequence reaches it before Win32 input mode is enabled.
+# That race only happens in the stream prelude, right in front of the Windows
+# banner, so the caret cleanup is limited to the opening bytes of the session:
+# later output (for example "cat -v") must keep such text intact.
 sub filter_console_sequences {
     my ($state, $data) = @_;
     $state ||= {};
     $data = '' unless defined $data;
 
     my $buf = ($state->{buf} // '') . $data;
+    my $seen = $state->{seen} // 0;
+
+    # The prelude is the part of the stream before the first visible text.  It
+    # is scanned only until the Win32 marker, the first visible character or a
+    # hard byte limit, whichever comes first.  The limit is checked against the
+    # bytes already processed, so the size of the first read does not matter.
+    my $prelude = !$state->{started} && $seen < 65536;
+    my $tail = '';
+
+    if ($prelude) {
+        ($buf, $tail) = _filter_console_prelude($buf, $state);
+    }
+    # Expect delivers bytes, so this is a byte count.
+    $state->{seen} = $seen + length($data) if $seen < 65536;
 
     # Complete conhost/Win32-input-mode sequences.
     $buf =~ s/\e\[\?9001[hl]//g;
     $buf =~ s/\e\[O//g;
 
-    # Hold back an incomplete sequence until the next read.
-    if ($buf =~ /(\e(?:\[(?:\?(?:9(?:0(?:0(?:1)?)?)?)?|O)?)?)\z/) {
-        my $tail = $1;
-        $state->{buf} = $tail;
+    # Hold back an incomplete sequence until the next read.  The prelude
+    # scanner has already split off its own pending tail.
+    if (!$tail && $buf =~ /(\e(?:\[(?:\?(?:9(?:0(?:0(?:1)?)?)?)?|O)?)?)\z/) {
+        $tail = $1;
         $buf = substr($buf, 0, length($buf) - length($tail));
-    } else {
-        $state->{buf} = '';
     }
 
+    $state->{buf} = $tail;
+
     return $buf;
+}
+
+# Scan the start of a session and drop the caret-notation focus echoes that
+# conhost prints before it switches to Win32 input mode.  Known escape
+# sequences and whitespace are passed through, but the first visible character
+# ends the prelude so that ordinary output is never modified.  Only incomplete
+# escape sequences or caret prefixes are held back; if a session ends before
+# any visible text, nothing but such prelude noise is dropped.
+sub _filter_console_prelude {
+    my ($buf, $state) = @_;
+    my $out = '';
+    my $tail = '';
+
+    while (length $buf) {
+        # Win32 input mode is on: conhost no longer echoes focus reports.
+        if ($buf =~ s/\A\e\[\?9001[hl]//) {
+            $state->{started} = 1;
+            $out .= $buf;
+            last;
+        }
+
+        # Known conhost sequences are removed.
+        if ($buf =~ s/\A\e\[O//) {
+            next;
+        }
+        if ($buf =~ s/\A\^\[\[[OI]//) {
+            next;
+        }
+
+        # Whitespace and escape sequences are not visible text.
+        if ($buf =~ s/\A([ \t\r\n]+)//) {
+            $out .= $1;
+            next;
+        }
+        if ($buf =~ s/\A(\e\][^\a\e]*(?:\a|\e\\))//) {
+            $out .= $1;
+            next;
+        }
+        if ($buf =~ s/\A(\e[P^_X][^\e]*(?:\e\\|\a))//) {
+            $out .= $1;
+            next;
+        }
+        if ($buf =~ s/\A(\e\[[0-9:;<=>?]*[ -\/]*[@-~])//) {
+            $out .= $1;
+            next;
+        }
+        # Two-byte escapes; the string/CSI introducers are handled above.
+        if ($buf =~ s/\A(\e(?![\[\]PX^_])[@-~])//) {
+            $out .= $1;
+            next;
+        }
+
+        # An incomplete sequence is kept for the next read.  A trailing ESC
+        # may be the beginning of the ST terminator of an OSC/DCS string.
+        if ($buf =~ /\A(\e(?:\[[0-9:;<=>?]*[ -\/]*)?|\e\][^\a\e]*\e?|\e[P^_X][^\e]*\e?|\^\[?(?:\[[OI]?)?)\z/) {
+            $tail = $1;
+            last;
+        }
+
+        # The first visible character ends the prelude.
+        $out .= $buf;
+        $state->{started} = 1;
+        last;
+    }
+
+    return ($out, $tail);
 }
 
 my $expect_output_filter_installed = 0;
@@ -4439,8 +4525,15 @@ sub install_expect_output_filter {
 
             # Only filter output coming from the spawned child; stdin input
             # must pass through untouched (function keys use ESC sequences).
-            if (${*$self}{exp_Pid}) {
+            if (my $pid = ${*$self}{exp_Pid}) {
                 my $state = (${*$self}{pac_filter_state} ||= {});
+                # A reused Expect object starts a fresh session: reset the
+                # prelude tracking when the child process changes.
+                if ((${*$self}{pac_filter_pid} // 0) != $pid) {
+                    $state = {};
+                    ${*$self}{pac_filter_state} = $state;
+                    ${*$self}{pac_filter_pid} = $pid;
+                }
                 $data = filter_console_sequences($state, $data);
             }
 
