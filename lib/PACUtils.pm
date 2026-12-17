@@ -2580,7 +2580,9 @@ sub _cfgSanityCheck {
     $$cfg{'defaults'}{'back color'} //= '#000000000000';
     $$cfg{'defaults'}{'close terminal on disconnect'} //= '';
     $$cfg{'defaults'}{'max retry on disconnect'} //= 50;
-    $$cfg{'defaults'}{'close to tray'} //= 0;
+    my $close_to_tray = $$cfg{'defaults'}{'close to tray'};
+    $$cfg{'defaults'}{'close to tray'} =
+        (defined $close_to_tray && $close_to_tray =~ /^\s*(?:1|true|yes|on)\s*$/i) ? 1 : 0;
     $$cfg{'defaults'}{'color black'} //= '#000000000000';
     $$cfg{'defaults'}{'color blue'} //=  '#34346565a4a4';
     $$cfg{'defaults'}{'color bright black'} //=  '#555557575353';

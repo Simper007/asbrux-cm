@@ -18,6 +18,9 @@
 - Kept `~/.config/asbru`, `ASBRU_*` environment variables and `PAC*` module names unchanged.
 - Retained existing connection data and configuration migration paths.
 
+### 🪟 Window Management
+- Closing the main window with the title-bar close button now follows the **Close to tray** setting: when it is disabled, the normal exit flow runs — confirmation when **Confirm exit** is enabled, saving and stopping terminals — instead of silently hiding the window and leaving the process in the background. With **Close to tray** enabled the window is hidden to the tray as before. Legacy empty values of the setting are normalized on load, and re-entrant quit requests while the confirmation dialog is open are ignored.
+
 ### 🌍 Localization and UI
 - Includes Russian localization fixes, translated status messages, About dialog cleanup and pane width persistence from the 7.1 development line.
 - Fixed the SSH connection start line so the whole `Establishing ... connection...` message is translated.

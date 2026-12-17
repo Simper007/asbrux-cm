@@ -53,6 +53,9 @@ prove -v t/lib/test_encoding.pl
 # Windows conhost/Win32-input-mode escapes and their caret echoes are stripped
 prove -v t/lib/test_console_filter.pl
 
+# Title-bar close: hide to tray vs. confirm/cancel/exit the process
+t/gui/test_window_close.sh
+
 # Full GUI end-to-end run: one connection per method, with stub clients
 t/protocols/test_all_methods_e2e.sh            # all methods
 t/protocols/test_all_methods_e2e.sh vnc rdesktop
@@ -64,6 +67,17 @@ the real configuration is not modified. It needs a display (X11 or Xwayland),
 `python3` and `dbus-launch`; each run uses its own D-Bus session, so an already
 running AsbruX instance does not block the test. Use
 `ASBRU_SOURCE_CONFIG=/path/to/config` to test another profile.
+
+`test_window_close.sh` starts the real GUI four times from a copy of
+`res/asbru.yml` with a private D-Bus session: it checks that closing the main
+window exits cleanly when **Close to tray** is off, that the confirmation
+dialog ignores a repeated close, can be cancelled and confirmed when
+**Confirm exit** is on, that the process stays alive in the tray when
+**Close to tray** is on, and that SIGTERM during the confirmation still runs
+the shutdown cleanup. It needs `DISPLAY`, `xdotool`, `python3` (with libX11),
+`dbus-launch` and Perl modules `Gtk3` and `YAML::XS`; set `KEEP=1` to keep the
+temporary config and logs. With `ASBRU_TEST_DIR=DIR` the test uses `DIR/cfg`
+and `DIR/logs` and removes only the subdirectories it created.
 
 ### Performance Tests Only
 ```bash

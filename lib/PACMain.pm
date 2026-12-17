@@ -178,8 +178,34 @@ sub new {
 
     $SIG{'TERM'} = $SIG{'STOP'} = $SIG{'QUIT'} = $SIG{'INT'} = sub {
         print STDERR "INFO: Signal '$_[0]' received. Exiting AsbruX...\n";
-        _quitProgram($self, 'force');
-        exit 0;
+        # Do not run the shutdown from inside the signal handler: it may
+        # interrupt a modal dialog's nested loop. Mark a forced quit, let a
+        # short timer dismiss open dialogs, then run the regular cleanup.
+        $$self{_FORCE_QUIT} = 1;
+        return if $$self{_CLEANING};
+        if (!$$self{_QUIT_TIMER}) {
+            $$self{_QUIT_TIMER} = Glib::Timeout->add(50, sub {
+                my @toplevels = eval { Gtk3::Window::list_toplevels() };
+                my $dismissed = 0;
+                for my $w (@toplevels) {
+                    next unless $w && $w->get_visible;
+                    if ($w->isa('Gtk3::Dialog') && $w->can('response')) {
+                        eval { $w->response('cancel'); $dismissed = 1; };
+                    }
+                }
+                if ($$self{_CLEANING}) {
+                    $$self{_QUIT_TIMER} = undef;
+                    return 0;
+                }
+                return 1 if $dismissed;
+                # An in-progress _quitProgram() will notice _FORCE_QUIT and
+                # finish the shutdown itself once its dialog returns.
+                return 1 if $$self{_QUITTING};
+                $$self{_QUIT_TIMER} = undef;
+                _quitProgram($self, 'force');
+                return 0;
+            });
+        }
     };
 
     $self->{_CFG} = {};
@@ -2828,18 +2854,7 @@ sub _setupCallbacks {
 
     # Capture window closing
     $$self{_GUI}{main}->signal_connect('delete_event' => sub {
-        print STDERR "DEBUG: main delete_event received (hiding window, not quitting)\n" if $ENV{ASBRU_DEBUG};
-        # Always hide to tray instead of quitting directly; users can exit via menu/quit button
-        $$self{_TRAY}->set_active();
-        if ($$self{_CFG}{'defaults'}{'use gui password'} && $$self{_CFG}{'defaults'}{'use gui password tray'}) {
-            $$self{_GUI}{lockApplicationBtn}->set_active(1);
-        }
-        if (!$STRAY) {
-            $$self{_GUI}{main}->iconify();
-        } else {
-            $self->_hideConnectionsList();
-        }
-        return 1;
+        return $self->_onMainWindowDeleteEvent();
     });
     $$self{_GUI}{main}->signal_connect('destroy' => sub { exit 0; });
 
@@ -4145,9 +4160,40 @@ sub _launchTerminals {
     return \@new_terminals;
 }
 
+# Handle a close request on the main window (title-bar close button).
+# With "close to tray" enabled the window is hidden and the process stays
+# alive in the tray; otherwise run the normal quit flow (confirmation, save,
+# terminal shutdown) exactly like the Quit button.
+sub _onMainWindowDeleteEvent {
+    my $self = shift;
+    my $to_tray = $$self{_CFG}{'defaults'}{'close to tray'} ? 1 : 0;
+    print STDERR "DEBUG: main delete_event received (close to tray=$to_tray)\n" if $ENV{ASBRU_DEBUG};
+
+    if (!$to_tray || !$$self{_TRAY}) {
+        $self->_quitProgram();
+        return 1;
+    }
+
+    # Show tray icon
+    $$self{_TRAY}->set_active();
+    # Trigger the "lock" procedure?
+    if (($$self{_CFG}{'defaults'}{'use gui password'} // 0)
+        && ($$self{_CFG}{'defaults'}{'use gui password tray'} // 0)) {
+        $$self{_GUI}{lockApplicationBtn}->set_active(1) if $$self{_GUI}{lockApplicationBtn};
+    }
+    # Hide main window
+    if (!$STRAY) {
+        $$self{_GUI}{main}->iconify();
+    } else {
+        $self->_hideConnectionsList();
+    }
+    return 1;
+}
+
 sub _quitProgram {
     my $self = shift;
     my $force = shift // '0';
+    $force = 1 if $$self{_FORCE_QUIT};
 
     if ($ENV{ASBRU_DEBUG}) {
         my @c = caller();
@@ -4159,94 +4205,132 @@ sub _quitProgram {
         print "DEBUG: Suppressing early quit during startup window\n" if $ENV{ASBRU_DEBUG};
         return 1;
     }
+    # Guard against re-entry while a confirmation dialog's nested main loop
+    # can deliver another quit request (second window close, timer, signal).
+    # Forced exits (signals) may break out of the confirmation prompt, but
+    # the cleanup phase itself is never entered twice.
+    return 1 if $$self{_CLEANING};
+    return 1 if $$self{_QUITTING} && !$force;
+    $$self{_QUITTING} = 1;
 
-    my $changed = $$self{_CFG}{tmp}{changed} // '0';
-    my $save = 0;
-    my $rc = 0;
+    my $ok = eval {
+        my $changed = $$self{_CFG}{tmp}{changed} // '0';
+        my $save = 0;
+        my $rc = 0;
+        my $cancelled = 0;
 
-    # Get the list of connected terminals
-    foreach my $uuid_tmp (keys %RUNNING) {
-        $rc += $RUNNING{$uuid_tmp}{'terminal'}{CONNECTED} // 0;
-    }
-
-    # Check for user confirmation for close/save
-    if (!$force) {
-        my $string = sprintf(_t('Are you sure you want to <b>exit</b> %s ?'), $APPNAME);
-        $rc and $string .= "\n\n(" . ($rc > 1 ? sprintf(_t('there are %d open terminals'), $rc) : sprintf(_t('there is %d open terminal'), $rc))  . ")";
-        if ($$self{_CFG}{'defaults'}{'confirm exit'} || $rc) {
-            if (!_wConfirm($$self{_GUI}{main}, $string, 'yes')) {
-                return 1;
-            }
-        };
-        if ($changed && (!$$self{_CFG}{defaults}{'save on exit'})) {
-            my $opt = _wYesNoCancel($$self{_GUI}{main}, _t("<b>Configuration has changed.</b>\n\nSave changes?"));
-            $save = $opt eq 'yes';
-            if ($opt eq 'cancel') {
-                return 1;
-            }
-        } elsif ($changed) {
-            $save = 1;
+        # Get the list of connected terminals
+        foreach my $uuid_tmp (keys %RUNNING) {
+            $rc += $RUNNING{$uuid_tmp}{'terminal'}{CONNECTED} // 0;
         }
-    }
 
-    print "INFO: Finishing ($Script) with pid $$\n";
-
-    # Persist the window size and connections-list ratio before hiding widgets.
-    eval { $self->_saveGUIData(); };
-
-    # Disconnect some events (to avoid side effects when closing/hiding)
-    $$self{_GUI}{main}->signal_handler_disconnect($$self{_SIGNALS}{_WINDOWSTATEVENT}) if $$self{_SIGNALS}{_WINDOWSTATEVENT};
-
-    # Hide every GUI component has already finished
-    $$self{_TRAY}->set_passive();
-    $$self{_SCRIPTS}{_WINDOWSCRIPTS}{main}->hide();    # Hide scripts window
-    $$self{_CLUSTER}{_WINDOWCLUSTER}{main}->hide();    # Hide clusters window
-    $$self{_PCC}{_WINDOWPCC}{main}->hide();    # Hide PCC window
-    $$self{_GUI}{main}->hide();    # Hide main window
-    $$self{_GUI}{_PACTABS}->hide();    # Hide TABs window
-
-    if ($$self{_READONLY}) {
-        Gtk3->main_quit();
-        return 1;
-    }
-
-    # Force the stop of every opened terminal
-    foreach my $tmp_uuid (keys %RUNNING) {
-        if (!defined $RUNNING{$tmp_uuid}{terminal}) {
-            next;
+        # Check for user confirmation for close/save
+        if ($$self{_FORCE_QUIT}) {
+            $force = 1;
         }
-        if (ref($RUNNING{$tmp_uuid}{terminal}) =~ /^PACTerminal|PACShell$/go) {
-            # AI-assisted modernization: Cosmic workspace cleanup
-            if ($COSMIC && $$self{_COSMIC_WORKSPACE}) {
-                $$self{_COSMIC_WORKSPACE}->cleanup_connection($tmp_uuid);
+        if (!$force) {
+            my $string = sprintf(_t('Are you sure you want to <b>exit</b> %s ?'), $APPNAME);
+            $rc and $string .= "\n\n(" . ($rc > 1 ? sprintf(_t('there are %d open terminals'), $rc) : sprintf(_t('there is %d open terminal'), $rc))  . ")";
+            if ($$self{_CFG}{'defaults'}{'confirm exit'} || $rc) {
+                if (!_wConfirm($$self{_GUI}{main}, $string, 'yes')) {
+                    if ($$self{_FORCE_QUIT}) {
+                        $force = 1;
+                    } else {
+                        $$self{_QUITTING} = 0;
+                        $cancelled = 1;
+                    }
+                }
+            };
+            if (!$cancelled && !$force && $changed && (!$$self{_CFG}{defaults}{'save on exit'})) {
+                my $opt = _wYesNoCancel($$self{_GUI}{main}, _t("<b>Configuration has changed.</b>\n\nSave changes?"));
+                $save = $opt eq 'yes';
+                if ($opt eq 'cancel') {
+                    if ($$self{_FORCE_QUIT}) {
+                        $force = 1;
+                    } else {
+                        $$self{_QUITTING} = 0;
+                        $cancelled = 1;
+                    }
+                }
+            } elsif (!$cancelled && !$force && $changed) {
+                $save = 1;
             }
-            
-            $RUNNING{$tmp_uuid}{terminal}->stop(1, 0);
         }
-    }
 
-    Gtk3::main_iteration() while Gtk3::events_pending();   # Update GUI
-    # Once everything is hidden, we may last any time in our final I/O
-    delete $$self{_CFG}{environments}{'__PAC_SHELL__'};    # Delete PACShell environment
-    delete $$self{_CFG}{environments}{'__PAC__QUICK__CONNECT__'}; # Delete quick connect environment
-    $self->_saveTreeExpanded();                       # Save Tree opened/closed  groups
-    $self->_saveConfiguration() if $save;             # Save config, if applies
-    if (defined $$self{_GUI}{statistics}) {
-        $$self{_GUI}{statistics}->purge($$self{_CFG});    # Purge trash statistics
-        $$self{_GUI}{statistics}->saveStats();            # Save statistics
-    } else {
-        warn "WARN: statistics object undefined during quit sequence" if $ENV{ASBRU_DEBUG};
-    }
-    unless (grep(/^--no-backup$/, @{ $$self{_OPTS} })) {
-        $$self{_CONFIG}->_exporter('yaml', $CFG_FILE);        # Export as YAML file
-        $$self{_CONFIG}->_exporter('perl', $CFG_FILE_DUMPER); # Export as Perl data
+        if (!$cancelled) {
+            $$self{_CLEANING} = 1;
+
+            print "INFO: Finishing ($Script) with pid $$\n";
+
+            # Persist the window size and connections-list ratio before hiding widgets.
+            eval { $self->_saveGUIData(); };
+
+            # Disconnect some events (to avoid side effects when closing/hiding)
+            $$self{_GUI}{main}->signal_handler_disconnect($$self{_SIGNALS}{_WINDOWSTATEVENT}) if $$self{_SIGNALS}{_WINDOWSTATEVENT};
+
+            # Hide every GUI component has already finished
+            $$self{_TRAY}->set_passive() if $$self{_TRAY};
+            $$self{_SCRIPTS}{_WINDOWSCRIPTS}{main}->hide();    # Hide scripts window
+            $$self{_CLUSTER}{_WINDOWCLUSTER}{main}->hide();    # Hide clusters window
+            $$self{_PCC}{_WINDOWPCC}{main}->hide();    # Hide PCC window
+            $$self{_GUI}{main}->hide();    # Hide main window
+            $$self{_GUI}{_PACTABS}->hide();    # Hide TABs window
+        }
+
+        if (!$cancelled && !$$self{_READONLY}) {
+            # Force the stop of every opened terminal
+            foreach my $tmp_uuid (keys %RUNNING) {
+                if (!defined $RUNNING{$tmp_uuid}{terminal}) {
+                    next;
+                }
+                if (ref($RUNNING{$tmp_uuid}{terminal}) =~ /^PACTerminal|PACShell$/go) {
+                    # AI-assisted modernization: Cosmic workspace cleanup
+                    if ($COSMIC && $$self{_COSMIC_WORKSPACE}) {
+                        $$self{_COSMIC_WORKSPACE}->cleanup_connection($tmp_uuid);
+                    }
+
+                    $RUNNING{$tmp_uuid}{terminal}->stop(1, 0);
+                }
+            }
+
+            Gtk3::main_iteration() while Gtk3::events_pending();   # Update GUI
+            # Once everything is hidden, we may last any time in our final I/O
+            delete $$self{_CFG}{environments}{'__PAC_SHELL__'};    # Delete PACShell environment
+            delete $$self{_CFG}{environments}{'__PAC__QUICK__CONNECT__'}; # Delete quick connect environment
+            $self->_saveTreeExpanded();                       # Save Tree opened/closed  groups
+            $self->_saveConfiguration() if $save;             # Save config, if applies
+            if (defined $$self{_GUI}{statistics}) {
+                $$self{_GUI}{statistics}->purge($$self{_CFG});    # Purge trash statistics
+                $$self{_GUI}{statistics}->saveStats();            # Save statistics
+            } else {
+                warn "WARN: statistics object undefined during quit sequence" if $ENV{ASBRU_DEBUG};
+            }
+            unless (grep(/^--no-backup$/, @{ $$self{_OPTS} })) {
+                $$self{_CONFIG}->_exporter('yaml', $CFG_FILE);        # Export as YAML file
+                $$self{_CONFIG}->_exporter('perl', $CFG_FILE_DUMPER); # Export as Perl data
+            };
+            eval { chdir(${CFG_DIR}); 1 } or warn "WARN: could not chdir to ${CFG_DIR}: $@";
+            eval { PACUtils::remove_tmp_dirs(${CFG_DIR}, 'sockets', 'tmp'); 1 } or warn "WARN: cleanup failed: $@";  # Delete temporal files safely
+        }
+
+        if (!$cancelled) {
+            # And finish every GUI
+            Gtk3->main_quit();
+            # A single main_quit() only marks the loop that is currently active.
+            # If exit was requested from inside a modal dialog's nested loop,
+            # keep requesting quit so the outer Gtk3->main() exits as well.
+            Glib::Timeout->add(100, sub { Gtk3->main_quit(); return 1; });
+        }
+
+        1;
     };
-    eval { chdir(${CFG_DIR}); 1 } or warn "WARN: could not chdir to ${CFG_DIR}: $@";
-    eval { PACUtils::remove_tmp_dirs(${CFG_DIR}, 'sockets', 'tmp'); 1 } or warn "WARN: cleanup failed: $@";  # Delete temporal files safely
-
-    # And finish every GUI
-    Gtk3->main_quit();
-
+    if (!$ok) {
+        my $err = $@ || 'unknown error';
+        warn "WARN: _quitProgram failed: $err";
+        $$self{_QUITTING} = 0;
+        $$self{_CLEANING} = 0;
+        return 0;
+    }
     return 1;
 }
 
