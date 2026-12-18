@@ -50,8 +50,10 @@ dist/rpm/*.tar.gz
 dist/alt/build/
 dist/alt/*.tar.gz
 # Generated release artifacts collected locally (CI attaches them to the
-# GitHub release; they never belong in the repository).
-dist/release/
+# GitHub release; they never belong in the repository). Release-notes
+# markdown next to them stays tracked.
+dist/release/*
+!dist/release/*.md
 
 # Local config / debug helpers
 debug_config.pl
