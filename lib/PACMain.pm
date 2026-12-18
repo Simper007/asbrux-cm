@@ -4848,7 +4848,7 @@ sub _updateGUIWithUUID {
     GTK3 + VTE 2.91; Wayland sessions via XWayland
 
 ┌─────────────────────────────────────────────────────────────┐
-│ 🔗 Quick Start Guide                                       │
+│ 🔗 Quick Start Guide                                        │
 └─────────────────────────────────────────────────────────────┘
 
 📁 Create Connection Groups:
@@ -4862,7 +4862,7 @@ sub _updateGUIWithUUID {
     3️⃣ Configure your connection settings 🔧
 
 ┌─────────────────────────────────────────────────────────────┐
-│ 🌐 Resources & Support                                     │
+│ 🌐 Resources & Support                                      │
 └─────────────────────────────────────────────────────────────┘
 
 🔗 Repository: https://github.com/Simper007/asbrux-cm
@@ -4871,7 +4871,7 @@ sub _updateGUIWithUUID {
 🐛 Issues: Report bugs on GitHub
 
 ┌─────────────────────────────────────────────────────────────┐
-│ ✨ Key Features                                           │
+│ ✨ Key Features                                             │
 └─────────────────────────────────────────────────────────────┘
 
 🔐 KeePassXC password manager integration
