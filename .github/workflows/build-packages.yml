@@ -27,38 +27,49 @@ jobs:
 
       - name: Build Debian package
         run: |
-          ./make_debian.sh
-          ls -1 *.deb || true
+          bash build_production.sh
+          # build_production.sh leaves the .deb next to the source tree
+          # (debuild output); collect it into the workspace for upload.
+          mkdir -p dist/release
+          for d in .. . build_production; do
+            cp -f "$d"/asbrux-cm_*_all.deb dist/release/ 2>/dev/null || true
+          done
+          ls -1 dist/release/*.deb || true
 
       - name: Build RPM package
         run: |
           bash dist/rpm/build_rpm.sh
-          ls -1 dist/rpm/RPMS/*/*.rpm || true
+          ls -1 dist/rpm/build/RPMS/*/*.rpm || true
 
       - name: Build AppImage (containerized)
         run: |
           if command -v docker >/dev/null 2>&1; then ENGINE=docker; elif command -v podman >/dev/null 2>&1; then ENGINE=podman; else echo 'no engine' && exit 0; fi
           bash dist/appimage/make_appimage.sh || true
-          ls -1 dist/release/*.AppImage || true
+          ls -1 dist/appimage/build/*.AppImage dist/release/*.AppImage 2>/dev/null || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: asbrux-cm-${{ github.ref_name }}-${{ matrix.container_engine }}
           path: |
-            *.deb
-            dist/rpm/RPMS/*/*.rpm
+            dist/release/*.deb
+            dist/rpm/build/RPMS/*/*.rpm
+            dist/appimage/build/*.AppImage
             dist/release/*.AppImage
           if-no-files-found: ignore
 
   release:
-    # Run only once (don't need matrix); waits for all build variants
+    # Run only once (don't need matrix); waits for both build legs so the
+    # podman leg still verifies the containerized build, but only the docker
+    # artifact feeds the release: both legs produce identically named files
+    # and duplicate assets would confuse releases/latest downloads.
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Download all build artifacts
+      - name: Download build artifacts (docker leg only)
         uses: actions/download-artifact@v4
         with:
+          pattern: asbrux-cm-${{ github.ref_name }}-docker
           path: collected
       - name: Display collected artifacts
         run: |
