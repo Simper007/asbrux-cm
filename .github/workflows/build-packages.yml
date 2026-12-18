@@ -6,8 +6,15 @@ on:
       - 'v*'
   workflow_dispatch:
 
+# Default to read-only; the jobs below widen permissions only where needed.
+permissions:
+  contents: read
+
 jobs:
   build:
+    permissions:
+      contents: read   # actions/checkout
+      actions: write   # upload build artifacts
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -23,7 +30,7 @@ jobs:
       - name: Install build deps (Debian/RPM)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential debhelper devscripts lintian rpm
+          sudo apt-get install -y build-essential debhelper devscripts lintian rpm desktop-file-utils
 
       - name: Build Debian package
         run: |
@@ -44,7 +51,7 @@ jobs:
       - name: Build AppImage (containerized)
         run: |
           if command -v docker >/dev/null 2>&1; then ENGINE=docker; elif command -v podman >/dev/null 2>&1; then ENGINE=podman; else echo 'no engine' && exit 0; fi
-          bash dist/appimage/make_appimage.sh || true
+          bash dist/appimage/make_appimage.sh
           ls -1 dist/appimage/build/*.AppImage dist/release/*.AppImage 2>/dev/null || true
 
       - name: Upload artifacts
@@ -63,6 +70,9 @@ jobs:
     # podman leg still verifies the containerized build, but only the docker
     # artifact feeds the release: both legs produce identically named files
     # and duplicate assets would confuse releases/latest downloads.
+    permissions:
+      contents: write  # create the GitHub release and attach the assets
+      actions: read    # download build artifacts
     needs: build
     runs-on: ubuntu-latest
     steps:
