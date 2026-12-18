@@ -10,3 +10,4 @@ res/asbru_bash_completion text eol=lf
 dist/appimage/AppRun text eol=lf
 utils/*.pl text eol=lf
 utils/*.py text eol=lf
+*.spec text eol=lf
