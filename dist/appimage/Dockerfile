@@ -15,9 +15,9 @@ RUN apk --no-cache add \
     # Perls
     perl perl-socket6 perl-yaml perl-crypt-cbc perl-glib perl-crypt-rijndael perl-xml-parser perl-io-tty perl-hash-merge-simple \
     # Libs
-    libffi pango gtk+3.0 libcanberra-gtk3 gdk-pixbuf librsvg libwnck3 libx11 libxt libxtst dbus-x11 libuuid gobject-introspection \
+    libffi pango gtk+3.0 libcanberra-gtk3 gdk-pixbuf librsvg libwnck3 libx11 libxt libxtst dbus-x11 gobject-introspection \
     # Binaries (with libs maybe)
-    busybox-extras openssl openssh-client lftp vte3 expect bash ca-certificates \
+    busybox-extras openssl openssh-client vte3 expect bash ca-certificates \
     # Fonts
     ttf-dejavu \
     # Icons
@@ -116,6 +116,10 @@ COPY --from=merged-buildlibs /usr/local/lib/. /var/appimage-dir/usr/local/lib/
 COPY --from=merged-buildlibs /usr/local/share/. /var/appimage-dir/usr/local/share/
 COPY --from=merged-buildlibs /usr/share/. /var/appimage-dir/usr/share/
 COPY --from=merged-buildlibs /etc/xdg/. /var/appimage-dir/etc/xdg/
+
+# appimagetool warns about files that other users cannot read; apk's database
+# lock ships mode 0600. Make it world-readable (appimagetool's suggested fix).
+RUN chmod a+r /var/appimage-dir/lib/apk/db/lock 2>/dev/null || true
 
 # Copy Bins
 COPY --from=merged-buildlibs /usr/bin/. /var/appimage-dir/usr/bin

@@ -14,6 +14,10 @@ if [[ -z "${APPIMG}" || ! -f "${APPIMG}" ]]; then
   exit 2
 fi
 
+# Resolve to an absolute path: the script pushd's into a temp dir below, and a
+# relative path would no longer resolve from there.
+APPIMG="$(readlink -f "$APPIMG")"
+
 need() { command -v "$1" >/dev/null 2>&1 || { echo "ERROR: '$1' not found in PATH" >&2; exit 3; }; }
 
 need readelf || true

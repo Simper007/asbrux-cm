@@ -98,10 +98,12 @@ echo "✓ Using Debian changelog version: $DEBIAN_VERSION_FULL (upstream: $UPSTR
 
 # Create source tarball
 echo "Creating source tarball for upstream $UPSTREAM_VERSION ..."
+# Exclude only the build output directory; a bare "build*" would also drop the
+# tracked build.sh / build_production.sh / scripts/build_rpm_local.sh.
 tar -cpf "${BUILD_DIR}/${PRODUCT}_${UPSTREAM_VERSION}.orig.tar" \
     --exclude ".git" \
     --exclude "debian" \
-    --exclude "build*" \
+    --exclude "build_production" \
     --exclude "*.deb" \
     --exclude "*.rpm" \
     --exclude "*.tar.xz" \
