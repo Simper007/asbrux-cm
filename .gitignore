@@ -47,6 +47,11 @@ dist/rpm/*.tar.gz
 !dist/rpm/asbru.spec
 !dist/rpm/build_rpm.sh
 !dist/rpm/BUILD_NOTE.txt
+dist/alt/build/
+dist/alt/*.tar.gz
+# Generated release artifacts collected locally (CI attaches them to the
+# GitHub release; they never belong in the repository).
+dist/release/
 
 # Local config / debug helpers
 debug_config.pl

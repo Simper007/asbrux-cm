@@ -7,3 +7,6 @@ debian/tests/* text eol=lf
 asbrux-cm text eol=lf
 lib/asbru_conn text eol=lf
 res/asbru_bash_completion text eol=lf
+dist/appimage/AppRun text eol=lf
+utils/*.pl text eol=lf
+utils/*.py text eol=lf
