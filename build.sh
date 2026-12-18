@@ -23,13 +23,13 @@ else
     export WAYLAND_AVAILABLE=0
 fi
 
-# Check for Adwaita library
-if pkg-config --exists libadwaita-1; then
-    echo "✓ Adwaita library found"
-    export ADWAITA_AVAILABLE=1
+# Check for VTE 2.91 GTK3 support
+if pkg-config --exists vte-2.91; then
+    echo "✓ VTE 2.91 bindings found"
+    export VTE_AVAILABLE=1
 else
-    echo "⚠ Adwaita library not found"
-    export ADWAITA_AVAILABLE=0
+    echo "⚠ VTE 2.91 bindings not found"
+    export VTE_AVAILABLE=0
 fi
 
 if [ -z "$TRAVIS_TAG" ]; then
@@ -73,6 +73,6 @@ fi
 
 echo "Build completed. Package features:"
 echo "  GTK3 Support: ${GTK3_AVAILABLE:-0}"
+echo "  VTE 2.91 Support: ${VTE_AVAILABLE:-0}"
 echo "  Wayland/XWayland Support: ${WAYLAND_AVAILABLE:-0}"
-echo "  Adwaita Support: ${ADWAITA_AVAILABLE:-0}"
 

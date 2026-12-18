@@ -3,7 +3,7 @@
 # Check for GTK3 development packages
 echo "Checking for GTK3 development environment..."
 if ! pkg-config --exists gtk+-3.0; then
-    echo "Warning: GTK3 development packages not found. Install: libgtk-3-dev libadwaita-1-dev"
+    echo "Warning: GTK3 development packages not found. Install: libgtk-3-dev"
 fi
 
 # Check for VTE 2.91 (GTK3) support
@@ -44,7 +44,7 @@ if [ ! -f "asbrux-cm" ]; then
         echo "Changing to project root directory..."
         cd ../..
     else
-        echo "Error: Cannot find asbrux-cm executable. Please run from project root or dist/deb directory."
+        echo "Error: Cannot find asbrux-cm executable. Please run from project root."
         exit 1
     fi
 fi

@@ -7,7 +7,6 @@ lib/res
 # Build & packaging artifacts
 build/
 build_production/
-dist/deb/build/
 *.deb
 *.dsc
 *.tar.xz
@@ -28,7 +27,6 @@ debian/files
 debian/debhelper-build-stamp
 debian/*.substvars
 debian/*.debhelper.log
-dist/deb/debian/debhelper-build-stamp
 
 # Generated legacy or temporary source drops
 orig_*/

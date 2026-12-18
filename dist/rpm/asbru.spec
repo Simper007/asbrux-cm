@@ -121,6 +121,7 @@ mkdir -p %{buildroot}%{_datadir}/%{name}/lib
 mkdir -p %{buildroot}%{_datadir}/%{name}/res
 mkdir -p %{buildroot}%{_datadir}/%{name}/utils
 mkdir -p %{buildroot}%{_datadir}/applications
+mkdir -p %{buildroot}%{_datadir}/metainfo
 mkdir -p %{buildroot}%{_bashcompletiondir}
 mkdir -p %{buildroot}%{_datadir}/icons/hicolor/24x24/apps
 mkdir -p %{buildroot}%{_datadir}/icons/hicolor/64x64/apps
@@ -134,6 +135,7 @@ echo Bashcompletion Directory %{_bashcompletiondir}
 cp -a res/asbrux-cm.desktop %{buildroot}/%{_datadir}/applications/%{name}.desktop
 cp -a res/asbrux-cm.1 %{buildroot}/%{_mandir}/man1/%{name}.1
 cp -a res/asbrux_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
+cp -a res/org.asbru.cm.appdata.xml %{buildroot}/%{_datadir}/metainfo/
 
 # Copy the icons over to /usr/share/icons/
 cp -a res/asbru-logo-24.png %{buildroot}/%{_datadir}/icons/hicolor/24x24/apps/%{name}.png
@@ -150,8 +152,9 @@ cp -a utils/*.pl %{buildroot}/%{_datadir}/%{name}/utils/
 
 %files
 %doc README.md
-%license LICENSE
+%license LICENSE COPYRIGHT
 %{_mandir}/man1/%{name}*
+%{_datadir}/metainfo/org.asbru.cm.appdata.xml
 %{_datadir}/%{name}/
 %{_datadir}/applications/%{name}.desktop
 %{_datadir}/icons/hicolor/*/apps/%{name}.*
@@ -175,10 +178,13 @@ fi
 
 
 %changelog
-* Fri Dec 11 2026 Artem Naumov <simper@outlook.com> 1.0.0
+* Thu Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0
+- First release of AsbruX Connection Manager, a fork of Asbru CM 6.4.1
+  targeting Alt Linux 11.4 KDE Plasma (GTK 3, VTE 2.91, XWayland)
 - Rebranded as AsbruX Connection Manager (AsbruX-CM)
 - New package and command name: asbrux-cm
-- Preserved prior copyrights under GPL-3.0
+- Russian/Italian translations, full-window dark theme, RDP/VNC fixes
+- Ship AppStream metainfo; GPLv3 LICENSE and COPYRIGHT notice
 * Sun Nov 13 2022 Ásbrú Project Team <contact@asbru-cm.net> 6.4.0
 - 6.4.0 Release
 * Sat May 21 2022 Ásbrú Project Team <contact@asbru-cm.net> 6.3.3

@@ -23,7 +23,7 @@ BUILD_DIR="build_production"
 
 echo "=========================================="
 echo "Building Production DEB Package for AsbruX Connection Manager v${VERSION_DISPLAY}"
-echo "Target: PopOS 24.04 with GTK3 and Wayland/XWayland support"
+echo "Target: GTK 3 + VTE 2.91 (Wayland sessions via XWayland)"
 echo "=========================================="
 
 # Clean previous builds
@@ -57,18 +57,6 @@ else
     echo "⚠ GTK3 development packages not found"
     echo "  Install with: sudo apt install libgtk-3-dev"
     export GTK3_AVAILABLE=0
-fi
-
-# Check for Adwaita library
-if pkg-config --exists libadwaita-1; then
-    echo "✓ Adwaita library found"
-    ADWAITA_VERSION=$(pkg-config --modversion libadwaita-1)
-    echo "  Adwaita version: $ADWAITA_VERSION"
-    export ADWAITA_AVAILABLE=1
-else
-    echo "⚠ Adwaita library not found"
-    echo "  Install with: sudo apt install libadwaita-1-dev"
-    export ADWAITA_AVAILABLE=0
 fi
 
 # Check for VTE 2.91 GTK3 support
@@ -192,13 +180,12 @@ Package Size: $PACKAGE_SIZE
 
 Build Environment:
 - GTK3 Support: ${GTK3_AVAILABLE}
-- Adwaita Support: ${ADWAITA_AVAILABLE}
 - VTE 2.91 Support: ${VTE_AVAILABLE}
 - Wayland/XWayland Support: ${WAYLAND_AVAILABLE}
 
-Target Platform: PopOS 24.04 LTS
-Desktop Environment: Cosmic (with fallback support)
-Display Server: Wayland through XWayland (or X11)
+Target Platform: any distribution with GTK 3, VTE 2.91 and XWayland;
+release target is Alt Linux 11.4 with KDE Plasma.
+Display Server: X11 or Wayland through XWayland
 
 Installation Command:
 sudo dpkg -i $(basename "$DEB_FILE")
