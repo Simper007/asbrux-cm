@@ -103,11 +103,14 @@ tar -cpf "${BUILD_DIR}/${PRODUCT}_${UPSTREAM_VERSION}.orig.tar" \
     --exclude "debian" \
     --exclude "build*" \
     --exclude "*.deb" \
+    --exclude "*.rpm" \
     --exclude "*.tar.xz" \
     --exclude "*.dsc" \
     --exclude "*.build" \
     --exclude "*.changes" \
     --exclude ".kiro" \
+    --exclude "AGENTS.md" \
+    --exclude "WEAKNESSES.md" \
     .
 
 # Copy debian packaging files (kept for reference logs only)
