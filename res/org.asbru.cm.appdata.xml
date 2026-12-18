@@ -2,24 +2,37 @@
 <component type="desktop-application">
 	<id>org.asbru.cm</id>
 	<metadata_license>CC0-1.0</metadata_license>
-	<project_license>GPL-3.0+</project_license>
+	<project_license>GPL-3.0-or-later</project_license>
 	<content_rating type="oars-1.1"/>
 	<name>AsbruX Connection Manager</name>
 	<summary>Organize remote terminal sessions and automate repetitive tasks</summary>
 	<description>
 		<p>AsbruX Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.</p>
-		<p>This independent fork uses GTK3 and supports X11, with Wayland sessions handled through XWayland for terminal and RDP window embedding.</p>
+		<p>This independent fork targets Alt Linux 11.4 with KDE Plasma. It uses GTK 3 and the VTE 2.91 terminal widget; Wayland sessions are handled through XWayland for terminal and RDP window embedding.</p>
 	</description>
 	<developer id="com.github.simper007">
 		<name>Artem Naumov</name>
 	</developer>
 	<launchable type="desktop-id">asbrux-cm.desktop</launchable>
-	<url type="homepage">https://asbru-cm.net/</url>
+	<url type="homepage">https://github.com/Simper007/asbrux-cm</url>
 	<url type="bugtracker">https://github.com/Simper007/asbrux-cm/issues</url>
 	<url type="vcs-browser">https://github.com/Simper007/asbrux-cm</url>
 	<screenshots>
 		<screenshot type="default">
-			<image>https://asbru-cm.net/assets/img/screenshots/05-asbru-connection-split-connections-display.png</image>
+			<image>https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/main-light.png</image>
+			<caption>Main window with the connection tree and the welcome panel</caption>
+		</screenshot>
+		<screenshot>
+			<image>https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/main-dark.png</image>
+			<caption>Main window with the asbru-dark theme</caption>
+		</screenshot>
+		<screenshot>
+			<image>https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/preferences.png</image>
+			<caption>Preferences dialog</caption>
+		</screenshot>
+		<screenshot>
+			<image>https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/edit-connection.png</image>
+			<caption>Connection editor</caption>
 		</screenshot>
 	</screenshots>
 	<provides>
@@ -34,9 +47,10 @@
 		<display_length compare="ge">768</display_length>
 	</requires>
 	<releases>
-		<release version="1.0.0" type="stable" date="2026-12-11">
+		<release version="1.0.0" type="stable" date="2026-12-18">
 			<description>
-				<p>AsbruX Connection Manager 1.0.0: rebranding release with a refreshed identity, updated packaging, and Russian localization fixes.</p>
+				<p>First release of AsbruX Connection Manager, an independent fork of Ásbrú Connection Manager 6.4.1, targeting Alt Linux 11.4 with KDE Plasma.</p>
+				<p>GTK 3 and VTE 2.91 with terminal and RDP embedding through XWayland on Wayland sessions. Includes Russian and Italian translations, a full-window dark theme, FreeRDP 2/3 option mapping, TigerVNC option mapping and terminal encoding fixes.</p>
 			</description>
 		</release>
 	</releases>

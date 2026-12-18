@@ -1,6 +1,7 @@
 [Desktop Entry]
 Name=AsbruX Connection Manager
 Comment=AsbruX Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+Keywords=SSH;RDP;VNC;telnet;remote;terminal;connection;manager;Alt Linux;KDE Plasma;
 Terminal=false
 Icon=asbrux-cm
 Type=Application
