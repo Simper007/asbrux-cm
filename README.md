@@ -78,8 +78,10 @@ sudo dpkg -i asbrux-cm_1.0.0-1_all.deb || sudo apt -f install
 sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
 ```
 
-On Alt Linux 11.4 the same RPM format is used; install it with `apt-get`/`rpm`
-or run the application from source as described below.
+On Alt Linux 11.4 install the `asbrux-cm-1.0.0-alt1.noarch.rpm` asset from the
+same release with `apt-get`/`rpm` — ALT's package manager does not resolve the
+generic RPM's `perl(...)` virtual dependencies, so the `-alt1` build is the one
+to install. Or run the application from source as described below.
 
 All packages are published on the
 [releases page](https://github.com/Simper007/asbrux-cm/releases).
