@@ -11,6 +11,8 @@
   вкладках;
 - построен на GTK 3 и VTE 2.91, в сессиях Wayland работает через XWayland;
 - целевая платформа первого релиза — ALT Linux 11.4 с KDE Plasma;
+- интерфейс доступен на английском, русском и итальянском языках — выбор
+  языка в настройках или через переменную `ASBRU_UI_LANG`;
 - независимое ответвление проекта [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm),
   лицензия — GNU GPL версии 3 или позднее.
 
@@ -37,13 +39,16 @@ that helps organize remote terminal sessions and automate repetitive tasks.
 
 ## Screenshots
 
-Captured with a demo profile (connections on `.example.invalid` hosts) in a
-Wayland session through XWayland. The target platform Alt Linux 11.4 with KDE
-Plasma runs the same GTK 3 application through XWayland.
+Captured with a demo profile (connections on `.example.invalid` hosts). The
+light and dark shots run in a Wayland session through XWayland; the target
+platform Alt Linux 11.4 with KDE Plasma runs the same GTK 3 application
+through XWayland.
 
 ![Main window: connection tree and welcome panel (light theme)](screenshots/main-light.png)
 
 ![Main window with the asbru-dark theme](screenshots/main-dark.png)
+
+![Main window in Russian with the demo connection tree](screenshots/main-ru.png)
 
 ![Preferences dialog](screenshots/preferences.png)
 
