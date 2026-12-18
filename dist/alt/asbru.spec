@@ -140,7 +140,7 @@ install -m 755 asbrux-cm %{buildroot}/%{_bindir}/%{name}
 
 cp -a res/asbrux-cm.desktop %{buildroot}/%{_datadir}/applications/%{name}.desktop
 cp -a res/asbrux-cm.1 %{buildroot}/%{_mandir}/man1/%{name}.1
-cp -a res/asbru_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
+cp -a res/asbrux_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
 cp -a res/org.asbru.cm.appdata.xml %{buildroot}/%{_datadir}/metainfo/
 
 # Copy the icons over to /usr/share/icons/
