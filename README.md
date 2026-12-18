@@ -75,13 +75,15 @@ cd asbrux-cm
 
 The application needs Perl with the GTK 3 and VTE 2.91 bindings, plus the usual
 clients for the connection methods you use (OpenSSH, telnet, ftp, `xfreerdp` or
-`rdesktop`, `vncviewer`, …). On Debian/Ubuntu the development packages are:
+`rdesktop`, `vncviewer`, …). On Debian/Ubuntu the Perl runtime packages are:
 
 ```bash
 sudo apt update
 sudo apt install -y perl libgtk3-perl libvte-2.91-0 gir1.2-vte-2.91 \
-    libyaml-libyaml-perl libjson-xs-perl libnet-dbus-perl libcrypt-cbc-perl \
-    libcrypt-blowfish-perl libexpect-perl libossp-uuid-perl
+    libyaml-perl libyaml-libyaml-perl libexpect-perl libnet-arp-perl \
+    libnet-ping-perl libossp-uuid-perl libsocket6-perl libxml-parser-perl \
+    libcrypt-cbc-perl libcrypt-cipher-aes-perl libcrypt-blowfish-perl \
+    libcrypt-pbkdf2-perl libnet-dbus-perl libnet-ssleay-perl openssh-client
 ```
 
 ## Features
@@ -123,11 +125,13 @@ Wayland session, which uses the same XWayland path.
 
 ```bash
 ASBRU_CFG=/path/to/config     # configuration directory (default ~/.config/asbru)
+ASBRU_TMP=/path/to/tmp        # directory for temporary socket files
 ASBRU_DEBUG=1                 # debug output
-ASBRU_DEBUG_STACK=1           # include stack traces in debug output
 ASBRU_FORCE_ICON_RESCAN=1     # force internal icon theme directory rescan
+ASBRU_ICON_THEME=Adwaita      # override the system GTK icon theme
 ASBRU_UI_LANG=ru              # interface language override
 ASBRU_FORCE_DARK=1            # force dark palette detection on/off
+ASBRU_DISABLE_COSMIC=1        # disable the optional Cosmic desktop integration
 ```
 
 ## Building packages

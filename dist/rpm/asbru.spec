@@ -15,6 +15,10 @@ Requires:   perl
 Requires:   perl(Carp)
 Requires:   perl(Compress::Raw::Zlib)
 Requires:   perl(Crypt::Blowfish)
+Requires:   perl(Crypt::CBC)
+Requires:   perl(Crypt::Cipher::AES)
+Requires:   perl(Crypt::PBKDF2)
+Requires:   perl(Crypt::Rijndael)
 Requires:   perl(Data::Dumper)
 Requires:   perl(Digest::SHA)
 Requires:   perl(DynaLoader)
@@ -24,6 +28,7 @@ Requires:   perl(Exporter)
 Requires:   perl(File::Basename)
 Requires:   perl(File::Copy)
 Requires:   perl(FindBin)
+Requires:   perl(Glib)
 Requires:   perl(Gtk3)
 Requires:   perl(Gtk3::SimpleList)
 Requires:   perl(IO::Handle)
@@ -32,8 +37,11 @@ Requires:   perl(IO::Socket::INET)
 Requires:   perl(Locale::gettext)
 Requires:   perl(MIME::Base64)
 Requires:   perl(Net::ARP)
+Requires:   perl(Net::DBus)
 Requires:   perl(Net::Ping)
+Requires:   perl(Net::SSLeay)
 Requires:   perl(OSSP::uuid)
+Requires:   perl(Pango)
 Requires:   perl(POSIX)
 Requires:   perl(Socket)
 Requires:   perl(Socket6)
@@ -42,6 +50,7 @@ Requires:   perl(Sys::Hostname)
 Requires:   perl(Time::HiRes)
 Requires:   perl(XML::Parser)
 Requires:   perl(YAML)
+Requires:   perl(YAML::XS)
 Requires:   perl(constant)
 Requires:   perl(lib)
 Requires:   perl(strict)
@@ -52,8 +61,6 @@ Requires:   vte291
 Requires:   adwaita-icon-theme
 Requires:   librsvg2
 Requires:   bash
-Requires:   perl-Crypt-CBC
-Requires:   perl-Crypt-Rijndael
 Requires:   perl-IO-Tty
 Requires:   perl-IO-Stty
 %if 0%{?suse_version}
