@@ -58,6 +58,14 @@ jobs:
           bash dist/rpm/build_rpm.sh
           ls -1 dist/rpm/build/RPMS/*/*.rpm || true
 
+      - name: Build ALT Linux RPM (smoke)
+        run: |
+          # Plain-rpmbuild smoke build of the ALT spec; skip_br keeps
+          # BuildRequires from being resolved off-ALT. The real ALT workflow
+          # uses gear/hasher; this leg only proves the spec packages cleanly.
+          bash dist/alt/build_alt.sh
+          ls -1 dist/alt/build/RPMS/*/*.rpm || true
+
       - name: Build AppImage (containerized)
         env:
           # Pin the engine per matrix leg: docker is preinstalled on the runners,
@@ -83,6 +91,7 @@ jobs:
           path: |
             dist/release/*.deb
             dist/rpm/build/RPMS/*/*.rpm
+            dist/alt/build/RPMS/*/*.rpm
             dist/appimage/build/*.AppImage
             dist/release/*.AppImage
           if-no-files-found: ignore

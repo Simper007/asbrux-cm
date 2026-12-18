@@ -163,9 +163,9 @@ bash dist/alt/build_alt.sh    # ALT Linux RPM (smoke build)
 ```
 
 The GitHub Actions workflow `.github/workflows/build-packages.yml` builds all
-three formats on a `v*` tag and attaches them to the release. The ALT Linux
-package (`dist/alt/`) is built manually with `build_alt.sh`; its spec has not
-been tested on an ALT Linux system yet.
+three formats on a `v*` tag, smoke-builds the ALT Linux spec with plain
+rpmbuild, and attaches the packages to the release. The ALT Linux spec has not
+been tested on an ALT Linux system yet; the real ALT workflow uses gear/hasher.
 
 ## Testing
 
