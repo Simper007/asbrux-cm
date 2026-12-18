@@ -66,8 +66,7 @@ $ENV{HARNESS_VERBOSE} = 1 if $verbose;
 print "AsbruX Connection Manager Comprehensive Test Suite\n";
 print "================================================\n\n";
 
-print "AI-Assisted Modernization Test Suite for AsbruX Connection Manager 7.0.0\n";
-print "This test suite was developed with AI assistance as part of the GTK4 migration.\n\n";
+print "Test suite for AsbruX Connection Manager (GTK 3 / VTE 2.91)\n\n";
 
 # Determine which tests to run
 my @test_categories;
@@ -101,9 +100,9 @@ if ($have_mock) {
     print "  (optional) missing Test::MockObject - will skip related tests\n";
     $ENV{ASBRU_SKIP_MOCK_TESTS} = 1;
 }
-my $have_gtk4 = eval { require Gtk4; 1 } ? 1 : 0;
+my $have_gtk4 = eval { require Gtk3; 1 } ? 1 : 0;
 if (!$have_gtk4) {
-    print "  (optional) missing Gtk4 - GUI tests will be skipped if selected\n";
+    print "  (optional) missing Gtk3 - GUI tests will be skipped if selected\n";
 }
 
 print "\nAll required modules available.\n\n";
@@ -126,13 +125,13 @@ for my $category (@test_categories) {
 
     if ($category eq 'gui') {
         if (!$have_gtk4) {
-            print "GTK4 not available; skipping GUI tests.\n";
+            print "GTK3 not available; skipping GUI tests.\n";
             next;
         }
         my @gui_candidates = (
-            'test_widget_rendering.pl',          # Gtk4 only
-            'test_theme_compatibility.pl',       # Gtk4 + Mock
-            'test_keyboard_shortcuts.pl'         # Gtk4 + Mock
+            'test_widget_rendering.pl',          # Gtk3
+            'test_theme_compatibility.pl',       # Gtk3 + Mock
+            'test_keyboard_shortcuts.pl'         # Gtk3 + Mock
         );
         if (!$have_mock) {
             @category_files = grep { $_ eq 'test_widget_rendering.pl' } @gui_candidates;
@@ -222,10 +221,8 @@ for my $category (@test_categories) {
     print "  $category: " . ($description->{$category} || 'Unknown category') . "\n";
 }
 
-print "\nAI Assistance Disclosure:\n";
-print "This comprehensive test suite was developed with AI assistance as part of\n";
-print "the AsbruX Connection Manager modernization project (version 7.0.0).\n";
-print "All tests follow established Perl testing best practices and ensure\n";
-print "compatibility with the GTK4 migration and modern Linux distributions.\n";
+print "\nNotes:\n";
+print "This helper script collects the development test scripts under t/.\n";
+print "The release verification suite is 'prove -Ilib t/lib/*.pl'.\n";
 
 exit 0;

@@ -87,11 +87,13 @@ perl t/performance/run_performance_tests.pl
 ## Requirements
 
 - Perl 5.20+
-- GTK4 development libraries
+- GTK 3 and VTE 2.91 runtime libraries
 - Test::More, Test::MockObject, Benchmark modules
 - Xvfb for headless GUI testing
 - Docker (optional, for isolated protocol testing)
 
-## AI Assistance Disclosure
+## Notes
 
-This test suite was developed with AI assistance as part of the AsbruX Connection Manager modernization project. All test implementations follow established Perl testing best practices while ensuring compatibility with the GTK4 migration.
+The library test suite used for release verification is `prove -Ilib t/lib/*.pl`.
+The GUI and platform scripts under `t/` are development helpers and need a real
+X display or a specific desktop environment.

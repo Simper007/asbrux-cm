@@ -58,22 +58,27 @@ Even if we believe we did everything to avoid data loss, we cannot guarantee the
 
 At startup, **AsbruX Connection Manager** is proceeding with the necessary steps to upgrade your configuration, and, to some extent, downgrade, files to the currently running version.
 
-### File rename
+### File rename (upstream history)
 
-Please note that some configuration files have been renamed in version 6.2 ; the main directory is now ```~/.config/asbru``` (instead of ```~/.config/pac```).  Files inside the directory have also be renamed (as an example: ```pac.yml``` is now ```asbru.yml```)
+Historical note about the original project: in upstream version 6.2 some
+configuration files were renamed; the main directory became
+```~/.config/asbru``` (instead of the old ```~/.config/pac```), and files
+inside the directory were renamed as well (as an example: ```pac.yml```
+became ```asbru.yml```). This fork keeps the ```~/.config/asbru``` layout,
+so no further migration is needed.
 
-Again, at startup, **AsbruX Connection Manager** will make the necessary changes automatically; a warning message will give you the opportunity to think twice about it:
+At that time the application made the necessary changes automatically and, to
+minimize risks of data loss, kept a safe copy of the previous configuration
+(the upstream screenshots below show the original warnings).
 
 ![Upgrade warning](images/upgrade1.png)
-
-As stated in the message, to minimize risks of data loss, during the upgrade process, a safe copy of your existing configuration will be done to ```~/.config/pac.old```.
 
 ### Specific configuration
 
 When starting an old version (6.0 or higher), you can use the option ```--config-dir``` to start with a specific configuration directory (instead of the default one).  Which means you can start from any backup copy, as an example:
 
 ```
-asbrux-cm --config-dir ~/.config/pac.old
+asbrux-cm --config-dir /path/to/config-backup
 ```
 
 ### Downgrade
