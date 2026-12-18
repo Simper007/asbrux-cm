@@ -185,7 +185,7 @@ fi
 
 
 %changelog
-* Thu Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0
+* Fri Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0
 - First release of AsbruX Connection Manager, a fork of Asbru CM 6.4.1
   targeting Alt Linux 11.4 KDE Plasma (GTK 3, VTE 2.91, XWayland)
 - Rebranded as AsbruX Connection Manager (AsbruX-CM)
