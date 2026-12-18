@@ -1,13 +1,5 @@
-# Shell scripts and extension-less executables must keep LF line endings so
-# they run unchanged from Linux/WSL checkouts and CI (CRLF breaks shebangs,
-# `bash script.sh`, make-invoked rules and bash completions).
-*.sh text eol=lf
-debian/rules text eol=lf
-debian/tests/* text eol=lf
-asbrux-cm text eol=lf
-lib/asbru_conn text eol=lf
-res/asbrux_bash_completion text eol=lf
-dist/appimage/AppRun text eol=lf
-utils/*.pl text eol=lf
-utils/*.py text eol=lf
-*.spec text eol=lf
+# All text files live with LF endings, in the repository and in the working
+# tree: the project is built and run on Linux/WSL, and CRLF breaks shebangs,
+# dpkg-source format files, bash completions and other tooling. Binary files
+# (icons, .mo catalogs, ...) are auto-detected by git and left untouched.
+* text=auto eol=lf
