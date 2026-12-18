@@ -23,6 +23,10 @@ Download the build for your distribution from the
   ```
   sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
   ```
+- **Alt Linux 11.4 (target platform)**: the same noarch RPM; Alt Linux uses the
+  RPM format, so install it with
+  `sudo apt-get install ./asbrux-cm-1.0.0-1.noarch.rpm` (or `rpm`), or run the
+  application from source as described below.
 - **Any distribution (portable)**: `AsbruX-CM.AppImage`
   ```
   chmod +x AsbruX-CM.AppImage
@@ -42,9 +46,9 @@ cd asbrux-cm
 ```
 
 GTK3 and VTE 2.91 are required. To produce installable packages, run
-`./build_production.sh` (DEB) or see `dist/appimage/` for the AppImage build.
-On Wayland the application runs through XWayland for terminal and RDP window
-embedding.
+`./make_debian.sh` (DEB), `bash dist/rpm/build_rpm.sh` (RPM) or
+`bash dist/appimage/make_appimage.sh` (AppImage). On Wayland the application
+runs through XWayland for terminal and RDP window embedding.
 
 ## Historical upstream installation (`asbru-cm`)
 

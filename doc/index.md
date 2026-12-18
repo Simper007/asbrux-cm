@@ -1,8 +1,18 @@
 # AsbruX Connection Manager Documentation
 
-[<img src="https://www.asbru-cm.net/assets/img/asbru-logo-200.png" align="right" width="200px" height="200px" />](https://asbru-cm.net)
+[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200px" height="200px" />](https://github.com/Simper007/asbrux-cm)
 
-**AsbruX Connection Manager** is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+**AsbruX Connection Manager** is a user interface that helps organizing remote
+terminal sessions and automating repetitive tasks.
+
+> Note: AsbruX Connection Manager (AsbruX-CM) is an independent fork of
+> [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm). The target
+> platform of this fork is **Alt Linux 11.4 with KDE Plasma**; the application
+> is GTK 3 based (VTE 2.91 terminal widget) and runs through XWayland on Wayland
+> sessions. GTK 4 is not used and not supported.
+
+<img src="https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/main-light.png" alt="Main window with the connection tree and the welcome panel" width="720" />
+<img src="https://raw.githubusercontent.com/Simper007/asbrux-cm/master/screenshots/main-dark.png" alt="Main window with the asbru-dark theme" width="720" />
 
 ### Features
 
@@ -23,11 +33,13 @@
 - Local and global variables, eg.: write down a password once, use it ANY where, centralizing its modification for faster changes! use them for:
     - password vault
     - reusing connection strings
-- Seamless Gnome/Gtk integration
+- Themes including a full-window dark theme; the default theme follows the
+  system light/dark palette
+- Interface language selection with Russian and Italian translations
 - Tray icon for 'right button' quick launching of managed connections. Screenshots and statistics.
-- DEB, RPM and .TAR.GZ packages available
+- DEB, RPM and AppImage packages available
 
-### Frequenty Asked Questions
+### Frequently Asked Questions
 
 - Why did you call that project "AsbruX" ?
 
@@ -38,12 +50,12 @@
     Yes.
   
     As [David Torrejon Vaquerizas](https://github.com/perseo22), the author of PAC Manager, could not find time, for some reasons that we respect, to continue the work on his project and was not open for external contributions ([see this](https://github.com/perseo22/pacmanager/issues/57)), a fork was needed to ensure the future and give the opportunity to the community to take over.
-  
+
 More questions can be found on the [dedicated project wiki page](https://github.com/asbru-cm/asbru-cm/wiki/Frequently-Asked-Questions).
 
 ### License
 
-AsbruX Connection Manager is licensed under the GNU General Public License version 3 <http://www.gnu.org/licenses/gpl-3.0.html>.  A full copy of the license can be found in the [LICENSE](https://github.com/Simper007/asbrux-cm/blob/master/LICENSE) file.
+AsbruX Connection Manager is licensed under the GNU General Public License version 3 or later <http://www.gnu.org/licenses/gpl-3.0.html>. A full copy of the license can be found in the [LICENSE](https://github.com/Simper007/asbrux-cm/blob/master/LICENSE) file; the copyright holders are listed in the [COPYRIGHT](https://github.com/Simper007/asbrux-cm/blob/master/COPYRIGHT) file.
 
 ### Packages
 

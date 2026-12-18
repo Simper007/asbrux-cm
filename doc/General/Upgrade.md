@@ -8,66 +8,43 @@
 
 ## Software
 
-### Official packages
+### Packages of the fork
 
-If you installed AsbruX Connection Manager from our packages prepared for most of the popular distributions, you simply need to upgrade or downgrade the package according to the procedure of your favorite distribution.
+Version **1.0.0** is the first release of this fork, so upgrade and downgrade
+only become relevant once the next release appears. The packages are published
+on [GitHub Releases](https://github.com/Simper007/asbrux-cm/releases):
 
-For Debian-based distributions, it would typically be:
-
-```
-sudo apt-get update
-sudo apt-get install --only-upgrade asbrux-cm
-```
-
-to downgrade to a specific version:
+- Debian / Ubuntu:
 
 ```
-sudo apt-get install asbrux-cm=6.1.2
+sudo apt install ./asbrux-cm_<version>_all.deb
 ```
 
-to list all past versions available for your distribution, you can typically use:
+- RPM-based distributions, including Alt Linux 11.4 (the target platform):
 
 ```
-apt-cache madison asbrux-cm
+sudo dnf install ./asbrux-cm-<version>-1.noarch.rpm
 ```
 
-For Fedora-based distributions, it would typically be:
+- Any distribution (portable): replace the previous `AsbruX-CM.AppImage`.
 
-```
-sudo dnf update asbrux-cm -y
-```
-
-to downgrade to a specific version:
-
-```
-sudo dnf install asbrux-cm-6.0.4-1.fc31
-```
-
-to list all past versions available for your distribution, you can typically use:
-
-```
-dnf --showduplicate list asbrux-cm
-```
+The installed command is `asbrux-cm` and the configuration directory
+`~/.config/asbru` is shared with the original project, so an existing upstream
+6.4.1 profile continues to work with this fork without migration.
 
 ### Manually from sources
 
-If you installed AsbruX Connection Manager manually from our git repository, you will need to pull the desired versions to your local copy.
-
-Here is an example to upgrade to version 6.2:
+If you installed AsbruX Connection Manager manually from the git repository,
+pull the desired version to your local copy. Here is an example to switch to
+the first release:
 
 ```
 $ cd /path/to/asbrux-cm
 $ git fetch --tags
-$ git checkout 6.2.0
+$ git checkout v1.0.0
 ```
 
-To downgrade to a previous version:
-
-```
-$ git checkout 6.1.1
-```
-
-To get back to latest version (that might not be released):
+To get back to the latest development version:
 
 ```
 $ git checkout master

@@ -1,4 +1,12 @@
 # What's new about AsbruX Connection Manager ?
+
+!!! note "Historical upstream news"
+    The entries below describe the history of the original Ásbrú Connection
+    Manager project (versions up to 6.4.1) and are kept for reference. News of
+    this fork is published in
+    [CHANGELOG.md](https://github.com/Simper007/asbrux-cm/blob/master/CHANGELOG.md)
+    and on the [GitHub releases page](https://github.com/Simper007/asbrux-cm/releases).
+
 Here you can find important news on the project
 
 ## 12.04.2020
