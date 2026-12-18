@@ -1,0 +1,9 @@
+# Shell scripts and extension-less executables must keep LF line endings so
+# they run unchanged from Linux/WSL checkouts and CI (CRLF breaks shebangs,
+# `bash script.sh`, make-invoked rules and bash completions).
+*.sh text eol=lf
+debian/rules text eol=lf
+debian/tests/* text eol=lf
+asbrux-cm text eol=lf
+lib/asbru_conn text eol=lf
+res/asbru_bash_completion text eol=lf
