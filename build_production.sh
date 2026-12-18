@@ -105,6 +105,7 @@ tar -cpf "${BUILD_DIR}/${PRODUCT}_${UPSTREAM_VERSION}.orig.tar" \
     --exclude "*.deb" \
     --exclude "*.rpm" \
     --exclude "*.tar.xz" \
+    --exclude "*.tar.gz" \
     --exclude "*.dsc" \
     --exclude "*.build" \
     --exclude "*.changes" \
