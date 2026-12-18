@@ -2,6 +2,20 @@
 
 [<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
 
+**О программе на русском.** AsbruX Connection Manager — свободный менеджер
+удалённых подключений и терминальных сессий:
+
+- подключайтесь по SSH, Telnet, RDP, VNC и другим протоколам, храните списки
+  хостов и группируйте соединения в дерево;
+- автоматизируйте повторяющиеся задачи и открывайте несколько сессий в
+  вкладках;
+- построен на GTK 3 и VTE 2.91, в сессиях Wayland работает через XWayland;
+- целевая платформа первого релиза — ALT Linux 11.4 с KDE Plasma;
+- независимое ответвление проекта [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm),
+  лицензия — GNU GPL версии 3 или позднее.
+
+*Далее — полная документация на английском языке.*
+
 **AsbruX Connection Manager (AsbruX-CM)** is an independent fork of
 [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm): a user interface
 that helps organize remote terminal sessions and automate repetitive tasks.
