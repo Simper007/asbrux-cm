@@ -1,0 +1,191 @@
+# AsbruX Connection Manager — ALT Linux (p11) package spec.
+#
+# STATUS: not tested on an ALT Linux system yet (no ALT build environment
+# was available while preparing 1.0.0). All dependency package names below
+# were verified against the p11/branch package listings on ftp.altlinux.org
+# on 2026-12-18; pure-Perl modules live in the noarch repository, XS/compiled
+# ones in x86_64, and both are pulled in by name.
+#
+# Build a smoke package with dist/alt/build_alt.sh (plain rpmbuild) or feed
+# this spec through the regular ALT gear/hasher workflow.
+%{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
+%{!?_version:%global _version 1.0.0}
+%{!?_release:%global _release alt1}
+
+Name:       asbrux-cm
+Version:    %{_version}
+Release:    %{_release}
+Summary:    A user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+License:    GPLv3+
+URL:        https://github.com/Simper007/asbrux-cm
+Source0:    asbrux-cm-%{_version}.tar.gz
+BuildArch:  noarch
+# ALT's rpm does not resolve perl(...) virtual provides for us, so the
+# dependencies below are real ALT package names (verified in p11/branch).
+Autoreq:    no
+
+# --- Perl runtime -----------------------------------------------------------
+# perl-base carries /usr/bin/perl and the core modules used by the app
+# (Carp, Storable, Time::HiRes, Data::Dumper, MIME::Base64, POSIX, Socket,
+# IO::Socket, IO::Handle, Sys::Hostname, FindBin, Exporter, File::Basename,
+# File::Copy, Getopt::Long). Encode is a separate package in ALT.
+Requires:   perl-base
+Requires:   perl-Encode
+Requires:   perl-Gtk3
+Requires:   perl-Gtk3-SimpleList
+Requires:   perl-Glib
+Requires:   perl-Pango
+Requires:   perl-YAML
+Requires:   perl-YAML-LibYAML
+Requires:   perl-Expect
+Requires:   perl-IO-Tty
+Requires:   perl-IO-Socket-SSL
+Requires:   perl-Net-SSLeay
+Requires:   perl-Net-Ping
+Requires:   perl-Net-DBus
+Requires:   perl-Net-ARP
+Requires:   perl-OSSP-uuid
+Requires:   perl-XML-Parser
+Requires:   perl-Locale-gettext
+Requires:   perl-File-Which
+Requires:   perl-Crypt-CBC
+Requires:   perl-Crypt-PBKDF2
+Requires:   perl-Crypt-Blowfish
+Requires:   perl-Crypt-Rijndael
+# CryptX provides Crypt::Cipher::AES (PACCrypto, KeePass)
+Requires:   perl-CryptX
+Requires:   perl-Compress-Raw-Zlib
+Requires:   perl-Digest-SHA
+# NOTE: Socket6 is intentionally absent — PACNetworking.pm replaced it with
+# the core Socket module. Cairo is unused by this fork as well.
+
+# --- GUI runtime ------------------------------------------------------------
+Requires:   libgtk+3
+# Gtk-3.0 / Vte-2.91 typelibs for GI introspection (PACVte, Gtk3::Builder)
+Requires:   libgtk+3-gir
+Requires:   libvte3
+Requires:   libvte3-gir
+Requires:   icon-theme-adwaita
+Requires:   librsvg
+Requires:   xdg-desktop-portal
+Requires:   libcanberra-gtk3
+
+# --- External tools ---------------------------------------------------------
+Requires:   bash
+Requires:   openssh-clients
+# ALT's nmap package provides /usr/bin/ncat (port forwarding helper)
+Requires:   nmap
+
+Recommends: keepassxc
+Recommends: fonts-ttf-google-noto-emoji
+Recommends: wl-clipboard
+# Tray icon on SNI-capable desktops; the app falls back to Gtk3::StatusIcon
+Suggests:   libayatana-appindicator3-gir
+Suggests:   libappindicator-gtk3
+Suggests:   freerdp3
+Suggests:   rdesktop
+Suggests:   tigervnc
+Suggests:   telnet
+Suggests:   mosh
+
+# BuildRequires are skipped when smoke-building on non-ALT systems
+# (build_alt.sh passes --define 'skip_br 1'); on ALT/gear they are enforced.
+%if 0%{!?skip_br:1}
+BuildRequires: pkgconfig
+BuildRequires: bash-completion
+BuildRequires: desktop-file-utils
+%endif
+
+%description
+AsbruX Connection Manager is a user interface that helps organizing remote terminal sessions and automating repetitive tasks.
+This independent fork targets ALT Linux with KDE Plasma; it is GTK 3 based
+(VTE 2.91) and runs through XWayland on Wayland sessions.
+
+%prep
+%setup -q -n asbrux-cm-%{_version}
+sed -ri -e "s|\\\$RealBin[ ]*\.[ ]*'|'%{_datadir}/%{name}/lib|g" lib/asbru_conn
+sed -ri -e "s|\\\$RealBin,|'%{_datadir}/%{name}/lib',|g" lib/asbru_conn
+sed -ri -e "s|\\\$RealBin/\.\./|%{_datadir}/%{name}/|g" lib/asbru_conn
+sed -ri -e "s|\\\$RealBin/|%{_datadir}/%{name}/lib/|g" lib/asbru_conn
+find . -not -path './utils/*' -type f -exec sed -i \
+  -e "s|\$RealBin[ ]*\.[ ]*'|'%{_datadir}/%{name}|g" \
+  -e 's|"\$RealBin/|"%{_datadir}/%{name}/|g' \
+  -e 's|/\.\.\(/\)|\1|' \
+  '{}' \+
+
+
+%build
+
+
+%check
+desktop-file-validate res/asbrux-cm.desktop
+
+
+%install
+rm -rf %{buildroot}
+mkdir -p %{buildroot}%{_mandir}/man1
+mkdir -p %{buildroot}%{_bindir}
+mkdir -p %{buildroot}%{_datadir}/%{name}/lib
+mkdir -p %{buildroot}%{_datadir}/%{name}/res
+mkdir -p %{buildroot}%{_datadir}/%{name}/utils
+mkdir -p %{buildroot}%{_datadir}/applications
+mkdir -p %{buildroot}%{_datadir}/metainfo
+mkdir -p %{buildroot}%{_bashcompletiondir}
+mkdir -p %{buildroot}%{_datadir}/icons/hicolor/24x24/apps
+mkdir -p %{buildroot}%{_datadir}/icons/hicolor/64x64/apps
+mkdir -p %{buildroot}%{_datadir}/icons/hicolor/256x256/apps
+mkdir -p %{buildroot}%{_datadir}/icons/hicolor/scalable/apps
+
+install -m 755 asbrux-cm %{buildroot}/%{_bindir}/%{name}
+
+cp -a res/asbrux-cm.desktop %{buildroot}/%{_datadir}/applications/%{name}.desktop
+cp -a res/asbrux-cm.1 %{buildroot}/%{_mandir}/man1/%{name}.1
+cp -a res/asbru_bash_completion %{buildroot}/%{_bashcompletiondir}/%{name}
+cp -a res/org.asbru.cm.appdata.xml %{buildroot}/%{_datadir}/metainfo/
+
+# Copy the icons over to /usr/share/icons/
+cp -a res/asbru-logo-24.png %{buildroot}/%{_datadir}/icons/hicolor/24x24/apps/%{name}.png
+cp -a res/asbru-logo-64.png %{buildroot}/%{_datadir}/icons/hicolor/64x64/apps/%{name}.png
+cp -a res/asbru-logo-256.png %{buildroot}/%{_datadir}/icons/hicolor/256x256/apps/%{name}.png
+cp -a res/asbru-logo.svg %{buildroot}/%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
+
+# Copy the remaining resources and libraries
+# Copy the whole res tree: themes, icons, the default configuration and the
+# compiled translations (res/locale/<lang>/LC_MESSAGES/asbru-cm.mo).
+cp -ar res/. %{buildroot}/%{_datadir}/%{name}/res/
+cp -a lib/* %{buildroot}/%{_datadir}/%{name}/lib/
+cp -a utils/*.pl %{buildroot}/%{_datadir}/%{name}/utils/
+
+%files
+%doc README.md
+%license LICENSE COPYRIGHT
+%{_mandir}/man1/%{name}*
+%{_datadir}/metainfo/org.asbru.cm.appdata.xml
+%{_datadir}/%{name}/
+%{_datadir}/applications/%{name}.desktop
+%{_datadir}/icons/hicolor/*/apps/%{name}.*
+%{_bashcompletiondir}/%{name}*
+%{_bindir}/%{name}*
+
+
+%post
+/bin/touch --no-create %{_datadir}/icons/hicolor &>/dev/null || :
+
+
+%postun
+if [ $1 -eq 0 ] ; then
+    /bin/touch --no-create %{_datadir}/icons/hicolor &>/dev/null
+    /usr/bin/gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
+fi
+
+
+%posttrans
+/usr/bin/gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
+
+
+%changelog
+* Fri Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt1
+- Первая версия AsbruX Connection Manager 1.0.0: независимое ответвление
+  Asbru CM 6.4.1 с целевой платформой ALT Linux 11.4 (KDE Plasma,
+  GTK 3, VTE 2.91, XWayland); переименование в asbrux-cm, переводы
+  ru/it, тёмная тема, исправления RDP/VNC, AppStream metainfo

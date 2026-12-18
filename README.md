@@ -152,12 +152,15 @@ ASBRU_DISABLE_COSMIC=1        # disable the optional Cosmic desktop integration
 
 ```bash
 ./make_debian.sh              # DEB package in the repository root
-bash dist/rpm/build_rpm.sh    # RPM package under dist/rpm/RPMS/
+bash dist/rpm/build_rpm.sh    # RPM package under dist/rpm/build/RPMS/
 bash dist/appimage/make_appimage.sh   # containerized AppImage build
+bash dist/alt/build_alt.sh    # ALT Linux RPM (smoke build)
 ```
 
 The GitHub Actions workflow `.github/workflows/build-packages.yml` builds all
-three formats on a `v*` tag and attaches them to the release.
+three formats on a `v*` tag and attaches them to the release. The ALT Linux
+package (`dist/alt/`) is built manually with `build_alt.sh`; its spec has not
+been tested on an ALT Linux system yet.
 
 ## Testing
 
