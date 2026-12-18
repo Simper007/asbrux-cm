@@ -95,7 +95,7 @@ clients for the connection methods you use (OpenSSH, telnet, ftp, `xfreerdp` or
 sudo apt update
 sudo apt install -y perl libgtk3-perl libvte-2.91-0 gir1.2-vte-2.91 \
     libyaml-perl libyaml-libyaml-perl libexpect-perl libnet-arp-perl \
-    libnet-ping-perl libossp-uuid-perl libsocket6-perl libxml-parser-perl \
+    libnet-ping-perl libossp-uuid-perl libxml-parser-perl \
     libcrypt-cbc-perl libcrypt-cipher-aes-perl libcrypt-blowfish-perl \
     libcrypt-pbkdf2-perl libnet-dbus-perl libnet-ssleay-perl openssh-client
 ```
