@@ -17,6 +17,9 @@ jobs:
       actions: write   # upload build artifacts
     runs-on: ubuntu-latest
     strategy:
+      # A failure in one leg must not cancel the other: the podman leg only
+      # verifies the containerized build, the release feeds off the docker leg.
+      fail-fast: false
       matrix:
         container_engine: [docker, podman]
     steps:
@@ -28,6 +31,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y podman
+          # Rootless podman needs subuid/subgid mappings for the current user.
+          RUNNER_USER="$(id -un)"
+          grep -q "^${RUNNER_USER}:" /etc/subuid || sudo usermod --add-subuids 100000-165535 "${RUNNER_USER}" || true
+          grep -q "^${RUNNER_USER}:" /etc/subgid || sudo usermod --add-subgids 100000-165535 "${RUNNER_USER}" || true
 
       - name: Install build deps (Debian/RPM)
         run: |
@@ -52,9 +59,21 @@ jobs:
           ls -1 dist/rpm/build/RPMS/*/*.rpm || true
 
       - name: Build AppImage (containerized)
+        env:
+          # Pin the engine per matrix leg: docker is preinstalled on the runners,
+          # so auto-detection would silently build both legs with docker.
+          CONTAINER_ENGINE: ${{ matrix.container_engine }}
         run: |
-          if command -v docker >/dev/null 2>&1; then ENGINE=docker; elif command -v podman >/dev/null 2>&1; then ENGINE=podman; else echo 'no engine' && exit 0; fi
-          bash dist/appimage/make_appimage.sh
+          # Retry once or twice: a transient network hiccup during the
+          # containerized build should not fail the whole leg; container layers
+          # are cached between attempts, so retries are cheap.
+          ok=0
+          for attempt in 1 2 3; do
+            if bash dist/appimage/make_appimage.sh; then ok=1; break; fi
+            echo "AppImage build attempt ${attempt} failed" >&2
+            sleep 10
+          done
+          [ "$ok" -eq 1 ] || exit 1
           ls -1 dist/appimage/build/*.AppImage dist/release/*.AppImage 2>/dev/null || true
 
       - name: Upload artifacts
@@ -77,6 +96,10 @@ jobs:
       contents: write  # create the GitHub release and attach the assets
       actions: read    # download build artifacts
     needs: build
+    # The podman leg only verifies the containerized build; a failure there must
+    # not block the release. If the docker leg failed, the artifact download
+    # below fails and no release is created.
+    if: always() && needs.build.result != 'cancelled' && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts (docker leg only)

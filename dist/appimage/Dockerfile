@@ -94,6 +94,14 @@ RUN wget -O glibc-i18n.apk "https://github.com/sgerrand/alpine-pkg-glibc/release
 
 RUN /usr/glibc-compat/bin/localedef -i en_US -f UTF-8 en_US.UTF-8 || true
 
+# Unpack appimagetool once, at build time. Launching an AppImage needs FUSE,
+# which is not available inside the build/run containers (the podman leg runs
+# unprivileged). The unpacked AppRun execs the statically linked appimagetool
+# binary and prefers the bundled mksquashfs, so no FUSE and no extra system
+# packages are required. Placed after the glibc setup so the runtime has a
+# complete environment.
+RUN ./appimagetool-x86_64.AppImage --appimage-extract
+
 #RUN apk add gcompat
 
 FROM appimage-tools AS appimage-assembler

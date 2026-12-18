@@ -80,4 +80,6 @@ if [ -x /usr/bin/gtk-update-icon-cache ]; then
     done
 fi
 
-ARCH=x86_64 LD_LIBRARY_PATH="/usr/glibc-compat/lib64:/usr/glibc-compat/lib" /appimagetool-x86_64.AppImage /var/appimage-dir AsbruX-CM.AppImage
+# Use the build-time-extracted appimagetool: the .AppImage itself needs FUSE,
+# which is not available inside the container.
+ARCH=x86_64 LD_LIBRARY_PATH="/usr/glibc-compat/lib64:/usr/glibc-compat/lib" /squashfs-root/AppRun /var/appimage-dir AsbruX-CM.AppImage

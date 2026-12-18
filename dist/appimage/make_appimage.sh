@@ -11,15 +11,23 @@ IFS=$'\n\t'
 # Too much output can't hurt, it's Bash.
 set -x
 
-# Select container engine: prefer docker, fallback to podman
-ENGINE=""
-if command -v docker >/dev/null 2>&1; then
-	ENGINE="docker"
-elif command -v podman >/dev/null 2>&1; then
-	ENGINE="podman"
+# Select container engine: CONTAINER_ENGINE override wins (CI pins it per
+# matrix leg); otherwise prefer docker, fallback to podman.
+ENGINE="${CONTAINER_ENGINE:-}"
+if [ -n "$ENGINE" ]; then
+	if ! command -v "$ENGINE" >/dev/null 2>&1; then
+		echo "Error: CONTAINER_ENGINE='$ENGINE' is set but '$ENGINE' was not found in PATH." >&2
+		exit 1
+	fi
 else
-	echo "Error: neither docker nor podman found in PATH. Install one to build AppImage." >&2
-	exit 1
+	if command -v docker >/dev/null 2>&1; then
+		ENGINE="docker"
+	elif command -v podman >/dev/null 2>&1; then
+		ENGINE="podman"
+	else
+		echo "Error: neither docker nor podman found in PATH. Install one to build AppImage." >&2
+		exit 1
+	fi
 fi
 
 echo "Using container engine: $ENGINE" >&2
