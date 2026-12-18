@@ -3957,7 +3957,7 @@ sub _showAboutWindow {
             . _t("This program is free software: you can redistribute it and/or modify\nit under the terms of the GNU General Public License as published by\nthe Free Software Foundation, either version 3 of the License, or\n(at your option) any later version.") . "\n\n"
             . _t("This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details.") . "\n\n"
             . _t("You should have received a copy of the GNU General Public License\nalong with this program.  If not, see <http://www.gnu.org/licenses/>.") . "\n\n"
-            . _t('Modern SSH/Telnet connection manager optimized for PopOS 24.04 & Wayland') . "\n"
+            . _t('Connection manager for Alt Linux 11.4 with KDE Plasma; GTK3, Wayland via XWayland') . "\n"
             . _t('GitHub: https://github.com/Simper007/asbrux-cm') . "\n"
             . _t('Features: KeePassXC integration, session recording, modern UI themes')
         );
@@ -4842,8 +4842,10 @@ sub _updateGUIWithUUID {
           my $welcome = sprintf(_t(qq|
 🌟 Welcome to %s v%s! 🌟
 
-🚀 Modern SSH/Telnet Connection Manager
-    Optimized for PopOS 24.04 & Wayland environments
+🔗 AsbruX Connection Manager
+    Independent fork of Ásbrú Connection Manager
+    Target platform: Alt Linux 11.4 with KDE Plasma
+    GTK3 + VTE 2.91; Wayland sessions via XWayland
 
 ┌─────────────────────────────────────────────────────────────┐
 │ 🔗 Quick Start Guide                                       │
@@ -4863,21 +4865,21 @@ sub _updateGUIWithUUID {
 │ 🌐 Resources & Support                                     │
 └─────────────────────────────────────────────────────────────┘
 
-🔗 This Fork: https://github.com/Simper007/asbrux-cm
-📖 Original Project: https://asbru-cm.net
-💡 Documentation: Full guides available online
+🔗 Repository: https://github.com/Simper007/asbrux-cm
+📖 Upstream project: https://asbru-cm.net
+💡 Documentation: See doc/ and the repository wiki
 🐛 Issues: Report bugs on GitHub
 
 ┌─────────────────────────────────────────────────────────────┐
 │ ✨ Key Features                                           │
 └─────────────────────────────────────────────────────────────┘
 
-🔐 Secure connection management with KeePassXC integration
-🖼️  Screenshot capture and session recording
+🔐 KeePassXC password manager integration
+🖼️  Screenshot capture and session logging
 📊 Connection statistics and usage tracking
-🎨 Modern UI with dark/light theme support
-🌍 Multi-protocol support (SSH, Telnet, RDP, VNC)
-⚡ Fast connection clustering and automation
+🎨 Built-in themes and system theme support
+🌍 Protocol support (SSH, Telnet, RDP, VNC, SFTP, FTP and more)
+⚡ Connection clusters, Expect automation, Wake On LAN
 
 Start exploring by expanding 'My Connections' in the tree! 🎯
 |), $APPNAME, $APPVERSION);
