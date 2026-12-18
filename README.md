@@ -185,3 +185,14 @@ Issues and pull requests specific to this fork are welcome in the
 [issue tracker](https://github.com/Simper007/asbrux-cm/issues). For general
 feature requests, please consider contributing to the
 [upstream project](https://github.com/asbru-cm/asbru-cm).
+
+## 🎨 Logo
+
+The logo is a rainbow river-road woven from connection cables. AsbruX carries
+on the name Ásbrú — in Norse mythology Bifröst, the rainbow bridge linking
+Asgard and Midgard. Here the bridge of the gods is rebuilt as a network: the
+cables become the rainbow of Bifröst, carrying sessions between hosts the way
+the bridge once carried travellers between worlds.
+
+Logo assets are used under the project's GPLv3 license with attribution to the
+original authors.
