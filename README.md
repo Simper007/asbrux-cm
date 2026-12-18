@@ -1,181 +1,167 @@
-# AsbruX Connection Manager — Modernized Fork
+# AsbruX Connection Manager
 
-[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm/tree/master)
+[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
 
-## A free and open-source connection manager (updated for modern Linux and Wayland)
+**AsbruX Connection Manager (AsbruX-CM)** is an independent fork of
+[Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm): a user interface
+that helps organize remote terminal sessions and automate repetitive tasks.
 
-> Note: This is a modernized fork of the original [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm) project, updated for modern Linux distributions. The application uses GTK3; Wayland sessions are supported through XWayland for terminal embedding.
+- **Target platform:** Alt Linux 11.4 with KDE Plasma. It also runs on any other
+  distribution that provides GTK 3, VTE 2.91 and XWayland.
+- **GUI toolkit:** GTK 3 with the VTE 2.91 terminal widget. GTK 4 is not used and
+  not supported.
+- **Wayland:** sessions run through XWayland (`GDK_BACKEND=x11`), so terminal and
+  RDP window embedding works on Wayland compositors as well.
+- **License:** GNU GPL version 3 or later. See [LICENSE](LICENSE) and
+  [COPYRIGHT](COPYRIGHT).
 
-AsbruX Connection Manager (AsbruX-CM) is a user interface that helps organize remote terminal sessions and automate repetitive tasks.
+> Note: 1.0.0 is the first release of this fork. The application is based on the
+> upstream Ásbrú Connection Manager 6.4.1 codebase; everything the fork adds on
+> top of it is listed in [CHANGELOG.md](CHANGELOG.md). Internal identifiers
+> (`~/.config/asbru`, `ASBRU_*` variables, `PAC*` modules, `/usr/share/asbru`)
+> are unchanged from upstream, so existing profiles keep working.
 
-> Motivation / Case study: The background and reasons behind this modernization are described here —
-> https://builder.aws.com/content/31O9whqNkNVmcFCTX7Uce1q5vTu/the-asbru-and-kirodev-case-study
+## Screenshots
 
-<img width="3840" height="2160" alt="KDE Tumbleweed" src="https://github.com/user-attachments/assets/ece61534-feec-4962-b299-cfaad370a0c4" />
-<img width="3840" height="2160" alt="KDE Tumbleweed Dark Keepass" src="https://github.com/user-attachments/assets/90c32163-f3a9-40d3-b41b-18991161c2bf" />
+Captured with a demo profile (connections on `.example.invalid` hosts) in a
+Wayland session through XWayland. The target platform Alt Linux 11.4 with KDE
+Plasma runs the same GTK 3 application through XWayland.
 
-## ✅ Tested environments (up front)
+![Main window: connection tree and welcome panel (light theme)](screenshots/main-light.png)
 
-- openSUSE Tumbleweed (20250727)
-  - Kernel: 6.15.8-1-default x86_64
-  - Desktop: KDE Plasma on Wayland (XDG_SESSION_TYPE=wayland)
-  - Perl: 5.42.0
-  - Tooling: rpmbuild 4.20.1, appimagetool (continuous), podman 5.6.0
+![Main window with the asbru-dark theme](screenshots/main-dark.png)
 
-- PopOS 24.04 LTS
-  - Desktop: COSMIC on Wayland
-  - RDP embedding verified under Wayland/Xwayland
+![Preferences dialog](screenshots/preferences.png)
 
-Connection tests and UI smoke checks were executed; protocol mocks are skipped if Test::MockObject is missing. See `RELEASE_NOTES_1.0.0.md` for highlights and full change log.
+![Connection editor](screenshots/edit-connection.png)
 
-## 📦 Installation
+## Installation
 
-### AppImage (recommended for any distro)
+### AppImage (portable, any distribution)
+
 ```bash
 wget https://github.com/Simper007/asbrux-cm/releases/latest/download/AsbruX-CM.AppImage
 chmod +x AsbruX-CM.AppImage
 ./AsbruX-CM.AppImage
 ```
 
-### PopOS / Ubuntu (DEB)
-1) Download the .deb from Releases:
-   https://github.com/Simper007/asbrux-cm/releases
+### Debian / Ubuntu (DEB)
 
-2) Install with apt (auto-resolves dependencies):
 ```bash
-sudo apt install ./asbrux-cm_<version>_all.deb
+sudo apt install ./asbrux-cm_1.0.0-1_all.deb
+# or, to resolve dependencies afterwards:
+sudo dpkg -i asbrux-cm_1.0.0-1_all.deb || sudo apt -f install
 ```
 
-Alternative (dpkg then fix deps):
+### RPM-based distributions
+
 ```bash
-sudo dpkg -i asbrux-cm_<version>_all.deb || sudo apt -f install
+sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
 ```
 
-### openSUSE / RPM-based (RPM)
-```bash
-wget https://github.com/Simper007/asbrux-cm/releases/download/v1.0.0/asbrux-cm-1.0.0-1.noarch.rpm
-sudo zypper install ./asbrux-cm-1.0.0-1.noarch.rpm   # or: sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
-```
+On Alt Linux 11.4 the same RPM format is used; install it with `apt-get`/`rpm`
+or run the application from source as described below.
 
-For other distros, grab assets from the latest Release page:
-https://github.com/Simper007/asbrux-cm/releases
+All packages are published on the
+[releases page](https://github.com/Simper007/asbrux-cm/releases).
 
 ### From source
+
 ```bash
 git clone https://github.com/Simper007/asbrux-cm.git
 cd asbrux-cm
 ./asbrux-cm
 ```
 
-#### Dependencies (Ubuntu/Debian)
+The application needs Perl with the GTK 3 and VTE 2.91 bindings, plus the usual
+clients for the connection methods you use (OpenSSH, telnet, ftp, `xfreerdp` or
+`rdesktop`, `vncviewer`, …). On Debian/Ubuntu the development packages are:
+
 ```bash
 sudo apt update
-sudo apt install -y perl libgtk3-perl libvte-2.91-0 libvte-2.91-dev \
-    libyaml-libyaml-perl libjson-xs-perl libnet-dbus-perl
+sudo apt install -y perl libgtk3-perl libvte-2.91-0 gir1.2-vte-2.91 \
+    libyaml-libyaml-perl libjson-xs-perl libnet-dbus-perl libcrypt-cbc-perl \
+    libcrypt-blowfish-perl libexpect-perl libossp-uuid-perl
 ```
 
-## 🏗️ Building Packages
+## Features
 
-### Debian Package
+- Connection tree with groups, favourites and clusters; tabbed and windowed
+  terminals; Wake On LAN; proxy support (including SOCKS).
+- Connection methods: SSH, Telnet, RDP (`xfreerdp`/`rdesktop`), VNC
+  (`vncviewer`/TigerVNC), SFTP, FTP, serial (`cu`), mosh, remote-tty, IBM 3270,
+  WebDAV and generic commands; local shell.
+- Scripting and automation: pre/post connection local commands, macros,
+  conditional execution via Expect (tunnels, chains, certificates).
+- KeePassXC database (.kdbx) integration for credentials.
+- Local and global variables with substitution in connection data and macros.
+- Themes, including a full-window `asbru-dark` theme; the `default` theme
+  follows the system light/dark palette.
+- Interface language selection with Russian and Italian translations.
+- Tray icon with quick launch, statistics and screenshots panes.
+- Keybinding editor for GUI and terminal actions.
+- DEB, RPM and AppImage packages built by the release workflow.
+
+## Wayland and RDP embedding
+
+The application is GTK 3. On a Wayland session it runs through XWayland, which
+keeps the `GtkSocket`-based window embedding working:
+
+- The real X11 window ID of the socket is passed to `xfreerdp /parent-window:`,
+  so the remote desktop is embedded into the AsbruX tab instead of opening a
+  detached window.
+- FreeRDP 2.x and 3.x are both supported; legacy command-line switches saved in
+  connections are translated to the FreeRDP 3 syntax automatically.
+- `rdesktop` works for connectivity; use `xfreerdp` for embedding.
+
+Embedding was verified end-to-end in a WSLg/Wayland session (application under
+XWayland, `xfreerdp` reparented into the tab). No Alt Linux 11.4 test runs are
+claimed for this release; the target platform is chosen for its KDE Plasma
+Wayland session, which uses the same XWayland path.
+
+## Environment variables
+
 ```bash
-./make_debian.sh
-# Produces asbrux-cm_<version>_all.deb
+ASBRU_CFG=/path/to/config     # configuration directory (default ~/.config/asbru)
+ASBRU_DEBUG=1                 # debug output
+ASBRU_DEBUG_STACK=1           # include stack traces in debug output
+ASBRU_FORCE_ICON_RESCAN=1     # force internal icon theme directory rescan
+ASBRU_UI_LANG=ru              # interface language override
+ASBRU_FORCE_DARK=1            # force dark palette detection on/off
 ```
 
-### RPM Package
-```bash
-bash dist/rpm/build_rpm.sh
-ls dist/rpm/build/RPMS/noarch/*.rpm
-```
-
-## 🌟 Features
-
-- **Connection Management**: Simple GUI to manage/launch connections to remote machines
-- **Scripting Support**: Automation capabilities similar to SecureCRT
-- **Multiple Protocols**: SSH, RDP, VNC, Telnet, and more
-- **KeePassXC Integration**: Secure password management
-- **Cluster Connections**: Manage multiple connections simultaneously
-- **Wake On LAN**: Remote machine wake-up capabilities
-- **Tabbed Interface**: Organized workspace with tab management
-- **Proxy Support**: Connect through proxy servers
-- **Variables System**: Local and global variables for password management
-
-### ✅ Tested Protocol Coverage
-- SSH, Telnet, SFTP: containerized linuxserver/openssh-server and utility checks
-- GUI (VNC-like): linuxserver/webtop for end-to-end GUI readiness
-- RDP: linuxserver/rdesktop for connectivity; xfreerdp recommended for embedding
-
-Comprehensive protocol and app-level E2E tests run headlessly and validate connection success via stdout control markers.
-
-## 🐛 Environment Variables
+## Building packages
 
 ```bash
-ASBRU_DEBUG=1                # Enable debug output with emoji logging 🔍🚀📡✅
-ASBRU_DEBUG_STACK=1          # Include stack traces
-ASBRU_FORCE_XFREERDP=1       # Force xfreerdp usage on Wayland (auto-enabled)
-ASBRU_FORCE_ICON_RESCAN=1    # Force icon theme rescan
+./make_debian.sh              # DEB package in the repository root
+bash dist/rpm/build_rpm.sh    # RPM package under dist/rpm/RPMS/
+bash dist/appimage/make_appimage.sh   # containerized AppImage build
 ```
 
-## 🪟 Wayland Embedding Support
+The GitHub Actions workflow `.github/workflows/build-packages.yml` builds all
+three formats on a `v*` tag and attaches them to the release.
 
-This fork includes **intelligent automatic Wayland embedding support** that **works perfectly**:
+## Testing
 
-- **✅ Automatic X11 Backend Switch**: When running on Wayland, the application automatically restarts with X11 backend for full embedding compatibility
-- **✅ Perfect RDP Embedding**: GtkSocket-based window embedding works flawlessly with both `xfreerdp` and `rdesktop` clients  
-- **✅ Zero Configuration**: No manual setup required - embedding works out of the box on both X11 and Wayland
-- **✅ Transparent Operation**: Users don't notice any difference - RDP connections embed seamlessly in tabs
-
-### Technical Implementation
-- **Smart Detection**: Detects Wayland using `$WAYLAND_DISPLAY` and `$XDG_SESSION_TYPE` environment variables
-- **Automatic Restart**: Forces `GDK_BACKEND=x11` and restarts application transparently on Wayland systems
-- **XID Generation**: Successfully generates X11 window IDs (e.g., `XID=52439778`) for perfect embedding
-- **Xwayland Integration**: Leverages existing Xwayland infrastructure for maximum compatibility
-
-### Proven Results  
-✅ **Tested Successfully**: RDP connections embed perfectly in tabs on PopOS 24.04 COSMIC + Wayland
-✅ **No Crashes**: Eliminated segmentation faults that occurred with pure Wayland GtkSocket usage  
-✅ **Full Functionality**: All RDP features work including clipboard, sound redirection, and dynamic resolution
-
-### RDP Client Compatibility
-- **✅ xfreerdp**: Perfect embedding with full GUI display in tabs
-  - Full Wayland/Xwayland compatibility
-  - Automatic parent-window embedding
-  - Dynamic resolution and features work perfectly
-- **✅ rdesktop**: Successful connections with functional SSL
-  - Establishes connections: "Connection established using SSL" ✅
-  - Successful authentication and protocol negotiation
-  - XID embedding working but visual display may be limited on Wayland
-  - Recommended for testing connectivity, use xfreerdp for production
-
-### Connection Examples
-**xfreerdp** (recommended):
-```
-xfreerdp /parent-window:52442142 /size:740x443 /bpp:24 /dynamic-resolution /u:'user' /v:server:3389
+```bash
+prove -Ilib t/lib/*.pl
 ```
 
-**rdesktop** (connectivity testing):
-```
-rdesktop -X 52442142 -g 740x443 -u 'user' -p 'password' server:3389
-# Results in: "Connection established using SSL" ✅
-```
+The suite covers the connection method modules, option round-trips, crypto and
+configuration helpers; GUI shell scripts under `t/gui/` need a real X display.
 
-## 📋 Additional compatibility notes
+## Original project and fork
 
-- Ubuntu 24.04 LTS
-- Wayland display server
-- GTK3 (GTK4 is not supported yet)
+This fork is based on the excellent work of the original
+[Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm) team. For the
+project history before 6.4.1 and for upstream development, see the
+[upstream documentation](https://docs.asbru-cm.net/).
 
-## 🔗 Original Project
+The AsbruX name builds on Ásbrú, the rainbow bridge of Norse tradition; the "X"
+marks this independent fork while keeping the original heritage. Logo assets are
+used under the project's GPLv3 license with attribution to the original authors.
 
-This fork is based on the excellent work of the original [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm) team. For the full project history, extensive documentation, and upstream development, please visit the original repository.
-
-## 🎨 Logo & Cultural Symbolism
-
-The AsbruX name evokes the rainbow bridge motif in Norse tradition. In Slavic and Ukrainian culture, the rainbow bridge (Калинів міст / Kalyniv Mist) symbolizes connection and resilience. This project embraces that universal symbolism of bridges—linking systems and people across distances.
-
-Logo assets are used under the project's GPLv3 license with attribution to the original authors.
-
-## 👥 Authors and copyright
+## Authors and copyright
 
 AsbruX-CM is an independent fork. Artem Naumov is the current maintainer of the
 fork, not a member of the original Ásbrú project team.
@@ -185,14 +171,13 @@ fork, not a member of the original Ásbrú project team.
 - Copyright © 2017-2022 Ásbrú Connection Manager team
 - Copyright © 2010-2016 David Torrejón Vaquerizas
 
-## 📄 License
+## License
 
-GPL-3.0 License - see [LICENSE](LICENSE) file for details.
+GPL-3.0-or-later License - see [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT).
 
-## 🤝 Contributing
+## Contributing
 
-Issues and pull requests specific to this modernization fork are welcome. For general feature requests, please consider contributing to the [upstream project](https://github.com/asbru-cm/asbru-cm).
-
-[license-badge]: https://img.shields.io/badge/License-GPL--3-blue.svg?style=flat
-[license-url]: LICENSE
-
+Issues and pull requests specific to this fork are welcome in the
+[issue tracker](https://github.com/Simper007/asbrux-cm/issues). For general
+feature requests, please consider contributing to the
+[upstream project](https://github.com/asbru-cm/asbru-cm).
