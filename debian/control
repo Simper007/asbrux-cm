@@ -3,7 +3,6 @@ Source: asbrux-cm
 Section: net
 Priority: optional
 Maintainer: Artem Naumov <simper@outlook.com>
-Uploaders: Artem Naumov <simper@outlook.com>
 Build-Depends: debhelper-compat (= 13), libgtk-3-dev, libvte-2.91-dev, gir1.2-gtk-3.0, gir1.2-vte-2.91
 Standards-Version: 4.6.2
 Rules-Requires-Root: no
