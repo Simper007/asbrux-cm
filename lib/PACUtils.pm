@@ -48,7 +48,6 @@ use Sys::Hostname;
 use Net::ARP;
 use Net::Ping;
 use YAML::XS;
-use OSSP::uuid;
 use Encode;
 use DynaLoader; # Required for PACTerminal and PACShell modules
 use File::Path qw(remove_tree);

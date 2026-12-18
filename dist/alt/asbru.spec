@@ -44,7 +44,7 @@ Requires:   perl-Net-SSLeay
 Requires:   perl-Net-Ping
 Requires:   perl-Net-DBus
 Requires:   perl-Net-ARP
-Requires:   perl-OSSP-uuid
+Requires:   perl-Data-UUID
 Requires:   perl-XML-Parser
 Requires:   perl-Locale-gettext
 Requires:   perl-File-Which
