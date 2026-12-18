@@ -7,8 +7,10 @@ SPEC=dist/rpm/asbru.spec
 WORK=dist/rpm
 TARBALL=$WORK/asbrux-cm-${VERSION}.tar.gz
 if [ ! -f "$TARBALL" ]; then
-  echo "Source tarball $TARBALL missing. Run tar creation step first." >&2
-  exit 1
+  # Create the source tarball from the committed tree; git archive keeps
+  # untracked build artifacts and local files out of the package.
+  echo "Source tarball $TARBALL missing; creating it from git HEAD ..."
+  git archive --format=tar --prefix="asbrux-cm-${VERSION}/" HEAD | gzip -n > "$TARBALL"
 fi
 RPMTOP=$(pwd)/dist/rpm/build
 mkdir -p $RPMTOP/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
