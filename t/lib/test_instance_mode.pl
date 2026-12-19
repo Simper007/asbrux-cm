@@ -92,4 +92,31 @@ is_deeply($cmd->(['--password=secret123']), ['show-conn', ''],
 is_deeply($cmd->(undef), ['show-conn', ''], 'undef argument -> show-conn');
 is_deeply($cmd->('start-shell'), ['show-conn', ''], 'non-array reference -> show-conn');
 
+###################################################################
+# _isHeadlessDiagnosticOpts
+#
+# Headless diagnostics must bypass the early remote exit so they keep
+# working while an instance is running.  Patterns mirror the handlers:
+# --dump-uuid needs a value, --list-uuids is exact.
+###################################################################
+
+ok( PACMain::_isHeadlessDiagnosticOpts(['--dump-uuid=abc-123']),
+    '--dump-uuid=uuid is headless' );
+ok( PACMain::_isHeadlessDiagnosticOpts(['--list-uuids']),
+    '--list-uuids is headless' );
+ok( PACMain::_isHeadlessDiagnosticOpts(['--no-splash', '--dump-uuid=x']),
+    'headless option found after noise' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(['--start-shell']),
+    '--start-shell is not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(['--edit-uuid=abc']),
+    '--edit-uuid is not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts([]),
+    'no options -> not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(undef),
+    'undef argument -> not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(['--dump-uuid']),
+    '--dump-uuid without value is not headless (handler requires =uuid)' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(['--list-uuids=x']),
+    '--list-uuids=x is not headless (handler is exact match)' );
+
 done_testing();

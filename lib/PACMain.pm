@@ -200,6 +200,20 @@ sub _remoteCommandForOpts {
     return ('show-conn', '');
 }
 
+# Headless diagnostic options (--dump-uuid=UUID, --list-uuids) read the
+# local config and print; they must bypass the early remote exit in new()
+# so they keep working while an instance is running.  The patterns mirror
+# the handlers exactly: --dump-uuid needs a value, --list-uuids is exact.
+# Pure (no GTK, no config) so it can be unit-tested.
+sub _isHeadlessDiagnosticOpts {
+    my ($opts) = @_;
+    return 0 unless ref $opts eq 'ARRAY';
+    for my $opt (@$opts) {
+        return 1 if $opt =~ /^--dump-uuid=.+$/ || $opt eq '--list-uuids';
+    }
+    return 0;
+}
+
 # END: Private helpers (instance mode & remote commands)
 ###################################################################
 
@@ -288,7 +302,11 @@ sub new {
     # password gate and the config load: a remote launch only forwards one
     # message to the running instance and exits, so it must neither prompt
     # for the password nor decrypt a config it is about to throw away.
-    if ($$self{_APP}->get_is_remote()) {
+    # Headless diagnostics (--dump-uuid=UUID / --list-uuids) are exempt:
+    # they read the local config and print, and never touch the running
+    # instance, so they must keep working while an instance is up.
+    if ($$self{_APP}->get_is_remote() &&
+        !_isHeadlessDiagnosticOpts($$self{_OPTS})) {
         print "INFO: AsbruX is already running.\n";
 
         my ($command, $message) = _remoteCommandForOpts($$self{_OPTS});
@@ -301,7 +319,6 @@ sub new {
     }
 
     $_NO_SPLASH = grep({ /^(--no-splash)|(--list-uuids)|(--dump-uuid)/go } @{ $$self{_OPTS} });
-    $_NO_SPLASH ||= $$self{_APP}->get_is_remote;
 
     # Show splash-screen while loading
     PACUtils::_splash(1, PACUtils::emoji('🚀 ') . sprintf(_t('Starting %s (v%s)...'), $PACUtils::APPNAME, $PACUtils::APPVERSION) . PACUtils::emoji(' ✨'), ++$PAC_START_PROGRESS, $PAC_START_TOTAL);
