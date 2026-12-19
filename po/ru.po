@@ -1661,6 +1661,8 @@ msgid ""
 "Connection manager for Alt Linux 11.4 with KDE Plasma; GTK3, Wayland via "
 "XWayland"
 msgstr ""
+"Менеджер подключений для ALT Linux 11.4 с KDE Plasma; GTK3, Wayland через "
+"XWayland"
 
 #: lib/PACMain.pm:4062
 msgid "GitHub: https://github.com/Simper007/asbrux-cm"
