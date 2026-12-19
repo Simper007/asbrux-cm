@@ -31,6 +31,7 @@ Autoreq:    no
 # File::Copy, Getopt::Long). Encode is a separate package in ALT.
 Requires:   perl-base
 Requires:   perl-Encode
+Requires:   perl-JSON-PP
 Requires:   perl-Gtk3
 Requires:   perl-Gtk3-SimpleList
 Requires:   perl-Glib

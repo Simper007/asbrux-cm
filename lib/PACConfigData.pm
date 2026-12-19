@@ -9,10 +9,24 @@ use warnings;
 
 use YAML::XS;  # Faster and more secure than YAML
 use Storable qw(dclone nstore retrieve);
-use JSON::PP;  # Alternative serialization format
 use File::Spec;
 use File::Basename;
 use Carp;
+
+# JSON::PP is an optional dependency (only needed for JSON serialization
+# format). Load it lazily so the module can be used without it installed.
+my $_JSON_PP_AVAILABLE;
+sub _json_pp_class {
+    return $_JSON_PP_AVAILABLE if defined $_JSON_PP_AVAILABLE;
+    my $ok = eval { require JSON::PP; 1 };
+    if (!$ok) {
+        warn "WARN: JSON::PP is not available: $@ — JSON format disabled\n";
+        $_JSON_PP_AVAILABLE = 0;
+        return 0;
+    }
+    $_JSON_PP_AVAILABLE = 1;
+    return 1;
+}
 
 # Export functions
 use Exporter 'import';
@@ -103,6 +117,8 @@ sub save_yaml_config {
         unlink $temp_path if -f $temp_path;
         return 0;
     }
+    
+    return 1;
 }
 
 =head2 load_config($file_path, $format)
@@ -244,6 +260,8 @@ sub _detect_format {
 sub _load_json_config {
     my $file_path = shift;
     
+    return undef unless _json_pp_class();
+    
     eval {
         open my $fh, '<:encoding(UTF-8)', $file_path or die "Cannot open file: $!";
         local $/;
@@ -262,6 +280,8 @@ sub _load_json_config {
 
 sub _save_json_config {
     my ($config, $file_path) = @_;
+    
+    return 0 unless _json_pp_class();
     
     eval {
         my $json = JSON::PP->new->utf8->pretty->canonical;
@@ -370,6 +390,7 @@ sub serialize_data {
     if ($format eq 'yaml') {
         return YAML::XS::Dump($data);
     } elsif ($format eq 'json') {
+        return undef unless _json_pp_class();
         my $json = JSON::PP->new->utf8->pretty->canonical;
         return $json->encode($data);
     } elsif ($format eq 'storable') {
@@ -391,14 +412,18 @@ sub deserialize_data {
     
     $format //= 'yaml';
     
+    my $result;
     eval {
         if ($format eq 'yaml') {
-            return YAML::XS::Load($serialized_data);
+            $result = YAML::XS::Load($serialized_data);
         } elsif ($format eq 'json') {
+            die "JSON::PP is not available\n" unless _json_pp_class();
             my $json = JSON::PP->new->utf8->relaxed;
-            return $json->decode($serialized_data);
+            $result = $json->decode($serialized_data);
         } elsif ($format eq 'storable') {
-            return Storable::thaw($serialized_data);
+            $result = Storable::thaw($serialized_data);
+        } else {
+            die "Unsupported deserialization format: $format\n";
         }
     };
     
@@ -407,8 +432,7 @@ sub deserialize_data {
         return undef;
     }
     
-    warn "Unsupported deserialization format: $format";
-    return undef;
+    return $result;
 }
 
 1;
