@@ -162,6 +162,48 @@ my $LAST_COPIED_NODES;
 ###################################################################
 
 ###################################################################
+# START: Private helpers (instance mode & remote commands)
+
+# Read the 'allow more instances' flag straight from the persisted config
+# file, because new() needs it BEFORE _CFG is loaded.  Returns 1/0; any
+# missing, unreadable or corrupt file means "single instance" (safe
+# default).  $path is optional and exists for tests ($CFG_FILE_NFREEZE is
+# a file-scope lexical).
+sub _peekAllowMoreInstances {
+    my ($path) = @_;
+    $path //= $CFG_FILE_NFREEZE;
+    return 0 unless defined $path && -f $path;
+    my $cfg = eval { retrieve($path) };
+    return 0 if $@ || !ref $cfg;
+    return ($cfg->{'defaults'}{'allow more instances'} // 0) ? 1 : 0;
+}
+
+# Map command line options to a single GApplication 'open' message for an
+# already running instance.  Returns ($command, $message); never undef -
+# with nothing actionable the running instance is simply asked to show its
+# connection list.  Pure (no GTK, no config) so it can be unit-tested.
+# Priority: first actionable option in argument order wins.
+# Note: --password is deliberately never forwarded.
+sub _remoteCommandForOpts {
+    my ($opts) = @_;
+    return ('show-conn', '') unless ref $opts eq 'ARRAY';
+
+    for my $opt (@$opts) {
+        return ('start-shell',  '')       if $opt eq '--start-shell';
+        return ('quick-conn',   '')       if $opt eq '--quick-conn';
+        return ('preferences',  '')       if $opt eq '--preferences';
+        return ('scripts',      '')       if $opt eq '--scripts';
+        return ('start-script', $1)       if $opt =~ /^--start-script=(.+)$/;
+        return ('edit-uuid',    $1)       if $opt =~ /^--edit-uuid=(.+)$/;
+        return ('start-uuid',   $1)       if $opt =~ /^--start-uuid=(.+)$/;
+    }
+    return ('show-conn', '');
+}
+
+# END: Private helpers (instance mode & remote commands)
+###################################################################
+
+###################################################################
 # START: Define PUBLIC CLASS methods
 
 sub new {
@@ -229,8 +271,14 @@ sub new {
     $$self{_GUILOCKED} = 0;
 
     # Create application & register it
-    # This will let us know if another AsbruX instance is running
-    $self->{_APP} = Gtk3::Application->new('org.asbru-cm.main', 'handles-open');
+    # This will let us know if another AsbruX instance is running.
+    # When the user allows multiple instances we must NOT share the
+    # application id: with the same id GApplication would treat the second
+    # launch as a remote message and the single-instance rule would still
+    # apply.  A per-PID suffix gives every extra instance its own id.
+    my $app_id = 'org.asbru-cm.main';
+    $app_id .= ".p$$" if _peekAllowMoreInstances();
+    $self->{_APP} = Gtk3::Application->new($app_id, 'handles-open');
     if (!$self->{_APP}->register()) {
         print("ERROR: Failed to register Gtk3 application.\n");
         exit 0;
@@ -492,20 +540,13 @@ sub new {
     if ($$self{_APP}->get_is_remote()) {
         print "INFO: AsbruX is already running.\n";
 
-        my $getout = 0;
-        my $uuid;
-        if (grep { /--start-shell/; } @{ $$self{_OPTS} }) {
-            _sendAppMessage($$self{_APP}, 'start-shell');
-            $getout = 1;
-        } elsif (grep { /--quick-conn/ } @{ $$self{_OPTS} }) {
-            # TODO: quick-connect message routing for remote instance
-            $getout = 1;
-        }
+        my ($command, $message) = _remoteCommandForOpts($$self{_OPTS});
+        _sendAppMessage($$self{_APP}, $command, $message);
 
-        # If we handled a remote instance action, exit early
-        if ($getout) {
-            return 1;
-        }
+        # Leave the process immediately.  Returning from new() here would
+        # hand a plain scalar back to the entry point, which would then die
+        # calling start() on an unblessed reference.
+        exit 0;
     }
 
     if (grep(/^--readonly$/, @{ $$self{_OPTS} })) {
@@ -1659,7 +1700,8 @@ sub _setupCallbacks {
         } elsif ($command eq 'quick-conn') {
             $$self{_GUI}{connQuickBtn}->clicked();
         } elsif ($command eq 'start-uuid') {
-            $self->_launchTerminals([ [ $message ] ]);
+            my ($uuid, $clu) = split(':', $message);
+            $self->_launchTerminals([ [ $uuid, undef, $clu // undef ] ]);
         } elsif ($command eq 'show-conn') {
             $self->_showConnectionsList();
         } elsif ($command eq 'edit-uuid') {
@@ -1669,6 +1711,12 @@ sub _setupCallbacks {
             $$self{_GUI}{treeConnections}->expand_to_path($path);
             $$self{_GUI}{treeConnections}->set_cursor($path, undef, 0);
             $$self{_GUI}{connEditBtn}->clicked();
+        } elsif ($command eq 'preferences') {
+            $$self{_GUI}{configBtn}->clicked();
+        } elsif ($command eq 'scripts') {
+            $$self{_GUI}{scriptsBtn}->clicked();
+        } elsif ($command eq 'start-script') {
+            $$self{_SCRIPTS}->_execScript($message, $$self{_GUI}{main});
         } else {
             print "WARN: Unknown command received ($command)\n";
         }

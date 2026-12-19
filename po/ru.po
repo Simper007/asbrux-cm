@@ -6332,6 +6332,10 @@ msgstr "а не только в основной буфер"
 msgid "Allow more than one instance to run at the same time"
 msgstr "Разрешить одновременную работу более одного экземпляра"
 
+#: res/asbru.glade:4331
+msgid "Takes effect the next time AsbruX starts"
+msgstr "Вступит в силу при следующем запуске AsbruX"
+
 #: res/asbru.glade:4368
 msgid "Show connections on (*) "
 msgstr "Показывать подключения на (*) "

@@ -1,0 +1,92 @@
+#!/usr/bin/env perl
+#
+# Unit tests for the single-instance enforcement helpers in PACMain:
+#   - _peekAllowMoreInstances()  (reads the persisted config before _CFG loads)
+#   - _remoteCommandForOpts()    (maps CLI options to GApplication messages)
+#
+# Usage:
+#   perl t/lib/test_instance_mode.pl
+#
+
+use strict;
+use warnings;
+use utf8;
+use FindBin qw($RealBin);
+use lib "$RealBin/../../lib", "$RealBin/../../lib/ex",
+        "$RealBin/../../lib/edit", "$RealBin/../../lib/method";
+use Test::More;
+use File::Temp qw(tempdir);
+use Storable qw(nstore);
+use Cwd qw(abs_path);
+
+# PACEdit/PACMethod resolve lib/method modules through FindBin's $RealBin,
+# which would otherwise point at this test's directory (t/lib) instead of
+# the repo root.  Override the FindBin globals before PACMain is compiled.
+BEGIN {
+    $FindBin::RealBin = abs_path("$RealBin/../..") or die "cannot resolve repo root";
+    $FindBin::Bin     = $FindBin::RealBin;
+}
+
+eval { require PACMain; 1 } or plan skip_all => "PACMain not loadable: $@";
+
+my $tmp = tempdir(CLEANUP => 1);
+
+sub write_cfg {
+    my ($name, $cfg) = @_;
+    my $path = "$tmp/$name";
+    nstore($cfg, $path) or die "cannot write $path: $!";
+    return $path;
+}
+
+###################################################################
+# _peekAllowMoreInstances
+###################################################################
+
+my $p_on  = write_cfg('on.nfreeze',  { defaults => { 'allow more instances' => 1 } });
+my $p_off = write_cfg('off.nfreeze', { defaults => { 'allow more instances' => 0 } });
+my $p_nod = write_cfg('nod.nfreeze', { defaults => { 'theme' => 'asbru-dark' } });
+my $p_emp = write_cfg('emp.nfreeze', {});
+
+is(PACMain::_peekAllowMoreInstances($p_on),  1, 'flag=1 -> 1');
+is(PACMain::_peekAllowMoreInstances($p_off), 0, 'flag=0 -> 0');
+is(PACMain::_peekAllowMoreInstances($p_nod), 0, 'missing key -> 0 (default off)');
+is(PACMain::_peekAllowMoreInstances($p_emp), 0, 'empty config -> 0');
+is(PACMain::_peekAllowMoreInstances("$tmp/missing.nfreeze"), 0, 'missing file -> 0');
+
+my $p_bad = "$tmp/bad.nfreeze";
+open(my $fh, '>', $p_bad) or die "cannot create $p_bad: $!";
+print $fh "this is not a Storable file\n";
+close $fh;
+is(PACMain::_peekAllowMoreInstances($p_bad), 0, 'corrupt file -> 0 (safe default)');
+
+###################################################################
+# _remoteCommandForOpts
+###################################################################
+
+my $cmd = sub { return [ PACMain::_remoteCommandForOpts(@_) ] };
+
+is_deeply($cmd->([]), ['show-conn', ''], 'no options -> show-conn');
+is_deeply($cmd->(['--no-splash']), ['show-conn', ''], 'non-actionable option -> show-conn');
+is_deeply($cmd->(['--start-shell']), ['start-shell', ''], '--start-shell');
+is_deeply($cmd->(['--quick-conn']),  ['quick-conn', ''],  '--quick-conn');
+is_deeply($cmd->(['--preferences']), ['preferences', ''], '--preferences');
+is_deeply($cmd->(['--scripts']),     ['scripts', ''],     '--scripts');
+is_deeply($cmd->(['--start-script=my.pl']), ['start-script', 'my.pl'], '--start-script=path');
+is_deeply($cmd->(['--edit-uuid=abc-123']),  ['edit-uuid', 'abc-123'],  '--edit-uuid=uuid');
+is_deeply($cmd->(['--start-uuid=abc-123']), ['start-uuid', 'abc-123'], '--start-uuid=uuid');
+is_deeply($cmd->(['--start-uuid=abc-123:clu']), ['start-uuid', 'abc-123:clu'],
+           '--start-uuid=uuid:cluster keeps the cluster part');
+
+# First actionable option wins, regardless of position
+is_deeply($cmd->(['--no-splash', '--start-shell']), ['start-shell', ''], 'actionable option found after noise');
+is_deeply($cmd->(['--preferences', '--start-uuid=x']), ['preferences', ''], 'first actionable option wins');
+
+# --password must never be forwarded to the running instance
+is_deeply($cmd->(['--password=secret123']), ['show-conn', ''],
+          '--password alone is not actionable and its value is not forwarded');
+
+# Defensive: non-array argument
+is_deeply($cmd->(undef), ['show-conn', ''], 'undef argument -> show-conn');
+is_deeply($cmd->('start-shell'), ['show-conn', ''], 'non-array reference -> show-conn');
+
+done_testing();
