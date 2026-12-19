@@ -114,6 +114,10 @@ ok( !PACMain::_isHeadlessDiagnosticOpts([]),
     'no options -> not headless' );
 ok( !PACMain::_isHeadlessDiagnosticOpts(undef),
     'undef argument -> not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts('--list-uuids'),
+    'scalar argument -> not headless' );
+ok( !PACMain::_isHeadlessDiagnosticOpts(['--dump-uuid=']),
+    '--dump-uuid= with empty value is not headless (handler requires non-empty)' );
 ok( !PACMain::_isHeadlessDiagnosticOpts(['--dump-uuid']),
     '--dump-uuid without value is not headless (handler requires =uuid)' );
 ok( !PACMain::_isHeadlessDiagnosticOpts(['--list-uuids=x']),
