@@ -41,7 +41,9 @@ use Gtk3 '-init';
 # PAC modules
 use PACUtils;
 use Glib qw/TRUE FALSE/;
-use Net::DBus::Object; # for SNI export when falling back on Wayland/Cosmic
+
+# Net::DBus::Object is optional (only needed for SNI tray on Wayland/Cosmic).
+# Load it lazily in PACTrayStatusNotifierItem to allow fallback to Gtk3::StatusIcon.
 
 # END: Import Modules
 ###################################################################
@@ -256,10 +258,22 @@ sub _trayMenu {
 ###################################################################
 # StatusNotifierItem implementation for proper SNI integration
 package PACTrayStatusNotifierItem;
-use parent 'Net::DBus::Object';
+
+# Net::DBus::Object is required for SNI integration. Load it conditionally
+# so the module can be used (and the app can start) without Net::DBus installed.
+our @ISA;
+my $HAVE_DBUS_OBJECT;
+BEGIN {
+    $HAVE_DBUS_OBJECT = eval { require Net::DBus::Object; 1 } ? 1 : 0;
+    @ISA = ('Net::DBus::Object') if $HAVE_DBUS_OBJECT;
+}
 
 sub new {
     my ($class, $service, $path, $tray_obj) = @_;
+    
+    # Fail clearly if Net::DBus::Object is not available
+    die "ERROR: Net::DBus::Object is required for StatusNotifierItem\n" unless $HAVE_DBUS_OBJECT;
+    
     my $self = $class->SUPER::new($service, $path);
     $self->{service} = $service;
     $self->{tray} = $tray_obj;

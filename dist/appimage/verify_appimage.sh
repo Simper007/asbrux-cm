@@ -81,6 +81,48 @@ if [[ ! -e "$CORE_DIR/libperl.so" ]]; then
   exit 11
 fi
 
+# Ensure Net::DBus is bundled (required for SNI tray integration)
+PERL_LIB_DIRS=(
+  "$ROOT/usr/lib/perl5"
+  "$ROOT/usr/share/perl5"
+  "$ROOT/usr/local/lib/perl5"
+  "$ROOT/usr/local/share/perl5"
+)
+NET_DBUS_FOUND=0
+for dir in "${PERL_LIB_DIRS[@]}"; do
+  if [[ -d "$dir" ]]; then
+    # Use find with -print -quit to check for Net/DBus.pm
+    dbus_pm=$(find "$dir" -path "*/Net/DBus.pm" -print -quit 2>/dev/null || true)
+    if [[ -n "$dbus_pm" ]]; then
+      NET_DBUS_FOUND=1
+      break
+    fi
+  fi
+done
+
+if [[ $NET_DBUS_FOUND -eq 0 ]]; then
+  echo "ERROR: Net/DBus.pm not found in AppImage perl libraries" >&2
+  echo "       Net::DBus is required for SNI tray integration on Wayland/Cosmic" >&2
+  exit 15
+fi
+
+# Check for Net/DBus/Object.pm (used by PACTrayStatusNotifierItem)
+NET_DBUS_OBJECT_FOUND=0
+for dir in "${PERL_LIB_DIRS[@]}"; do
+  if [[ -d "$dir" ]]; then
+    dbus_object=$(find "$dir" -path "*/Net/DBus/Object.pm" -print -quit 2>/dev/null || true)
+    if [[ -n "$dbus_object" ]]; then
+      NET_DBUS_OBJECT_FOUND=1
+      break
+    fi
+  fi
+done
+
+if [[ $NET_DBUS_OBJECT_FOUND -eq 0 ]]; then
+  echo "ERROR: Net/DBus/Object.pm not found in AppImage perl libraries" >&2
+  exit 15
+fi
+
 # Optional: presence of bundled busybox used by AppRun
 if [[ ! -x "$ROOT/usr/bin/busybox" ]]; then
   echo "WARN: busybox not found (AppRun will fall back to system sh); not fatal" >&2

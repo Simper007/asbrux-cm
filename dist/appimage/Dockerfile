@@ -13,7 +13,7 @@ RUN rm -rf /opt/asbru-cm/.git /opt/asbru-cm/.github /opt/asbru-cm/doc /opt/asbru
 FROM base AS common
 RUN apk --no-cache add \
     # Perls
-    perl perl-socket6 perl-yaml perl-crypt-cbc perl-glib perl-crypt-rijndael perl-xml-parser perl-io-tty perl-hash-merge-simple \
+    perl perl-socket6 perl-yaml perl-crypt-cbc perl-glib perl-crypt-rijndael perl-xml-parser perl-io-tty perl-hash-merge-simple perl-xml-twig \
     # Libs
     libffi pango gtk+3.0 libcanberra-gtk3 gdk-pixbuf librsvg libwnck3 libx11 libxt libxtst dbus-x11 gobject-introspection \
     # Binaries (with libs maybe)
@@ -31,7 +31,7 @@ RUN apk --no-cache add \
     # Compiler Toolchain
     gcc g++ musl-dev make \
     # Dev Libs
-    perl-dev libx11-dev libffi-dev pango-dev openssl-dev libxt-dev libxtst-dev gobject-introspection-dev \
+    perl-dev libx11-dev libffi-dev pango-dev openssl-dev libxt-dev libxtst-dev gobject-introspection-dev pkgconf dbus-dev \
     # Virtual
     --virtual builder-packages-step
 
@@ -59,6 +59,7 @@ RUN cpanm --notest Net::Ping
 RUN cpanm --notest Glib::Object::Introspection
 RUN cpanm --notest Net::Proxy
 RUN cpanm --notest IO::Stty Glib::IO Cairo Cairo::GObject X11::GUITest Crypt::Blowfish Pango Gtk3 Gtk3::SimpleList Expect Data::UUID
+RUN cpanm --notest Net::DBus
 RUN cpanm --notest YAML::XS
 
 # Remove as much build-only dependencies as possible
