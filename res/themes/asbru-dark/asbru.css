@@ -101,6 +101,15 @@ button:focus {
     border-color: @asbru_dark_border;
 }
 
+/* Action rows (icon toolbar, search/connect row, clusters/scripts row):
+   unify the strip background with the buttons so the bar reads as a single
+   panel instead of a darker strip behind lighter buttons. Class selector
+   wins over the generic 'box' rule below/above by specificity. */
+.asbru-actionbar {
+    background-color: #3a3a3a;
+    color: @asbru_dark_fg;
+}
+
 entry,
 spinbutton,
 combobox,

@@ -892,6 +892,7 @@ sub _initGUI {
 
     # Create a hbuttonbox1: add, rename, delete, etc... - AI-assisted modernization: Updated for GTK4 compatibility
     $$self{_GUI}{hbuttonbox1} = create_box('horizontal', 0);
+    $$self{_GUI}{hbuttonbox1}->get_style_context()->add_class('asbru-actionbar');
     $$self{_GUI}{vboxCommandPanel}->pack_start($$self{_GUI}{hbuttonbox1}, 0, 1, 0);
 
     # Create "Add Group" button (symbolic)
@@ -1176,6 +1177,7 @@ sub _initGUI {
     $$self{_GUI}{vboxCommandPanel}->pack_start($$self{_GUI}{hbox0}, 0, 1, 0);
 
     $$self{_GUI}{hboxsearchstart} = create_box('horizontal', 0);
+    $$self{_GUI}{hboxsearchstart}->get_style_context()->add_class('asbru-actionbar');
     $$self{_GUI}{hbox0}->pack_start($$self{_GUI}{hboxsearchstart}, 0, 1, 0);
 
     # Create a "Search" button
@@ -1207,6 +1209,7 @@ sub _initGUI {
     $$self{_GUI}{connFavourite}->set_tooltip_text(_t('Add to/remove from favourites connections list'));
 
     $$self{_GUI}{hboxclusters} = create_box('horizontal', 0);
+    $$self{_GUI}{hboxclusters}->get_style_context()->add_class('asbru-actionbar');
     $$self{_GUI}{hbox0}->pack_start($$self{_GUI}{hboxclusters}, 0, 1, 0);
 
     # Create "Clusters" button
