@@ -18,12 +18,12 @@
 @define-color asbru_dark_accent   #3584e4;
 /* State grays shared by several rules; named so the palette stays in one
    place instead of repeated hex literals scattered through the file. */
-@define-color asbru_dark_recessed       #242424;  /* focus fills, troughs */
-@define-color asbru_dark_subtle         #3d3d3d;  /* disabled outline, tab hover fill */
-@define-color asbru_dark_btn_hover      #3f3f3f;  /* button hover/active/checked fill */
-@define-color asbru_dark_btn_hover_border #5c5c5c; /* button hover/active/checked outline */
-@define-color asbru_dark_slider         #4a4a4a;  /* scale + scrollbar slider */
-@define-color asbru_dark_on_accent      #ffffff;  /* text on accent/selection */
+@define-color asbru_dark_recessed         #242424;  /* entry:focus fill, troughs */
+@define-color asbru_dark_subtle           #3d3d3d;  /* disabled outline, tab hover fill */
+@define-color asbru_dark_btn_hover        #3f3f3f;  /* button hover/active/checked fill */
+@define-color asbru_dark_btn_hover_border #5c5c5c;  /* button hover/active/checked outline */
+@define-color asbru_dark_slider           #4a4a4a;  /* scale + scrollbar slider */
+@define-color asbru_dark_on_accent        #ffffff;  /* text on accent/selection */
 
 /* Containers: GtkBox/Grid/Stack/Viewport often inherit a light background
    from the system theme, which is why large parts of dialogs stayed white. */
@@ -98,14 +98,6 @@ button {
     box-shadow: none;
 }
 
-/* Disabled buttons sit a step below the surface: recessed fill and a dimmed
-   outline (the shared :disabled rule above already dims the label), so they
-   no longer read as clickable. */
-button:disabled {
-    background-color: @asbru_dark_bg_alt;
-    border-color: @asbru_dark_subtle;
-}
-
 /* Keyboard focus ring: only the outline turns accent. This rule sits before
    hover/active/checked on purpose, so a button being pointed at or toggled
    keeps its feedback instead of being reset to the plain surface. */
@@ -131,6 +123,16 @@ button:checked {
     background-color: @asbru_dark_btn_hover;
     color: @asbru_dark_fg;
     border-color: @asbru_dark_btn_hover_border;
+}
+
+/* Disabled buttons sit a step below the surface: recessed fill and a dimmed
+   outline (the shared :disabled rule above already dims the label), so they
+   no longer read as clickable. Kept after :checked so a toggle that is
+   disabled while still checked (e.g. show-connections while the app is
+   locked) reads as disabled instead of active. */
+button:disabled {
+    background-color: @asbru_dark_bg_alt;
+    border-color: @asbru_dark_subtle;
 }
 
 /* Action rows (icon toolbar, search/connect row, clusters/scripts row):
