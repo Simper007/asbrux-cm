@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   xmlns="http://www.w3.org/2000/svg"
+   width="32"
+   height="32"
+   viewBox="0 0 32 32"
+   version="1.1"
+   id="asbru-about">
+  <!-- Circled "i": the "about" action. Muted gray so it stays readable on
+       the dark button background without glaring like the bright system
+       help-about icons. -->
+  <g
+     fill="none"
+     stroke="#b0b0b0"
+     stroke-width="2.5">
+    <circle cx="16" cy="16" r="12" />
+  </g>
+  <g fill="#b0b0b0">
+    <circle cx="16" cy="10" r="1.9" />
+    <rect x="14.1" y="14" width="3.8" height="9" rx="1.3" />
+  </g>
+</svg>

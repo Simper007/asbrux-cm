@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   xmlns="http://www.w3.org/2000/svg"
+   width="32"
+   height="32"
+   viewBox="0 0 32 32"
+   version="1.1"
+   id="asbru-quit">
+  <!-- Door with an arrow leaving it: the "quit" action. Muted gray so it
+       stays readable on the dark button background without glaring like
+       the bright system application-exit icons. -->
+  <g
+     fill="none"
+     stroke="#b0b0b0"
+     stroke-width="2.5"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+    <path d="M13 5 H7 a2 2 0 0 0 -2 2 v18 a2 2 0 0 0 2 2 h6" />
+    <path d="M18 11 l5 5 -5 5" />
+    <path d="M23 16 H12" />
+  </g>
+</svg>
