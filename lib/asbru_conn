@@ -1455,14 +1455,8 @@ if (defined $METHOD) {
         # Filter CONNECT_OPTS to remove incompatible parameters based on method
         if ($METHOD =~ /^.*freerdp$/) {
             # Remove rdesktop-specific parameters from CONNECT_OPTS for xfreerdp
-            $CONNECT_OPTS =~ s/\s+-[0-9]+\s*/ /g;  # Remove -5, -8, etc (connection speed)
-            $CONNECT_OPTS =~ s/\s+-a\s+\d+\s*/ /g;  # Remove -a 16 (color depth for rdesktop)
-            $CONNECT_OPTS =~ s/\s+-r\s+[^\s]+/ /g;  # Remove -r options (rdesktop redirections)
-            $CONNECT_OPTS =~ s/\s+-resolution\s*/ /g;  # Remove -resolution
-            # Remove conflicting /size: parameters since we'll add our own for embedding
-            $CONNECT_OPTS =~ s/\s+\/size:[^\s]+/ /g;  # Remove existing /size: parameters
-            $CONNECT_OPTS =~ s/\s+/ /g;  # Clean up multiple spaces
-            $CONNECT_OPTS =~ s/^\s+|\s+$//g;  # Trim leading/trailing spaces
+            # This strips single-letter dash flags (-x, -a, -g, etc.) that xfreerdp doesn't understand
+            $CONNECT_OPTS = PACUtils::xfreerdp_sanitize_options($CONNECT_OPTS);
         } elsif ($METHOD eq 'rdesktop') {
             # Remove xfreerdp-specific parameters from CONNECT_OPTS for rdesktop
             $CONNECT_OPTS =~ s/\s+\/bpp:[^\s]+/ /g;  # Remove /bpp:24

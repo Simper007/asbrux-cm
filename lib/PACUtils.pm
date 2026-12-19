@@ -255,6 +255,62 @@ sub xfreerdp_modernize_options {
     return $opts;
 }
 
+# Sanitize xfreerdp options by removing rdesktop-style single-letter flags.
+# FreeRDP uses /option:value, +option, -long-option syntax; rdesktop uses -x, -a, -g, etc.
+# This function removes rdesktop flags and their arguments to prevent "Unexpected keyword" errors.
+# Returns a clean options string suitable for xfreerdp command line.
+sub xfreerdp_sanitize_options {
+    my $opts = shift // return '';
+    return '' unless defined $opts && $opts ne '';
+
+    # Tokenize while preserving quoted strings (for /drive:share,"path with space")
+    my @tokens = ($opts =~ /(?:[^\s"']+|"[^"]*"|'[^']*')+/g);
+    
+    my @out;
+    my $skip_next = 0;
+    
+    for (my $i = 0; $i < @tokens; $i++) {
+        my $token = $tokens[$i];
+        
+        # Skip this token if it's an argument to a previously removed flag
+        if ($skip_next) {
+            $skip_next = 0;
+            next;
+        }
+        
+        # Remove /size:... (we add our own for embedding)
+        next if $token =~ m{^/size:};
+        
+        # Remove -resolution and optionally its argument
+        if ($token eq '-resolution') {
+            # Check if next token is an argument (doesn't start with - or /)
+            if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/]}) {
+                $skip_next = 1;
+            }
+            next;
+        }
+        
+        # Remove single-character dash flags (rdesktop style: -x, -P, -z, -5, etc.)
+        if ($token =~ /^-[A-Za-z0-9]$/) {
+            # Check if this flag takes an argument (doesn't start with - or /)
+            # Common rdesktop flags with args: -a, -c, -d, -g, -k, -l, -n, -p, -r, -s, -T, -u, -x
+            if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/]}) {
+                $skip_next = 1;
+            }
+            next;
+        }
+        
+        # Keep everything else: /options, +options, --options, -long-options
+        push @out, $token;
+    }
+    
+    my $result = join(' ', @out);
+    $result =~ s/\s+/ /g;
+    $result =~ s/^\s+|\s+$//g;
+    
+    return $result;
+}
+
 # Return the VNC viewer flavour from its `--help` output.
 sub vncviewer_flavor {
     my $help = shift // '';
