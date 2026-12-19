@@ -1455,8 +1455,10 @@ if (defined $METHOD) {
         # Filter CONNECT_OPTS to remove incompatible parameters based on method
         if ($METHOD =~ /^.*freerdp$/) {
             # Remove rdesktop-specific parameters from CONNECT_OPTS for xfreerdp
-            # This strips single-letter dash flags (-x, -a, -g, etc.) that xfreerdp doesn't understand
-            $CONNECT_OPTS = PACUtils::xfreerdp_sanitize_options($CONNECT_OPTS);
+            # This strips rdesktop-only flags (-x, -r, -P, -z, etc.) that xfreerdp doesn't understand
+            # Strip /size: only when embedding (we add our own /size: for embedded windows)
+            my $is_embedded = (defined $$CFG{'tmp'}{'xid'} && $$CFG{'tmp'}{'xid'} ne '' && $$CFG{'tmp'}{'xid'} > 0);
+            $CONNECT_OPTS = PACUtils::xfreerdp_sanitize_options($CONNECT_OPTS, strip_size => $is_embedded);
         } elsif ($METHOD eq 'rdesktop') {
             # Remove xfreerdp-specific parameters from CONNECT_OPTS for rdesktop
             $CONNECT_OPTS =~ s/\s+\/bpp:[^\s]+/ /g;  # Remove /bpp:24

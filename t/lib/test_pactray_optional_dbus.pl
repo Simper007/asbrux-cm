@@ -13,6 +13,11 @@ use FindBin qw($Bin);
 use File::Temp qw(tempdir);
 use File::Spec;
 
+# Skip if no display (PACTray requires Gtk3)
+if (!defined $ENV{DISPLAY} && !defined $ENV{WAYLAND_DISPLAY}) {
+    plan skip_all => 'DISPLAY is not set (PACTray requires Gtk3)';
+}
+
 my $root = File::Spec->rel2abs(File::Spec->catdir($Bin, '..', '..'));
 my $libdir = File::Spec->catdir($root, 'lib');
 

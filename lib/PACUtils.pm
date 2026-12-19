@@ -255,16 +255,27 @@ sub xfreerdp_modernize_options {
     return $opts;
 }
 
-# Sanitize xfreerdp options by removing rdesktop-style single-letter flags.
-# FreeRDP uses /option:value, +option, -long-option syntax; rdesktop uses -x, -a, -g, etc.
-# This function removes rdesktop flags and their arguments to prevent "Unexpected keyword" errors.
+# Sanitize xfreerdp options by removing rdesktop-only flags.
+# FreeRDP uses /option:value, +option, -long-option syntax; rdesktop uses -x, -r, -P, etc.
+# This function removes rdesktop-only flags and their arguments to prevent "Unexpected keyword" errors.
+# NOTE: Does NOT shell-escape; only strips known rdesktop-only flags.
 # Returns a clean options string suitable for xfreerdp command line.
 sub xfreerdp_sanitize_options {
-    my $opts = shift // return '';
+    my ($opts, %args) = @_;
     return '' unless defined $opts && $opts ne '';
+    
+    # Strip /size: only when embedding (caller passes strip_size => 1)
+    my $strip_size = $args{strip_size} // 0;
 
     # Tokenize while preserving quoted strings (for /drive:share,"path with space")
     my @tokens = ($opts =~ /(?:[^\s"']+|"[^"]*"|'[^']*')+/g);
+    
+    # rdesktop-only flags that have NO equivalent in xfreerdp
+    # These are NOT valid xfreerdp options and cause "Unexpected keyword" errors
+    my %RDESKTOP_ONLY_FLAGS = map { $_ => 1 } qw(
+        -x -r -P -z -5 -4 -N -C -D -B -b -X -T
+        -E -K -A -M -S -V -W -Y -Z
+    );
     
     my @out;
     my $skip_next = 0;
@@ -278,34 +289,24 @@ sub xfreerdp_sanitize_options {
             next;
         }
         
-        # Remove /size:... (we add our own for embedding)
-        next if $token =~ m{^/size:};
+        # Remove /size:... only when embedding (we add our own for embedding)
+        next if $strip_size && $token =~ m{^/size:};
         
-        # Remove -resolution and optionally its argument
-        if ($token eq '-resolution') {
-            # Check if next token is an argument (doesn't start with - or /)
-            if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/]}) {
+        # Remove rdesktop-only flags
+        if ($RDESKTOP_ONLY_FLAGS{$token}) {
+            # Check if next token is an argument (doesn't start with -, /, or +)
+            if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/+]}) {
                 $skip_next = 1;
             }
             next;
         }
         
-        # Remove single-character dash flags (rdesktop style: -x, -P, -z, -5, etc.)
-        if ($token =~ /^-[A-Za-z0-9]$/) {
-            # Check if this flag takes an argument (doesn't start with - or /)
-            # Common rdesktop flags with args: -a, -c, -d, -g, -k, -l, -n, -p, -r, -s, -T, -u, -x
-            if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/]}) {
-                $skip_next = 1;
-            }
-            next;
-        }
-        
-        # Keep everything else: /options, +options, --options, -long-options
+        # Keep everything else: /options, +options, --options, -long-options,
+        # and -single-char options that might be valid xfreerdp aliases
         push @out, $token;
     }
     
     my $result = join(' ', @out);
-    $result =~ s/\s+/ /g;
     $result =~ s/^\s+|\s+$//g;
     
     return $result;

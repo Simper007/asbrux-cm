@@ -20,7 +20,7 @@ sub _json_pp_class {
     return $_JSON_PP_AVAILABLE if defined $_JSON_PP_AVAILABLE;
     my $ok = eval { require JSON::PP; 1 };
     if (!$ok) {
-        warn "WARN: JSON::PP is not available: $@ — JSON format disabled\n";
+        warn "WARN: JSON::PP is not available: $@ - JSON format disabled\n";
         $_JSON_PP_AVAILABLE = 0;
         return 0;
     }
