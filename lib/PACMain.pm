@@ -1819,8 +1819,12 @@ sub _setupCallbacks {
             # string an array deref like @{[ ... ]} yields the element count,
             # not the value (it would print "1" instead of the connection name).
             my $string = _t("- <b>Name</b>: ") . __( $name ) . "\n";
-            $string .= _t("- <b>Method</b>: ") . $method . "\n";
-            $string .= _t("- <b>IP / port</b>: ") . __( $ip ) . ":$port\n";
+            # Escape every dynamic field before _subst(): otherwise secret
+            # tokens left in method/port would be replaced by their real
+            # values in a visible tooltip, and raw markup could break
+            # set_markup().
+            $string .= _t("- <b>Method</b>: ") . __( $method ) . "\n";
+            $string .= _t("- <b>IP / port</b>: ") . __( $ip ) . ':' . __( $port ) . "\n";
             $string .= _t("- <b>User</b>: ") . __( $user );
             if ($total_exp) {
                 # Leading newline: without it this line concatenated onto the
@@ -4149,7 +4153,8 @@ sub _launchTerminals {
     foreach my $sel (@{ $terminals }) {
         my $uuid = $$sel[0];
         if (!defined $$self{_CFG}{'environments'}{$uuid}) {
-            _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: UUID <b>%s</b> does not exist in DDBB\nNot starting connection!"), $uuid), 1);
+            # $uuid may arrive via remote message: keep it markup-safe.
+            _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: UUID <b>%s</b> does not exist in DDBB\nNot starting connection!"), __( $uuid )), 1);
             next;
         } elsif ($$self{_CFG}{'environments'}{$uuid}{_is_group} || ($uuid eq '__PAC__ROOT__')) {
             if ($$self{_VERBOSE}) {
