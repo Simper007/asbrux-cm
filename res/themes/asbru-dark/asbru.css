@@ -80,12 +80,25 @@ button:hover {
     border-color: #5c5c5c;
 }
 
-button:active,
-button:checked,
+button:active {
+    background-color: #484848;
+    border-color: #5c5c5c;
+}
+
+/* Checked toggles (e.g. the show/hide connections-tree button) get a
+   subtle pressed-gray state instead of the accent fill: the bright blue
+   outline read as a rendering artifact on the dark panel. The lock button
+   stays distinguishable through its lock_on/lock_off icon swap. */
+button:checked {
+    background-color: #484848;
+    color: @asbru_dark_fg;
+    border-color: #5c5c5c;
+}
+
 button:focus {
-    background-color: @asbru_dark_accent;
-    color: #ffffff;
-    border-color: @asbru_dark_accent;
+    background-color: #3a3a3a;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
 }
 
 entry,
