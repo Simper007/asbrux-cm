@@ -51,6 +51,20 @@ is(PACUtils::xfreerdp_sanitize_options(' -wallpaper'), '-wallpaper', "-wallpaper
 # Test 4: '--...' tokens are rejected by xfreerdp and removed
 is(PACUtils::xfreerdp_sanitize_options(' --wallpaper'), '', "--wallpaper is removed");
 is(PACUtils::xfreerdp_sanitize_options(' --compression /bpp:24'), '/bpp:24', "--compression is removed, /bpp:24 kept");
+is(PACUtils::xfreerdp_sanitize_options(' --compression on /bpp:24'), '/bpp:24', "bare value of a dropped --option is removed");
+is(PACUtils::xfreerdp_sanitize_options(' --'), '', "bare '--' is removed and eats nothing");
+is(PACUtils::xfreerdp_sanitize_options(' -- -x /bpp:24'), '/bpp:24', "bare '--' does not eat the following flag");
+
+# Test 4b: bare leftovers (no sigil) are not valid xfreerdp options
+is(PACUtils::xfreerdp_sanitize_options('foo /bpp:24'), '/bpp:24', "bare token is removed");
+is(PACUtils::xfreerdp_sanitize_options(' -T My Title /bpp:24'), '/bpp:24', "words of an unquoted multi-word value are removed");
+is(PACUtils::xfreerdp_sanitize_options(' -x'), '', "single-char flag at end of string is removed");
+is(PACUtils::xfreerdp_sanitize_options(' /size:800x600 /size:640x480', strip_size => 1), '', "multiple /size: tokens are removed with strip_size");
+
+# Documented residual of the syntax-only rule: a value starting with '/', '+'
+# or '-' after a dropped flag looks like an option and is kept (an arity table
+# would be needed to tell them apart; see xfreerdp_sanitize_options comment).
+is(PACUtils::xfreerdp_sanitize_options(' -T /tmp/title /bpp:24'), '/tmp/title /bpp:24', "documented residual: sigil-prefixed value after dropped flag is kept");
 
 # Test 5: /size: is kept by default, removed only with strip_size => 1
 is(PACUtils::xfreerdp_sanitize_options(' /size:1024x768'), '/size:1024x768', "/size: is kept by default");

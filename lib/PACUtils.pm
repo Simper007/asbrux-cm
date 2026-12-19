@@ -267,8 +267,9 @@ sub xfreerdp_modernize_options {
 # compatibility layer, and that layer breaks the whole command line as soon as
 # it also contains /parent-window: and /size: (asbru_conn always adds those
 # when embedding); FreeRDP 3 removed the layer entirely. '--...' tokens are
-# rejected too ("Invalid sigil"). Dropping them (plus the value that follows a
-# removed flag) keeps the generated command parseable on every FreeRDP version.
+# rejected too ("Invalid sigil"), and bare tokens without a sigil are not
+# options at all. Dropping all of them (plus the value that follows a removed
+# flag) keeps the generated command parseable on every FreeRDP version.
 #
 # Limitations: concatenated short forms (-xl) and unbalanced quotes are not
 # handled; does NOT shell-escape, it only filters option syntax.
@@ -300,6 +301,11 @@ sub xfreerdp_sanitize_options {
         # Drop /size: when embedding (asbru_conn adds its own)
         next if $strip_size && $token =~ m{^/size:};
 
+        # Drop '--...' tokens: xfreerdp rejects them ("Invalid sigil").
+        # Checked before the single-char rule below so a bare '--' does not
+        # match it and eat the following token as a value.
+        next if $token =~ /^--/;
+
         # Drop rdesktop-style single-character dash flags (-x, -5, -P, ...)
         # together with the value that follows them (-a 24, -g 1280x800, ...).
         # A value is any token not starting with a '-', '/' or '+' sigil, so
@@ -311,10 +317,16 @@ sub xfreerdp_sanitize_options {
             next;
         }
 
-        # Drop '--...' tokens: xfreerdp rejects them ("Invalid sigil")
-        next if $token =~ /^--/;
-
-        # Keep everything else: /options, +toggles, -long-toggles
+        # Keep only the documented token forms (/option[:value], +toggle,
+        # -long-toggle). Anything else is a bare leftover - the second word of
+        # an unquoted '-T My Title', the value of a dropped '--compression on',
+        # ... - and would fail xfreerdp with "Unexpected keyword", so it is
+        # dropped instead of passed through.
+        # Residual risks of this syntax-only rule (no per-flag arity table):
+        # concatenated short forms (-xl, -a24) look like long toggles and are
+        # kept, and a value starting with '/', '+' or '-' after a dropped flag
+        # (e.g. '-T /tmp/title') is kept as if it were an option.
+        next unless $token =~ m{^(?:/|\+|-[A-Za-z])};
         push @out, $token;
     }
 
