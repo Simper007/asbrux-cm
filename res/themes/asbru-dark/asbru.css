@@ -1,10 +1,17 @@
 /* AsbruX dark theme.
    The desktop GTK theme may not provide a dark variant, so style the whole
-   window chrome here instead of only the connection tree. */
+   window chrome here instead of only the connection tree.
 
-@define-color asbru_dark_bg       #2b2b2b;
-@define-color asbru_dark_bg_alt   #333333;
-@define-color asbru_dark_base     #242424;
+   Chrome (containers, toolbars, statusbars, buttons) is ONE uniform gray
+   and buttons are outlined by their border instead of filled lighter: the
+   system dark theme renders a single surface and reads cleanly, while a
+   lighter button fill on a darker pane looked like a pasted patch.
+   Recessed grays are reserved for the titlebar, notebook tabs and data
+   views (tree/text), which sit a few steps below the chrome. */
+
+@define-color asbru_dark_bg       #333333;
+@define-color asbru_dark_bg_alt   #2b2b2b;
+@define-color asbru_dark_base     #303030;
 @define-color asbru_dark_fg       #e6e6e6;
 @define-color asbru_dark_dim      #a8a8a8;
 @define-color asbru_dark_border   #474747;
@@ -37,14 +44,22 @@ frame > border {
 }
 
 headerbar,
-.titlebar,
+.titlebar {
+    background-image: none;
+    background-color: @asbru_dark_bg_alt;
+    color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+}
+
+/* Toolbars and statusbars share the container gray: a lighter or darker
+   strip behind outlined buttons reads as a hole in the surface. */
 toolbar,
 .toolbar,
 menubar,
 statusbar,
 infobar {
     background-image: none;
-    background-color: @asbru_dark_bg_alt;
+    background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
     border-color: @asbru_dark_border;
 }
@@ -68,7 +83,7 @@ entry:disabled,
 
 button {
     background-image: none;
-    background-color: #3a3a3a;
+    background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
     border: 1px solid @asbru_dark_border;
     text-shadow: none;
@@ -76,12 +91,12 @@ button {
 }
 
 button:hover {
-    background-color: #484848;
+    background-color: #3f3f3f;
     border-color: #5c5c5c;
 }
 
 button:active {
-    background-color: #484848;
+    background-color: #3f3f3f;
     border-color: #5c5c5c;
 }
 
@@ -90,23 +105,23 @@ button:active {
    outline read as a rendering artifact on the dark panel. The lock button
    stays distinguishable through its lock_on/lock_off icon swap. */
 button:checked {
-    background-color: #484848;
+    background-color: #3f3f3f;
     color: @asbru_dark_fg;
     border-color: #5c5c5c;
 }
 
 button:focus {
-    background-color: #3a3a3a;
+    background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
     border-color: @asbru_dark_border;
 }
 
 /* Action rows (icon toolbar, search/connect row, clusters/scripts row):
-   unify the strip background with the buttons so the bar reads as a single
-   panel instead of a darker strip behind lighter buttons. Class selector
-   wins over the generic 'box' rule below/above by specificity. */
+   explicit alias of the container gray so the strip always reads as a
+   single panel with outlined buttons. Class selector wins over the
+   generic 'box' rule by specificity. */
 .asbru-actionbar {
-    background-color: #3a3a3a;
+    background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
 }
 
@@ -130,7 +145,7 @@ iconview {
 
 entry:focus,
 textview text:focus {
-    background-color: #1e1e1e;
+    background-color: #242424;
     border-color: @asbru_dark_accent;
 }
 
@@ -145,7 +160,7 @@ menu,
 popover,
 popover.background,
 popover box {
-    background-color: @asbru_dark_bg_alt;
+    background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
     border-color: @asbru_dark_border;
 }
@@ -228,7 +243,7 @@ list row:selected {
 treeview:hover,
 .asbru-connection-tree:hover,
 list row:hover {
-    background-color: #343434;
+    background-color: #3a3a3a;
 }
 
 treeview:selected:hover,
@@ -274,7 +289,7 @@ radiobutton radio:checked {
 }
 
 switch {
-    background-color: #3a3a3a;
+    background-color: @asbru_dark_bg_alt;
     border-color: @asbru_dark_border;
 }
 
@@ -283,7 +298,7 @@ switch:checked {
 }
 
 progressbar trough {
-    background-color: #1e1e1e;
+    background-color: #242424;
     border-color: @asbru_dark_border;
 }
 
@@ -292,7 +307,7 @@ progressbar progress {
 }
 
 scale trough {
-    background-color: #1e1e1e;
+    background-color: #242424;
     border-color: @asbru_dark_border;
 }
 
