@@ -1706,8 +1706,14 @@ sub _setupCallbacks {
             $self->_showConnectionsList();
         } elsif ($command eq 'edit-uuid') {
             my $uuid = $message;
-            my $path = $$self{_GUI}{treeConnections}->_getPath($uuid) or next;
-            next unless ($uuid ne '__PAC__ROOT__');
+            my $path = $$self{_GUI}{treeConnections}->_getPath($uuid);
+            # Unknown uuid or the root node: nothing to reveal and edit.
+            # Plain 'next' is not an option here - this callback is not a
+            # loop, so it would croak ("Can't "next" outside a loop block")
+            # inside the running instance.
+            if (!$path || $uuid eq '__PAC__ROOT__') {
+                return 'ok';
+            }
             $$self{_GUI}{treeConnections}->expand_to_path($path);
             $$self{_GUI}{treeConnections}->set_cursor($path, undef, 0);
             $$self{_GUI}{connEditBtn}->clicked();
