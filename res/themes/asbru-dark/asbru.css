@@ -16,6 +16,14 @@
 @define-color asbru_dark_dim      #a8a8a8;
 @define-color asbru_dark_border   #474747;
 @define-color asbru_dark_accent   #3584e4;
+/* State grays shared by several rules; named so the palette stays in one
+   place instead of repeated hex literals scattered through the file. */
+@define-color asbru_dark_recessed       #242424;  /* focus fills, troughs */
+@define-color asbru_dark_subtle         #3d3d3d;  /* disabled outline, tab hover fill */
+@define-color asbru_dark_btn_hover      #3f3f3f;  /* button hover/active/checked fill */
+@define-color asbru_dark_btn_hover_border #5c5c5c; /* button hover/active/checked outline */
+@define-color asbru_dark_slider         #4a4a4a;  /* scale + scrollbar slider */
+@define-color asbru_dark_on_accent      #ffffff;  /* text on accent/selection */
 
 /* Containers: GtkBox/Grid/Stack/Viewport often inherit a light background
    from the system theme, which is why large parts of dialogs stayed white. */
@@ -90,14 +98,29 @@ button {
     box-shadow: none;
 }
 
+/* Disabled buttons sit a step below the surface: recessed fill and a dimmed
+   outline (the shared :disabled rule above already dims the label), so they
+   no longer read as clickable. */
+button:disabled {
+    background-color: @asbru_dark_bg_alt;
+    border-color: @asbru_dark_subtle;
+}
+
+/* Keyboard focus ring: only the outline turns accent. This rule sits before
+   hover/active/checked on purpose, so a button being pointed at or toggled
+   keeps its feedback instead of being reset to the plain surface. */
+button:focus {
+    border-color: @asbru_dark_accent;
+}
+
 button:hover {
-    background-color: #3f3f3f;
-    border-color: #5c5c5c;
+    background-color: @asbru_dark_btn_hover;
+    border-color: @asbru_dark_btn_hover_border;
 }
 
 button:active {
-    background-color: #3f3f3f;
-    border-color: #5c5c5c;
+    background-color: @asbru_dark_btn_hover;
+    border-color: @asbru_dark_btn_hover_border;
 }
 
 /* Checked toggles (e.g. the show/hide connections-tree button) get a
@@ -105,15 +128,9 @@ button:active {
    outline read as a rendering artifact on the dark panel. The lock button
    stays distinguishable through its lock_on/lock_off icon swap. */
 button:checked {
-    background-color: #3f3f3f;
+    background-color: @asbru_dark_btn_hover;
     color: @asbru_dark_fg;
-    border-color: #5c5c5c;
-}
-
-button:focus {
-    background-color: @asbru_dark_bg;
-    color: @asbru_dark_fg;
-    border-color: @asbru_dark_border;
+    border-color: @asbru_dark_btn_hover_border;
 }
 
 /* Action rows (icon toolbar, search/connect row, clusters/scripts row):
@@ -145,14 +162,14 @@ iconview {
 
 entry:focus,
 textview text:focus {
-    background-color: #242424;
+    background-color: @asbru_dark_recessed;
     border-color: @asbru_dark_accent;
 }
 
 entry selection,
 textview selection {
     background-color: @asbru_dark_accent;
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
 
 menu,
@@ -176,7 +193,7 @@ menuitem:hover,
 menu > menuitem:hover,
 modelbutton:hover {
     background-color: @asbru_dark_accent;
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
 
 menuitem accelerator {
@@ -197,7 +214,7 @@ notebook tab {
 }
 
 notebook tab:hover {
-    background-color: #3d3d3d;
+    background-color: @asbru_dark_subtle;
 }
 
 notebook tab:checked,
@@ -237,7 +254,7 @@ treeview:selected,
 treeview.view:selected,
 list row:selected {
     background-color: @asbru_dark_accent;
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
 
 treeview:hover,
@@ -263,7 +280,7 @@ treeview:selected text,
 .asbru-connection-tree:selected text,
 treeview:selected cell,
 .asbru-connection-tree:selected cell {
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
 
 checkbutton,
@@ -273,7 +290,7 @@ radiobutton {
 
 checkbutton:hover,
 radiobutton:hover {
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
 
 checkbutton check,
@@ -298,7 +315,7 @@ switch:checked {
 }
 
 progressbar trough {
-    background-color: #242424;
+    background-color: @asbru_dark_recessed;
     border-color: @asbru_dark_border;
 }
 
@@ -307,7 +324,7 @@ progressbar progress {
 }
 
 scale trough {
-    background-color: #242424;
+    background-color: @asbru_dark_recessed;
     border-color: @asbru_dark_border;
 }
 
@@ -316,7 +333,7 @@ scale highlight {
 }
 
 scale slider {
-    background-color: #4a4a4a;
+    background-color: @asbru_dark_slider;
 }
 
 scrollbar {
@@ -324,9 +341,16 @@ scrollbar {
     border-color: @asbru_dark_border;
 }
 
+/* Trough reads as a recessed groove behind the slider, matching the
+   progressbar/scale troughs. */
+scrollbar trough {
+    background-color: @asbru_dark_recessed;
+    border-color: @asbru_dark_border;
+}
+
 scrollbar slider {
-    background-color: #4a4a4a;
-    border-color: #4a4a4a;
+    background-color: @asbru_dark_slider;
+    border-color: @asbru_dark_slider;
 }
 
 scrollbar slider:hover {
@@ -345,5 +369,5 @@ link {
 
 selection {
     background-color: @asbru_dark_accent;
-    color: #ffffff;
+    color: @asbru_dark_on_accent;
 }
