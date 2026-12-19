@@ -284,6 +284,22 @@ sub new {
         exit 0;
     }
 
+    # Check if only one instance is allowed.  Deliberately before the GUI
+    # password gate and the config load: a remote launch only forwards one
+    # message to the running instance and exits, so it must neither prompt
+    # for the password nor decrypt a config it is about to throw away.
+    if ($$self{_APP}->get_is_remote()) {
+        print "INFO: AsbruX is already running.\n";
+
+        my ($command, $message) = _remoteCommandForOpts($$self{_OPTS});
+        _sendAppMessage($$self{_APP}, $command, $message);
+
+        # Leave the process immediately.  Returning from new() here would
+        # hand a plain scalar back to the entry point, which would then die
+        # calling start() on an unblessed reference.
+        exit 0;
+    }
+
     $_NO_SPLASH = grep({ /^(--no-splash)|(--list-uuids)|(--dump-uuid)/go } @{ $$self{_OPTS} });
     $_NO_SPLASH ||= $$self{_APP}->get_is_remote;
 
@@ -533,20 +549,6 @@ sub new {
             _wMessage(undef, _t('ERROR: Wrong password!!'));
             exit 0;
         }
-    }
-
-    # Check if only one instance is allowed
-
-    if ($$self{_APP}->get_is_remote()) {
-        print "INFO: AsbruX is already running.\n";
-
-        my ($command, $message) = _remoteCommandForOpts($$self{_OPTS});
-        _sendAppMessage($$self{_APP}, $command, $message);
-
-        # Leave the process immediately.  Returning from new() here would
-        # hand a plain scalar back to the entry point, which would then die
-        # calling start() on an unblessed reference.
-        exit 0;
     }
 
     if (grep(/^--readonly$/, @{ $$self{_OPTS} })) {
