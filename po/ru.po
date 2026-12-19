@@ -7142,6 +7142,27 @@ msgstr "<b>Сочетания клавиш</b>"
 msgid "Keybindings"
 msgstr "Сочетания клавиш"
 
+#: lib/PACMain.pm:1748
+msgid "- <b>Name</b>: "
+msgstr "- <b>Имя</b>: "
+
+#: lib/PACMain.pm:1749
+msgid "- <b>Method</b>: "
+msgstr "- <b>Метод</b>: "
+
+#: lib/PACMain.pm:1750
+msgid "- <b>IP / port</b>: "
+msgstr "- <b>IP / порт</b>: "
+
+#: lib/PACMain.pm:1751
+msgid "- <b>User</b>: "
+msgstr "- <b>Пользователь</b>: "
+
+#: lib/PACMain.pm:1755
+#, perl-format
+msgid "- With %d active <b>Expects</b>"
+msgstr "- С %d активными <b>Expects</b>"
+
 #~ msgid "Copyright © 2025 Anton Isaiev <totoshko88@gmail.com>"
 #~ msgstr "Авторские права © 2025 Anton Isaiev <totoshko88@gmail.com>"
 

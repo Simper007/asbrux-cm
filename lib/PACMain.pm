@@ -1742,12 +1742,16 @@ sub _setupCallbacks {
             }
             $ip =~ s/<.+?\|.+?>/******/;
             $user =~ s/<.+?\|.+?>/******/;
-            my $string = "- <b>Name</b>: @{[__($name)]}\n";
-            $string .= "- <b>Method</b>: $method\n";
-            $string .= "- <b>IP / port</b>: @{[__($ip)]}:$port\n";
-            $string .= "- <b>User</b>: @{[__($user)]}";
+            # Translatable labels; dynamic values stay escaped via __() and are
+            # concatenated outside the msgid so placeholders cannot be injected.
+            my $string = _t("- <b>Name</b>: ") . @{[__($name)]} . "\n";
+            $string .= _t("- <b>Method</b>: ") . $method . "\n";
+            $string .= _t("- <b>IP / port</b>: ") . @{[__($ip)]} . ":$port\n";
+            $string .= _t("- <b>User</b>: ") . @{[__($user)]};
             if ($total_exp) {
-                $string .= "- With $total_exp active <b>Expects</b>";
+                # Leading newline: without it this line concatenated onto the
+                # User line (bug report 2026-12).
+                $string .= "\n" . sprintf(_t("- With %d active <b>Expects</b>"), $total_exp);
             }
             $string = _subst($string, $$self{_CFG}, $uuid);
             $tooltip_widget->set_markup($string);
