@@ -27,7 +27,10 @@ BEGIN {
     $FindBin::Bin     = $FindBin::RealBin;
 }
 
-eval { require PACMain; 1 } or plan skip_all => "PACMain not loadable: $@";
+# Hard require on purpose: wrapping this in eval + skip_all would silently
+# skip the whole file whenever PACMain fails to load, masking real
+# regressions instead of reporting them.
+require PACMain;
 
 my $tmp = tempdir(CLEANUP => 1);
 
