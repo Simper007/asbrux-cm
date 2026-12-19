@@ -382,6 +382,20 @@ sub new {
         print STDERR sprintf("INFO: Defaulting to %s theme based on system (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
     }
     $$self{_THEME} = $THEME_DIR;
+    # Tell PACCompat which tree palette the chosen theme implies.  Without
+    # this the widget-level tree CSS provider (light variant on KDE with a
+    # non-"dark" theme name) overrides the dark app CSS and the connection
+    # tree stays white on a dark desktop.  'default'/'system'/unknown keep
+    # mode undef so the tree follows live system detection instead.
+    eval {
+        my $cfg_theme = $$self{_CFG}{'defaults'}{'theme'} // '';
+        PACCompat::set_tree_theme_mode(
+            $cfg_theme eq 'asbru-dark' ? 'dark'
+          : $cfg_theme eq 'asbru-color' ? 'light'
+          : undef
+        );
+        1;
+    } or do { };
     # Capture GUI builder reference early when available (preferences & refresh use it)
     $$self{_GUI_BUILDER} ||= $$self{_GUI}{builder} if eval { $$self{_GUI}{builder} };
     print STDERR "INFO: Theme directory is '$$self{_THEME}'\n";
@@ -5185,6 +5199,13 @@ sub _apply_internal_theme {
     $$self{_THEME} = $dir;
     eval { require PACIcons; PACIcons::set_theme_dir($dir, force => 1); };
     _registerPACIcons($dir);
+
+    # Keep PACCompat's tree palette in sync with the internal theme choice
+    # (same mapping as the startup theme resolution).  Set this BEFORE the
+    # gtk-application-prefer-dark-theme property below: changing that
+    # property synchronously fires the tree-theme monitoring callback, which
+    # re-applies _applyTreeTheme() and must already see the new mode.
+    eval { PACCompat::set_tree_theme_mode($theme eq 'asbru-dark' ? 'dark' : ($theme eq 'asbru-color' ? 'light' : undef)); 1; };
 
     # Keep GTK's own palette in sync with the chosen internal theme.
     my $prefer_dark = $theme eq 'asbru-dark' ? 1 : 0;

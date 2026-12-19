@@ -172,6 +172,8 @@ our @EXPORT = qw(
     widget_has_css_class
     _detectSystemTheme
     get_cached_theme_info
+    set_tree_theme_mode
+    tree_dark_decision
     _applyTreeTheme
     applyTreeThemeToWidgets
     registerTreeWidgetForThemeUpdates
@@ -905,8 +907,10 @@ sub _detectSystemTheme {
             elsif ($gnome_theme =~ /light/i) { $is_dark = 0; }
         }
         
-        # Check gsettings if available
-        my $gsettings_bin = PACUtils::which_cached('gsettings');
+        # Check gsettings if available.  PACUtils cannot be imported here
+        # (it uses PACCompat), so require it lazily and tolerate its absence.
+        my $gsettings_bin;
+        eval { require PACUtils; $gsettings_bin = PACUtils::which_cached('gsettings'); 1 } or do { };
         if ($gsettings_bin) {
             my ($color_scheme) = PACUtils::run_cmd({ argv => [$gsettings_bin, 'get', 'org.gnome.desktop.interface', 'color-scheme'] });
             chomp $color_scheme if $color_scheme;
@@ -916,6 +920,19 @@ sub _detectSystemTheme {
         # Check KDE-specific settings
         my $kde_theme = $ENV{KDEDIRS} || '';
         # KDE theme detection could be enhanced here
+        # Plasma (5.27+/6) publishes the global color scheme through the
+        # org.gnome.desktop.interface color-scheme key; 'prefer-dark' (or
+        # 'dark') means the desktop is dark even when the GTK theme name
+        # (e.g. Adwaita/Breeze) carries no "dark" marker.
+        # PACUtils cannot be imported here (it uses PACCompat), so require
+        # it lazily and tolerate its absence.
+        my $gsettings_bin;
+        eval { require PACUtils; $gsettings_bin = PACUtils::which_cached('gsettings'); 1 } or do { };
+        if ($gsettings_bin) {
+            my ($color_scheme) = PACUtils::run_cmd({ argv => [$gsettings_bin, 'get', 'org.gnome.desktop.interface', 'color-scheme'] });
+            chomp $color_scheme if $color_scheme;
+            $is_dark = 1 if $color_scheme && $color_scheme =~ /prefer-dark|dark/i;
+        }
     } elsif ($desktop_env eq 'cosmic') {
         # COSMIC: follow GNOME's color-scheme key and GTK_THEME env
         my $gtk_env = $ENV{GTK_THEME} || '';
@@ -923,7 +940,10 @@ sub _detectSystemTheme {
             if ($gtk_env =~ /dark/i) { $is_dark = 1; }
             elsif ($gtk_env =~ /light/i) { $is_dark = 0; }
         }
-        my $gsettings_bin = PACUtils::which_cached('gsettings');
+        # PACUtils cannot be imported here (it uses PACCompat), so require
+        # it lazily and tolerate its absence.
+        my $gsettings_bin;
+        eval { require PACUtils; $gsettings_bin = PACUtils::which_cached('gsettings'); 1 } or do { };
         if ($gsettings_bin) {
             my ($color_scheme) = PACUtils::run_cmd({ argv => [$gsettings_bin, 'get', 'org.gnome.desktop.interface', 'color-scheme'] });
             chomp $color_scheme if $color_scheme;
@@ -1132,6 +1152,66 @@ sub clear_theme_cache {
 ###################################################################
 # Tree Theme Application Functions (Task 4.1)
 
+# Explicit tree palette mode implied by the selected application theme
+# ('dark' / 'light' / undef).  Set by PACMain once the theme is resolved;
+# when defined it overrides the conservative KDE heuristic below, because
+# the user explicitly picked an internal theme and the tree must follow it
+# instead of fighting the app CSS with a widget-level provider.
+our $TREE_THEME_MODE;
+
+sub set_tree_theme_mode {
+    my ($mode) = @_;
+    $TREE_THEME_MODE = $mode;
+    return 1;
+}
+
+# Pure dark/light decision for the tree CSS provider.  Kept free of GTK so
+# it can be unit-tested.  Priority (highest first):
+#   1. force:   explicit caller argument (already merged with ASBRU_FORCE_DARK)
+#   2. mode:    explicit application theme ('dark'/'light')
+#   3. gtk_env: GTK_THEME environment override
+#   4. KDE rule: without a "dark" theme name, only an explicit dark
+#      preference (prefer_dark) wins; otherwise stay conservative.  Inside
+#      an AppImage (appimage=1) GTK settings can mismatch the KDE color
+#      scheme, so even prefer_dark is ignored there and only an explicit
+#      "dark" theme name counts (previous conservative behaviour).
+#   5. is_dark: auto-detected system theme (undef falls back to the caller)
+sub tree_dark_decision {
+    my %args = @_;
+
+    my ($force, $mode, $gtk_env, $name, $de, $is_dark, $prefer_dark, $appimage) =
+        @args{qw/force mode gtk_env name de is_dark prefer_dark appimage/};
+
+    $name //= '';
+
+    return 1 if defined $force && $force;
+    return 0 if defined $force;
+
+    return 1 if defined $mode && lc($mode) eq 'dark';
+    return 0 if defined $mode && lc($mode) eq 'light';
+
+    if (defined $gtk_env && $gtk_env ne '') {
+        return 1 if $gtk_env =~ /dark/i;
+        return 0 if $gtk_env =~ /light/i;
+    }
+
+    # A theme name carrying "dark" is dark by itself (this is what the
+    # auto-detection reports, and what the KDE rule below protects).
+    return 1 if $name =~ /dark/i;
+
+    # On KDE, avoid false dark positives unless the theme name explicitly
+    # contains "dark".  Exception: an explicit dark preference (the desktop
+    # or the app itself asked for dark) is honoured, otherwise a dark KDE
+    # with a plain Adwaita/Breeze name would render a light tree.
+    if (defined $de && $de eq 'kde' && $name !~ /dark/i) {
+        return 0 if $appimage;
+        return 1 if defined $prefer_dark && $prefer_dark;
+        return 0;
+    }
+
+    return $is_dark ? 1 : 0;
+}
+
 # Apply theme-aware styling to TreeView widgets
 sub _applyTreeTheme {
     my ($tree_widget, $force_theme) = @_;
@@ -1144,26 +1224,23 @@ sub _applyTreeTheme {
     if (defined $ENV{ASBRU_FORCE_DARK}) {
         $force_theme = $ENV{ASBRU_FORCE_DARK} ? 1 : 0;
     }
+    # Last-resort auto-detection when nothing was cached (keeps the old
+    # "$force // is_dark // prefers_dark_theme()" chain working)
+    $theme_info{is_dark} = prefers_dark_theme() ? 1 : 0
+        unless defined $theme_info{is_dark};
 
-    # Start with cached/auto detection
-    my $is_dark = $force_theme // $theme_info{is_dark} // prefers_dark_theme();
-    # Respect explicit GTK_THEME override when present
-    if (defined $ENV{GTK_THEME} && $ENV{GTK_THEME} ne '') {
-        my $gtk_hint = $ENV{GTK_THEME};
-        if ($gtk_hint =~ /dark/i) { $is_dark = 1; }
-        elsif ($gtk_hint =~ /light/i) { $is_dark = 0; }
-    }
-
-    # On KDE, avoid false dark positives unless the theme name explicitly contains "dark".
-    # Be extra conservative inside AppImage where GTK settings can mismatch KDE color scheme.
-    if ($theme_info{desktop_environment} && $theme_info{desktop_environment} eq 'kde') {
-        my $name = $theme_info{name} // '';
-        if ($ENV{ASBRU_IS_APPIMAGE}) {
-            $is_dark = 0 if $name !~ /dark/i; # require explicit dark
-        } else {
-            if ($is_dark && $name !~ /dark/i) { $is_dark = 0; }
-        }
-    }
+    # Single priority chain for every signal (app theme, GTK_THEME env,
+    # KDE heuristic, auto-detection) - see tree_dark_decision().
+    my $is_dark = tree_dark_decision(
+        force              => $force_theme,
+        mode               => $TREE_THEME_MODE,
+        gtk_env            => $ENV{GTK_THEME},
+        name               => $theme_info{name},
+        de                 => $theme_info{desktop_environment},
+        is_dark            => $theme_info{is_dark},
+        prefer_dark        => $theme_info{prefer_dark},
+        appimage           => $ENV{ASBRU_IS_APPIMAGE},
+    );
     
     if ($ENV{ASBRU_DEBUG}) {
         print STDERR "PACCompat: Applying tree theme (dark: $is_dark)\n";
