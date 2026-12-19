@@ -2,6 +2,11 @@
 #
 # Test xfreerdp_sanitize_options() function.
 #
+# xfreerdp documents exactly three token forms (xfreerdp --help):
+#   /option[:value], +toggle, -long-toggle
+# Single-char dash flags are rdesktop syntax and must be dropped together
+# with their values; '--...' tokens are rejected by xfreerdp as well.
+#
 # Usage:
 #   perl t/lib/test_xfreerdp_options.pl
 #
@@ -12,7 +17,7 @@ use Test::More;
 use FindBin qw($Bin);
 
 # Skip if no display (PACUtils initializes Gtk3)
-if (!defined $ENV{DISPLAY} && !defined $ENV{WAYLAND_DISPLAY}) {
+if (!$ENV{DISPLAY} && !$ENV{WAYLAND_DISPLAY}) {
     plan skip_all => 'DISPLAY is not set (PACUtils initializes Gtk3)';
 }
 
@@ -25,61 +30,70 @@ is(PACUtils::xfreerdp_sanitize_options(undef), '', "undef returns empty string")
 is(PACUtils::xfreerdp_sanitize_options(''), '', "empty string returns empty string");
 is(PACUtils::xfreerdp_sanitize_options('   '), '', "whitespace-only returns empty string");
 
-# Test 2: Remove rdesktop-only flags
+# Test 2: Single-char dash flags (rdesktop syntax) are removed with their values
 is(PACUtils::xfreerdp_sanitize_options(' -x l'), '', "-x l is removed");
 is(PACUtils::xfreerdp_sanitize_options(' -P'), '', "-P is removed");
 is(PACUtils::xfreerdp_sanitize_options(' -z'), '', "-z is removed");
 is(PACUtils::xfreerdp_sanitize_options(' -5'), '', "-5 is removed");
-is(PACUtils::xfreerdp_sanitize_options(' -f -C -D -B -b -N'), '-f', "rdesktop-only flags removed, -f kept");
+is(PACUtils::xfreerdp_sanitize_options(' -a 24'), '', "-a 24 is removed");
+is(PACUtils::xfreerdp_sanitize_options(' -g 1280x800'), '', "-g 1280x800 is removed");
+is(PACUtils::xfreerdp_sanitize_options(' -T "My Window"'), '', "-T with quoted value is removed");
+is(PACUtils::xfreerdp_sanitize_options(' -r disk:share=/tmp'), '', "-r with value is removed");
 
-# Test 3: Keep FreeRDP options
+# Test 3: FreeRDP documented syntax is kept
 is(PACUtils::xfreerdp_sanitize_options(' /bpp:24'), '/bpp:24', "/bpp:24 is kept");
 is(PACUtils::xfreerdp_sanitize_options(' /dynamic-resolution'), '/dynamic-resolution', "/dynamic-resolution is kept");
 is(PACUtils::xfreerdp_sanitize_options(' +clipboard'), '+clipboard', "+clipboard is kept");
-is(PACUtils::xfreerdp_sanitize_options(' -sec-rdp'), '-sec-rdp', "-sec-rdp (long option) is kept");
-is(PACUtils::xfreerdp_sanitize_options(' -fast-path'), '-fast-path', "-fast-path (long option) is kept");
-is(PACUtils::xfreerdp_sanitize_options(' --wallpaper'), '--wallpaper', "--wallpaper is kept");
+is(PACUtils::xfreerdp_sanitize_options(' -sec-rdp'), '-sec-rdp', "-sec-rdp (long toggle) is kept");
+is(PACUtils::xfreerdp_sanitize_options(' -fast-path'), '-fast-path', "-fast-path (long toggle) is kept");
+is(PACUtils::xfreerdp_sanitize_options(' -wallpaper'), '-wallpaper', "-wallpaper (long toggle) is kept");
 
-# Test 4: /size: is kept by default, removed only with strip_size => 1
+# Test 4: '--...' tokens are rejected by xfreerdp and removed
+is(PACUtils::xfreerdp_sanitize_options(' --wallpaper'), '', "--wallpaper is removed");
+is(PACUtils::xfreerdp_sanitize_options(' --compression /bpp:24'), '/bpp:24', "--compression is removed, /bpp:24 kept");
+
+# Test 5: /size: is kept by default, removed only with strip_size => 1
 is(PACUtils::xfreerdp_sanitize_options(' /size:1024x768'), '/size:1024x768', "/size: is kept by default");
 is(PACUtils::xfreerdp_sanitize_options(' /size:1024x768', strip_size => 1), '', "/size: is removed with strip_size => 1");
 is(PACUtils::xfreerdp_sanitize_options(' /size:99%', strip_size => 1), '', "/size:99% is removed with strip_size => 1");
 
-# Test 5: Mixed options - keep FreeRDP, remove rdesktop-only
+# Test 6: Mixed options - keep documented syntax, drop the rest
 is(
     PACUtils::xfreerdp_sanitize_options(' /bpp:24 /dynamic-resolution +clipboard -sec-rdp /size:800x600'),
     '/bpp:24 /dynamic-resolution +clipboard -sec-rdp /size:800x600',
-    "mixed options: all kept by default"
+    "mixed modern options: all kept by default"
 );
 
 is(
     PACUtils::xfreerdp_sanitize_options(' -5 -a 24 -r sound:off -r clipboard:PRIMARYCLIPBOARD'),
-    '-a 24',
-    "rdesktop-only flags removed, -a kept (might be valid xfreerdp alias)"
+    '',
+    "all rdesktop-style flags removed"
 );
 
 is(
     PACUtils::xfreerdp_sanitize_options(' -x l -P -z /cert-ignore /bpp:16'),
     '/cert-ignore /bpp:16',
-    "rdesktop-only flags stripped, FreeRDP options kept"
+    "rdesktop flags stripped, FreeRDP options kept"
 );
 
-# Test 6: Idempotency
+# The exact failing combination from the bug report: embedded command with
+# /parent-window + /size plus rdesktop flags must come out parseable.
+is(
+    PACUtils::xfreerdp_sanitize_options('/parent-window:123 /size:800x600 -x l -P -z', strip_size => 1),
+    '/parent-window:123',
+    "embedded case: rdesktop flags and profile /size stripped"
+);
+
+# Test 7: Idempotency
 my $once = PACUtils::xfreerdp_sanitize_options(' /bpp:24 -x l +clipboard');
 my $twice = PACUtils::xfreerdp_sanitize_options($once);
 is($once, $twice, "function is idempotent");
 
-# Test 7: No rdesktop-only flags in output
-my $input = ' -x l -P -z -5 -r sound:off /bpp:24 +clipboard -sec-rdp';
+# Test 8: No single-char dash flags or '--' tokens in output
+my $input = ' -x l -P -z -5 -a 16 --wallpaper /bpp:24 +clipboard -sec-rdp';
 my $output = PACUtils::xfreerdp_sanitize_options($input);
-unlike($output, qr/(?:^|\s)(?:-x|-P|-z|-5|-r)(?:\s|$)/, "no rdesktop-only flags in output");
-
-# Test 8: Complex rdesktop options with arguments
-is(
-    PACUtils::xfreerdp_sanitize_options(' -r disk:share=/tmp -g 1280x800 -a 16 -T "My Window" /cert-ignore'),
-    '-g 1280x800 -a 16 /cert-ignore',
-    "rdesktop-only flags removed, -g/-a kept"
-);
+unlike($output, qr/(?:^|\s)-(?:.)(?:\s|$)/, "no single-char dash flags in output");
+unlike($output, qr/--/, "no '--' tokens in output");
 
 # Test 9: FreeRDP options with special characters
 is(
@@ -94,7 +108,7 @@ is(
     "backslashes preserved"
 );
 
-# Test 10: +option after removed flag is NOT eaten
+# Test 10: '+option' after a removed flag is NOT eaten as its argument
 is(
     PACUtils::xfreerdp_sanitize_options(' -x l +clipboard'),
     '+clipboard',
@@ -105,6 +119,20 @@ is(
     PACUtils::xfreerdp_sanitize_options(' -P +compression +fonts'),
     '+compression +fonts',
     "+options are not eaten after removed -P flag"
+);
+
+# Test 11: A following flag is not eaten as an argument either
+is(
+    PACUtils::xfreerdp_sanitize_options(' -x -P /cert-ignore'),
+    '/cert-ignore',
+    "consecutive dropped flags do not swallow each other's position"
+);
+
+# Test 12: Quoted value with multiple spaces survives (no whitespace collapsing)
+is(
+    PACUtils::xfreerdp_sanitize_options('/t:"My  Window" /bpp:24'),
+    '/t:"My  Window" /bpp:24',
+    "multiple spaces inside quotes preserved"
 );
 
 done_testing();

@@ -255,60 +255,72 @@ sub xfreerdp_modernize_options {
     return $opts;
 }
 
-# Sanitize xfreerdp options by removing rdesktop-only flags.
-# FreeRDP uses /option:value, +option, -long-option syntax; rdesktop uses -x, -r, -P, etc.
-# This function removes rdesktop-only flags and their arguments to prevent "Unexpected keyword" errors.
-# NOTE: Does NOT shell-escape; only strips known rdesktop-only flags.
-# Returns a clean options string suitable for xfreerdp command line.
+# Sanitize xfreerdp options: keep only the token syntax xfreerdp documents.
+#
+# `xfreerdp --help` defines exactly three token forms:
+#   /option[:value]   option or flag   (/flag enables it)
+#   +toggle           enable a toggle
+#   -toggle           disable a toggle (long names only, e.g. -sec-nla)
+#
+# Single-character dash flags (-x, -a 24, -g 1280x800, -T "title", ...) are
+# rdesktop syntax. FreeRDP 2.x accepts only some of them through a deprecated
+# compatibility layer, and that layer breaks the whole command line as soon as
+# it also contains /parent-window: and /size: (asbru_conn always adds those
+# when embedding); FreeRDP 3 removed the layer entirely. '--...' tokens are
+# rejected too ("Invalid sigil"). Dropping them (plus the value that follows a
+# removed flag) keeps the generated command parseable on every FreeRDP version.
+#
+# Limitations: concatenated short forms (-xl) and unbalanced quotes are not
+# handled; does NOT shell-escape, it only filters option syntax.
+# Returns the cleaned options string.
 sub xfreerdp_sanitize_options {
     my ($opts, %args) = @_;
     return '' unless defined $opts && $opts ne '';
-    
-    # Strip /size: only when embedding (caller passes strip_size => 1)
+
+    # /size: is dropped only when embedding: asbru_conn appends its own
+    # /parent-window:/size: pair in that case and a duplicate /size: coming
+    # from the profile would override the embedded window geometry.
     my $strip_size = $args{strip_size} // 0;
 
-    # Tokenize while preserving quoted strings (for /drive:share,"path with space")
+    # Tokenize, keeping quoted strings intact (/drive:share,"path with space")
     my @tokens = ($opts =~ /(?:[^\s"']+|"[^"]*"|'[^']*')+/g);
-    
-    # rdesktop-only flags that have NO equivalent in xfreerdp
-    # These are NOT valid xfreerdp options and cause "Unexpected keyword" errors
-    my %RDESKTOP_ONLY_FLAGS = map { $_ => 1 } qw(
-        -x -r -P -z -5 -4 -N -C -D -B -b -X -T
-        -E -K -A -M -S -V -W -Y -Z
-    );
-    
+
     my @out;
     my $skip_next = 0;
-    
+
     for (my $i = 0; $i < @tokens; $i++) {
         my $token = $tokens[$i];
-        
-        # Skip this token if it's an argument to a previously removed flag
+
+        # Value of a previously dropped flag
         if ($skip_next) {
             $skip_next = 0;
             next;
         }
-        
-        # Remove /size:... only when embedding (we add our own for embedding)
+
+        # Drop /size: when embedding (asbru_conn adds its own)
         next if $strip_size && $token =~ m{^/size:};
-        
-        # Remove rdesktop-only flags
-        if ($RDESKTOP_ONLY_FLAGS{$token}) {
-            # Check if next token is an argument (doesn't start with -, /, or +)
+
+        # Drop rdesktop-style single-character dash flags (-x, -5, -P, ...)
+        # together with the value that follows them (-a 24, -g 1280x800, ...).
+        # A value is any token not starting with a '-', '/' or '+' sigil, so
+        # '+clipboard' after a dropped flag survives.
+        if ($token eq '-' || $token =~ /^-.$/) {
             if ($i + 1 < @tokens && $tokens[$i + 1] !~ m{^[-/+]}) {
                 $skip_next = 1;
             }
             next;
         }
-        
-        # Keep everything else: /options, +options, --options, -long-options,
-        # and -single-char options that might be valid xfreerdp aliases
+
+        # Drop '--...' tokens: xfreerdp rejects them ("Invalid sigil")
+        next if $token =~ /^--/;
+
+        # Keep everything else: /options, +toggles, -long-toggles
         push @out, $token;
     }
-    
+
     my $result = join(' ', @out);
     $result =~ s/^\s+|\s+$//g;
-    
+
     return $result;
 }
 

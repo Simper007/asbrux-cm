@@ -1454,10 +1454,11 @@ if (defined $METHOD) {
         
         # Filter CONNECT_OPTS to remove incompatible parameters based on method
         if ($METHOD =~ /^.*freerdp$/) {
-            # Remove rdesktop-specific parameters from CONNECT_OPTS for xfreerdp
-            # This strips rdesktop-only flags (-x, -r, -P, -z, etc.) that xfreerdp doesn't understand
-            # Strip /size: only when embedding (we add our own /size: for embedded windows)
-            my $is_embedded = (defined $$CFG{'tmp'}{'xid'} && $$CFG{'tmp'}{'xid'} ne '' && $$CFG{'tmp'}{'xid'} > 0);
+            # Strip rdesktop-style flags and '--...' tokens that xfreerdp does
+            # not document (they trigger "Unexpected keyword"/"Invalid sigil").
+            # Strip /size: only when embedding: the embedding branches below add
+            # their own /parent-window:/size: pair (same xid condition as there).
+            my $is_embedded = (defined $$CFG{'tmp'}{'xid'}) && ($$CFG{'tmp'}{'xid'} ne '');
             $CONNECT_OPTS = PACUtils::xfreerdp_sanitize_options($CONNECT_OPTS, strip_size => $is_embedded);
         } elsif ($METHOD eq 'rdesktop') {
             # Remove xfreerdp-specific parameters from CONNECT_OPTS for rdesktop
