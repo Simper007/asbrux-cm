@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 - 2026-12-18
+## 1.0.0 - 2026-12-19
 
 First release of **AsbruX Connection Manager**, an independent fork of
 [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm). The baseline
@@ -9,6 +9,10 @@ changes or adds on top of it. Pre-fork history (versions up to 6.4.1) lives in
 the [upstream changelog](https://docs.asbru-cm.net/General/Changelog/); the
 internal development milestones used during fork work were never released as
 versions and are not listed here.
+
+The first 1.0.0 build (2026-12-18) was replaced on 2026-12-19: it shipped
+packages that did not start on a clean system and a batch of interface
+defects. See "Replacement-release fixes" below.
 
 ### 🏷️ Rebranding and licensing
 
@@ -139,3 +143,28 @@ versions and are not listed here.
   Wayland via XWayland, Alt Linux 11.4 KDE Plasma as the target platform.
 - Removed stale claims about GTK 4, libadwaita, AES-256-GCM password storage and
   distribution-specific integrations that never landed in this fork.
+
+### 🛠️ Replacement-release fixes (2026-12-19)
+
+- The RPM now declares `JSON::PP` and `Net::DBus` explicitly: the first 1.0.0
+  build shipped without them and failed to start on a clean ALT Linux system.
+- The xfreerdp launcher filters connection options by the syntax documented in
+  `xfreerdp --help` instead of an rdesktop-style whitelist: single-dash-letter
+  flags and `--...` tokens are rdesktop syntax that FreeRDP 3 rejects (and that
+  broke the whole command line together with `/parent-window:` and `/size:`),
+  and bare leftover tokens are dropped from the filter.
+- The "Allow more than one instance" setting is honoured: with it disabled a
+  second launch forwards the requested connection to the running instance and
+  exits without reloading the configuration or prompting for the GUI password;
+  the headless diagnostics (`--list-uuids`, `--dump-uuid`) keep working while
+  an instance is running.
+- The `asbru-dark` theme chrome is unified into a single gray with outlined
+  buttons, mirroring the system dark theme; the quit/About buttons got dark
+  icon variants, the action rows and the connection tree use the dark palette
+  and the pressed/focus outline of tree buttons is neutral instead of blue.
+- Connection tooltips are translated, the About-dialog platform line gained a
+  Russian translation and `po/asbru-cm.pot` was regenerated so these msgids
+  survive the next `msgmerge`.
+- The library test suite no longer launches real user programs (the URL opener
+  is stubbed on `PATH`), and instance-mode/remote-command mapping gained unit
+  tests.
