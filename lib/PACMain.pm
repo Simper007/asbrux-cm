@@ -1809,10 +1809,13 @@ sub _setupCallbacks {
             $user =~ s/<.+?\|.+?>/******/;
             # Translatable labels; dynamic values stay escaped via __() and are
             # concatenated outside the msgid so placeholders cannot be injected.
-            my $string = _t("- <b>Name</b>: ") . @{[__($name)]} . "\n";
+            # Keep the __() calls as plain scalars here: outside a double-quoted
+            # string an array deref like @{[ ... ]} yields the element count,
+            # not the value (it would print "1" instead of the connection name).
+            my $string = _t("- <b>Name</b>: ") . __( $name ) . "\n";
             $string .= _t("- <b>Method</b>: ") . $method . "\n";
-            $string .= _t("- <b>IP / port</b>: ") . @{[__($ip)]} . ":$port\n";
-            $string .= _t("- <b>User</b>: ") . @{[__($user)]};
+            $string .= _t("- <b>IP / port</b>: ") . __( $ip ) . ":$port\n";
+            $string .= _t("- <b>User</b>: ") . __( $user );
             if ($total_exp) {
                 # Leading newline: without it this line concatenated onto the
                 # User line (bug report 2026-12).
