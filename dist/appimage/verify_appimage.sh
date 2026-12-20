@@ -123,6 +123,25 @@ if [[ $NET_DBUS_OBJECT_FOUND -eq 0 ]]; then
   exit 15
 fi
 
+# Ensure Locale::gettext is bundled (required for UI translations; without it
+# the interface silently stays English even with a saved ru/it language)
+GETTEXT_FOUND=0
+for dir in "${PERL_LIB_DIRS[@]}"; do
+  if [[ -d "$dir" ]]; then
+    gettext_pm=$(find "$dir" -path "*/Locale/gettext.pm" -print -quit 2>/dev/null || true)
+    if [[ -n "$gettext_pm" ]]; then
+      GETTEXT_FOUND=1
+      break
+    fi
+  fi
+done
+
+if [[ $GETTEXT_FOUND -eq 0 ]]; then
+  echo "ERROR: Locale/gettext.pm not found in AppImage perl libraries" >&2
+  echo "       Locale::gettext is required for UI translations (res/locale catalogs)" >&2
+  exit 16
+fi
+
 # Optional: presence of bundled busybox used by AppRun
 if [[ ! -x "$ROOT/usr/bin/busybox" ]]; then
   echo "WARN: busybox not found (AppRun will fall back to system sh); not fatal" >&2
