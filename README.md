@@ -209,8 +209,9 @@ bash dist/alt/build_alt.sh    # ALT Linux RPM (smoke build)
 
 The GitHub Actions workflow `.github/workflows/build-packages.yml` builds all
 three formats on a `v*` tag, smoke-builds the ALT Linux spec with plain
-rpmbuild, and attaches the packages to the release. The ALT Linux spec has not
-been tested on an ALT Linux system yet; the real ALT workflow uses gear/hasher.
+rpmbuild, and attaches the packages to the release. The -alt1 RPM has been
+tested on ALT Linux 11.4 (KDE Plasma) and works; the real ALT workflow uses
+gear/hasher.
 
 ## Testing
 
