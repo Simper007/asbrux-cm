@@ -180,8 +180,9 @@ the connection editor (*RDP (xfreerdp)* method tab → *Disk redirects*) and use
 New RDP connections come with a default redirect out of the box: the editor
 shows your `~/RDP` folder (created on demand, mode 0700) shared under your
 user name (truncated to 8 characters, the RDP share-name limit). Point it at
-another folder or remove the record if you don't need it — the default
-reappears the next time the connection editor is opened.
+another folder to keep the record as an explicit redirect, or remove it if
+you don't need one — after removal the default reappears the next time the
+connection editor is opened.
 
 ## Environment variables
 

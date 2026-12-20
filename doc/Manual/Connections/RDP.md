@@ -30,8 +30,11 @@ A connection that already has its own disk redirects never gets the default
 record on top of them. If you delete the default record, it reappears the
 next time the connection editor is opened.
 
-If the environment does not provide a safe home directory or user name (a
-service account, for example), the default record is not added; create
-records manually with the *+* button when needed.
+The default record requires a safe home directory and user name. If either is
+missing or contains unusual characters (a service account, for example), no
+default record is added. The *+* button keeps working when only the user name
+is problematic — the new record then uses the share name `share` — but it
+also needs a safe home directory for the path, so with an unsafe `HOME` no
+records can be added.
 
 
