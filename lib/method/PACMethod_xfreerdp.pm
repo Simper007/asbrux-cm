@@ -32,6 +32,7 @@ use strict;
 use warnings;
 use FindBin qw ($RealBin $Bin $Script);
 use PACUtils qw (_t);
+use PACRdpRedir ();
 
 # GTK
 use Gtk3 '-init';
@@ -78,6 +79,23 @@ sub update {
     defined $cfg_array and $$self{cfg_array} = $cfg_array;
 
     my $options = _parseCfgToOptions($$self{cfg});
+
+    # Show the default ~/RDP disk share unless the caller already rebuilt the
+    # widgets from an explicit configuration (the 'add'/'delete' handlers set
+    # the suppression flag around their update() call).
+    if (! $$self{_suppressRedirDefault}) {
+        PACRdpRedir::add_default($options, $$self{cfg});
+    }
+
+    # Create the default share directory before the path widgets are built
+    # (FileChooserButton shows existing folders only). Only the default path
+    # is created here; arbitrary user-selected paths are left untouched.
+    my (undef, $def_path) = PACRdpRedir::default_redir();
+    if (defined $def_path) {
+        foreach my $redir (@{ $$options{redirDisk} || [] }) {
+            PACRdpRedir::ensure_dir($def_path) if ($redir->{'redirDiskPath'} // '') eq $def_path;
+        }
+    }
 
     $$self{gui}{cbBPP}->set_active($BPP{$$options{bpp} // 24});
     $$self{gui}{chAttachToConsole}->set_active($$options{attachToConsole});
@@ -585,9 +603,13 @@ sub _buildGUI {
     $w{btnadd}->signal_connect('clicked', sub {
         $$self{cfg} = $self->get_cfg;
         my $opt_hash = _parseCfgToOptions($$self{cfg});
-        push(@{$$opt_hash{redirDisk}}, {'redirDiskShare' => $ENV{'USER'}, 'redirDiskPath' => $ENV{'HOME'}});
+        # Avoid duplicate share names: the default entry may already use $ENV{USER}.
+        my @taken = map { $_->{'redirDiskShare'} } @{ $$opt_hash{redirDisk} || [] };
+        my $share = PACRdpRedir::next_share($ENV{'USER'}, \@taken);
+        push(@{$$opt_hash{redirDisk}}, {'redirDiskShare' => $share, 'redirDiskPath' => $ENV{'HOME'}}) if defined $share;
         $$self{cfg} = _parseOptionsToCfg($opt_hash);
         $$self{cfg_array} = $self->get_cfg_array();
+        local $$self{_suppressRedirDefault} = 1;
         $self->update($$self{cfg}, $$self{cfg_array});
         return 1;
     });
@@ -641,6 +663,8 @@ sub _buildRedir {
         splice(@{$$self{listRedir}}, $w{position}, 1);
         $$self{cfg} = $self->get_cfg();
         $$self{cfg_array} = $self->get_cfg_array();
+        # Keep the deleted record deleted: do not re-inject the default share.
+        local $$self{_suppressRedirDefault} = 1;
         $self->update($$self{cfg}, $$self{cfg_array});
         return 1;
     });
