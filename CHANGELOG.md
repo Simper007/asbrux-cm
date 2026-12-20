@@ -4,9 +4,10 @@
 
 - RDP method tabs (xfreerdp and rdesktop) now pre-fill a default disk
   redirect in the editor: the `~/RDP` folder, shared under the current user
-  name. The folder is created on first open (mode 0700); an explicit redirect
-  saved in the connection always takes precedence, and the default record can
-  be deleted per connection (it reappears the next time the editor opens).
+  name (truncated to 8 characters, the RDP share-name limit). The folder is
+  created on first open (mode 0700); an explicit redirect saved in the
+  connection always takes precedence, and the default record can be deleted
+  per connection (it reappears the next time the editor opens).
 - Fixed the rdesktop option parser dropping `-r disk:` records whose quoted
   path contains a dash (e.g. `/home/john-doe/RDP`): such tokens are now
   extracted before the generic tokenizer splits them.

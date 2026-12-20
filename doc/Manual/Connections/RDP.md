@@ -18,8 +18,9 @@
 ## Disk redirection
 
 New RDP connections show a default disk redirect: your `~/RDP` folder shared
-under your user name (the folder is created on demand with mode `0700`). From
-the remote desktop it is available as `\\tsclient\<share>`.
+under your user name, truncated to the 8-character RDP share-name limit (the
+folder is created on demand with mode `0700`). From the remote desktop it is
+available as `\\tsclient\<share>`.
 
 + __Share Name__: the name under which the remote desktop sees the folder
   (8 characters maximum).
@@ -28,5 +29,9 @@ the remote desktop it is available as `\\tsclient\<share>`.
 A connection that already has its own disk redirects never gets the default
 record on top of them. If you delete the default record, it reappears the
 next time the connection editor is opened.
+
+If the environment does not provide a safe home directory or user name (a
+service account, for example), the default record is not added; create
+records manually with the *+* button when needed.
 
 
