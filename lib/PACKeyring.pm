@@ -223,27 +223,18 @@ sub _is_gnome_keyring_running {
 
 sub _store_secret_service {
     my ($service, $username, $password) = @_;
-    
+
     return 0 unless PACUtils::which_cached('secret-tool');
-    
+
     # Use secret-tool to store the password
     my $label = "AsbruX Connection Manager - $service ($username)";
-    
-    # Create a temporary file for the password to avoid command line exposure
-    my $temp_file = "/tmp/asbru_keyring_$$";
-    
-    eval {
-        open my $fh, '>', $temp_file or die "Cannot create temp file: $!";
-        print $fh $password;
-        close $fh;
-        
+
+    # The password reaches secret-tool over stdin only. It must never be
+    # written to disk or passed as a command-line argument: an earlier
+    # version wrote it to a predictable /tmp file (default permissions,
+    # symlink window) that nothing ever read.
     my ($out, $err, $code) = PACUtils::run_cmd({ argv => ['secret-tool','store',"--label=$label",'service',$service,'username',$username], stdin => $password });
-    unlink $temp_file;
     return $code == 0 ? 1 : 0;
-    };
-    
-    unlink $temp_file if -f $temp_file;
-    return 0;
 }
 
 sub _retrieve_secret_service {
@@ -313,25 +304,13 @@ sub _delete_kde_wallet {
 
 sub _store_kwalletcli {
     my ($service, $username, $password) = @_;
-    
+
     my $key = "asbru-$service-$username";
-    
-    # Create a temporary file for the password
-    my $temp_file = "/tmp/asbru_kwallet_$$";
-    
-    eval {
-        open my $fh, '>', $temp_file or die "Cannot create temp file: $!";
-        print $fh $password;
-        close $fh;
-        
+
+    # The password reaches kwalletcli over stdin only; no predictable
+    # /tmp file is involved (see _store_secret_service for the history).
     my ($out, $err, $code) = PACUtils::run_cmd({ argv => ['kwalletcli','-e',$key,'-f','Passwords'], stdin => $password });
-        
-    unlink $temp_file;
     return $code == 0 ? 1 : 0;
-    };
-    
-    unlink $temp_file if -f $temp_file;
-    return 0;
 }
 
 sub _retrieve_kwalletcli {
@@ -353,24 +332,13 @@ sub _delete_kwalletcli {
 
 sub _store_kwallet_query {
     my ($service, $username, $password) = @_;
-    
+
     my $key = "asbru-$service-$username";
-    
-    # Create a temporary file for the password
-    my $temp_file = "/tmp/asbru_kwallet_$$";
-    
-    eval {
-        open my $fh, '>', $temp_file or die "Cannot create temp file: $!";
-        print $fh $password;
-        close $fh;
-        
+
+    # The password reaches kwallet-query over stdin only; no predictable
+    # /tmp file is involved (see _store_secret_service for the history).
     my ($out, $err, $code) = PACUtils::run_cmd({ argv => ['kwallet-query','-w',$key,'-f','Passwords','kdewallet'], stdin => $password });
-    unlink $temp_file;
     return $code == 0 ? 1 : 0;
-    };
-    
-    unlink $temp_file if -f $temp_file;
-    return 0;
 }
 
 sub _retrieve_kwallet_query {
@@ -450,8 +418,9 @@ __END__
 =head1 SECURITY NOTES
 
 - Passwords are stored using the system's native keyring security
-- Temporary files are used to avoid exposing passwords in command line arguments
-- All temporary files are securely deleted after use
+- Passwords reach the keyring helpers (secret-tool, kwalletcli,
+  kwallet-query, keyctl) over stdin pipes: never as command line
+  arguments and never on disk (no temporary files)
 - Keyring access requires user authentication (handled by the keyring service)
 
 =head1 SUPPORTED KEYRINGS
