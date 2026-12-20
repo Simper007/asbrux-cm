@@ -134,13 +134,48 @@ keeps the `GtkSocket`-based window embedding working:
   so the remote desktop is embedded into the AsbruX tab instead of opening a
   detached window.
 - FreeRDP 2.x and 3.x are both supported; legacy command-line switches saved in
-  connections are translated to the FreeRDP 3 syntax automatically.
+  connections are translated to the FreeRDP 3 syntax automatically. FreeRDP
+  3.x is the recommended version, see [RDP: prefer FreeRDP 3.x](#rdp-prefer-freerdp-3x) below.
 - `rdesktop` works for connectivity; use `xfreerdp` for embedding.
 
 Embedding was verified end-to-end in a WSLg/Wayland session (application under
 XWayland, `xfreerdp` reparented into the tab). No Alt Linux 11.4 test runs are
 claimed for this release; the target platform is chosen for its KDE Plasma
 Wayland session, which uses the same XWayland path.
+
+## RDP: prefer FreeRDP 3.x
+
+FreeRDP 2.x cannot copy files from the remote desktop to the local one through
+the RDP clipboard (the local→remote direction works). When a file is copied on
+the remote side, the client receives it in `FileGroupDescriptorW` format and
+fails to convert it to `text/uri-list` for the local desktop (log line
+`failed to get clipboard data in format text/uri-list [source format
+FileGroupDescriptorW]`), so pasting the file fails — the text clipboard works
+fine. This is a known FreeRDP limitation (upstream issue
+[#7904](https://github.com/FreeRDP/FreeRDP/issues/7904)).
+
+FreeRDP 3.x adds remote-to-local clipboard file copy together with the URI
+conversion fixes (since 3.0.0, December 2023), so **FreeRDP 3.x is recommended
+for RDP connections**. On ALT Linux 11.4 install it with:
+
+```bash
+sudo apt-get install xfreerdp3
+```
+
+On ALT Linux the `xfreerdp3` package installs its client as `/usr/bin/xfreerdp`
+and conflicts with (replaces) the 2.x packages (`xfreerdp`, `libfreerdp`, …).
+AsbruX detects the installed major version automatically and translates legacy
+command-line switches to the FreeRDP 3 syntax, so existing connections keep
+working. On distributions whose 3.x package installs the binary as
+`xfreerdp3` instead (Debian/Ubuntu `freerdp3-x11`; current Debian/Ubuntu also
+offer `freerdp-x11`, which uses the plain `xfreerdp` name), make sure a command
+named `xfreerdp` is on `PATH` — AsbruX launches `xfreerdp`, so a symlink such
+as `sudo ln -s /usr/bin/xfreerdp3 /usr/local/bin/xfreerdp` does the job.
+
+For file transfers between the local host and the remote desktop, disk
+redirection is the most reliable method on any FreeRDP version: add a share in
+the connection editor (*RDP (xfreerdp)* method tab → *Disk redirects*) and use
+`\\tsclient\<share>` on the remote side.
 
 ## Environment variables
 
