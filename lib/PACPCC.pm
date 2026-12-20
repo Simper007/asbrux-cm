@@ -45,6 +45,7 @@ my $SOURCEVIEW = ! $@;
 
 # PAC modules
 use PACUtils;
+use PACSafe;
 
 # END: Import Modules
 ###################################################################
@@ -103,9 +104,16 @@ sub new {
     #if (($$self{_WINDOWPCC}{cbAutoSave}->get_active // 1) && (open(F, "$CFG_DIR/asbru.pcc") ))
 
     my @content;
-    if (open(F,"<:utf8","$CFG_DIR/asbru.pcc") ) {
-        @content = <F>;
-        close F;
+    my $pcc_file = "$CFG_DIR/asbru.pcc";
+    my $pcc_fh;
+    if (-e $pcc_file && !open($pcc_fh, '<:utf8', $pcc_file)) {
+        # The file exists but cannot be read: continue with an empty buffer,
+        # but make the loss visible instead of failing silently (BUG-08).
+        print STDERR "WARN: Cannot read PCC text from '$pcc_file': $!\n";
+    }
+    if ($pcc_fh) {
+        @content = <$pcc_fh>;
+        close $pcc_fh;
 
         if ((defined $content[0]) && ($content[0] =~ /^__PAC__PCC__LANG__(.+)$/go) ) {
             my $name = $1;
@@ -179,6 +187,40 @@ sub show {
 
 ###################################################################
 # START: Define PRIVATE CLASS functions
+
+# Build the asbru.pcc payload from plain values (no widgets, so it stays
+# unit-testable): LANG/POSITION/SIZE header lines, the optional MULTILINE
+# marker and the captured text. The layout is byte-identical to the legacy
+# writer. An undef/empty language name falls back to ' <NO HIGHLIGHT>':
+# the reader matches the header with ".+", so an empty name would not be
+# recognised on load and would leak into the text buffer as content.
+sub _pccBuildPayload {
+    my ($lang, $x, $y, $w, $h, $multiline, $text) = @_;
+    $lang = ' <NO HIGHLIGHT>' unless defined $lang && $lang ne '';
+    my $payload = '__PAC__PCC__LANG__' . $lang . "\n"
+                . '__PAC__PCC__POSITION__' . ($x // 0) . ':' . ($y // 0) . "\n"
+                . '__PAC__PCC__SIZE__' . ($w // 0) . ':' . ($h // 0) . "\n";
+    $payload .= "__PAC__PCC__MULTILINE__\n" if $multiline;
+    $payload .= defined $text ? $text : '';
+    return $payload;
+}
+
+# Write the payload to $path atomically (temp file + rename via
+# PACSafe::atomic_write, :utf8 layer, mode 0600 like the other config
+# writes). Returns 1 on success or (0, $error); on failure the reason is
+# also logged to STDERR with the target path. The previous file is never
+# left half-written.
+sub _pccWritePayload {
+    my ($path, $payload) = @_;
+    my ($ok, $err) = PACSafe::atomic_write($path, $payload, layer => ':utf8');
+    if (!$ok) {
+        $err = 'unknown error' unless defined $err && $err ne '';
+        $err =~ s/\s+$//;
+        print STDERR "WARN: Cannot save PCC text to '$path': $err\n";
+        return (0, $err);
+    }
+    return 1;
+}
 
 sub _initGUI {
     my $self = shift;
@@ -921,19 +963,34 @@ sub _setupCallbacks {
                 $$self{_RUNNING}{$uuid}{'terminal'}{_PROPAGATE} = 1;
             }
         }
-        open(F,">:utf8","$CFG_DIR/asbru.pcc");
         my ($x, $y) = $$self{_WINDOWPCC}{main}->get_position;
         my ($w, $h) = $$self{_WINDOWPCC}{main}->get_size;
         ($$self{_W}, $$self{_H}) = ($w, $h) if $$self{_WINDOWPCC}{cbShowMultiText}->get_active;
-        print F '__PAC__PCC__LANG__' . ($$self{_WINDOWPCC}{comboLang}->get_active_text // ' <NO HIGHLIGHT>') . "\n";
-        print F '__PAC__PCC__POSITION__' . $x . ':' . $y . "\n";
-        print F '__PAC__PCC__SIZE__' . $w . ':' . $h . "\n";
-        print F "__PAC__PCC__MULTILINE__\n" if $$self{_WINDOWPCC}{cbShowMultiText}->get_active;
-        $$self{_WINDOWPCC}{main}->hide;
-        if ($$self{_WINDOWPCC}{cbAutoSave}->get_active // 1) {
-            print(F $$self{_WINDOWPCC}{multiTextBuffer}->get_property('text') // '');
+
+        # The language combo has no active item when SourceView2 is missing
+        # (it is never populated then), so get_active_text() would hand us
+        # undef; _pccBuildPayload() applies the round-trippable fallback.
+        my $lang;
+        if ($$self{_WINDOWPCC}{comboLang}->get_active >= 0) {
+            $lang = $$self{_WINDOWPCC}{comboLang}->get_active_text;
         }
-        close F;
+
+        my $payload = _pccBuildPayload(
+            $lang, $x, $y, $w, $h,
+            $$self{_WINDOWPCC}{cbShowMultiText}->get_active,
+            ($$self{_WINDOWPCC}{cbAutoSave}->get_active // 1)
+                ? ($$self{_WINDOWPCC}{multiTextBuffer}->get_property('text') // '')
+                : '',
+        );
+        my ($saved, $save_err) = _pccWritePayload("$CFG_DIR/asbru.pcc", $payload);
+        if (!$saved) {
+            # Keep the dialog text static: _wMessage() renders markup and the
+            # error details (paths, $!) may contain markup characters; they
+            # are already on STDERR via the WARN line of the helper.
+            _wMessage($$self{_WINDOWPCC}{main},
+                _t('The PCC text could not be saved; see the log for details.'));
+        }
+        $$self{_WINDOWPCC}{main}->hide;
         return 1;
     });
 

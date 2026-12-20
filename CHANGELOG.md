@@ -30,6 +30,12 @@
   folder, and the "New script" name is validated with
   `PACSafe::valid_script_name()` before the `.pl` file is created (BUG-06,
   BUG-07).
+- The Power Cluster Controller text (`asbru.pcc`) is now saved through a
+  checked, atomic write (temp file + rename, mode 0600): a failing save no
+  longer silently loses the text — the reason goes to the log and a dialog
+  informs the user. Loading an unreadable PCC file reports the problem
+  instead of starting from an empty buffer, and the language combo is
+  checked before its value is read (BUG-08, BUG-10).
 
 ## 1.0.0 - 2026-12-19
 
