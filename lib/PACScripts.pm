@@ -1087,7 +1087,9 @@ All $CONNECTIONS{error|out1|out2} are resetted every time a SEND command is exec
         # and separators/'..'/absolute paths are rejected).
         my $clean = valid_script_name($name);
         if (!defined $clean) {
-            _wMessage($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("ERROR: Invalid script name '%s': only letters, digits, '_' and '-' are allowed (no path separators)"), $name), 1);
+            # __() escapes the raw input: _wMessage() renders markup, and the
+            # rejected name is exactly the unvalidated user string.
+            _wMessage($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("ERROR: Invalid script name '%s': only letters, digits, '_' and '-' are allowed (no path separators)"), __($name)), 1);
             return 1;
         }
         $name = $clean;

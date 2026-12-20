@@ -30,6 +30,9 @@
   folder, and the "New script" name is validated with
   `PACSafe::valid_script_name()` before the `.pl` file is created (BUG-06,
   BUG-07).
+- The "invalid script name" error dialog escapes the rejected name before
+  rendering it as markup, so a crafted name can no longer distort the
+  dialog (review follow-up on the BUG-07 wiring).
 - The Power Cluster Controller text (`asbru.pcc`) is now saved through a
   checked, atomic write (temp file + rename, mode 0600): a failing save no
   longer silently loses the text — the reason goes to the log and a dialog
