@@ -2033,6 +2033,24 @@ sub _menuAvailableConnections {
     return \@tray_menu_items;
 }
 
+# Interpret the $default argument of _wEnterValue() as a list of choices:
+# an ARRAY reference is taken as-is (the contract _subst() uses for
+# '<ASK:desc|opt>' tokens), a plain string containing a literal '|' is
+# split on it (the legacy string form that arrives over the asbru_conn
+# WENTER protocol), and anything else - undef, a pipe-free string or a
+# non-ARRAY reference - yields an empty list, i.e. a free-text entry.
+# Extracted as a helper so the classification is unit-testable headless.
+sub _enterValueOptions {
+    my $default = shift;
+    return () unless defined $default;
+    if (ref($default) eq 'ARRAY') {
+        return @$default;
+    }
+    return () if ref($default);
+    return () unless $default =~ /\|/;
+    return split /\|/, $default;
+}
+
 sub _wEnterValue {
     my $parent = shift;
     my $lblup = shift;
@@ -2047,8 +2065,9 @@ sub _wEnterValue {
 
     if (!defined $default) {
         $default = '';
-    } elsif (ref($default)) {
-        # Load splash image safely with fallbacks
+    } elsif (ref($default) && ref($default) ne 'ARRAY') {
+        # Load splash image safely with fallbacks (legacy contract: any
+        # non-ARRAY reference in this slot means "show the splash image")
         my $img_ok = 0;
         if (defined $SPLASH_IMG && -r $SPLASH_IMG) {
             eval { $WINDOWSPLASH{_IMG} = Gtk3::Image->new_from_file($SPLASH_IMG); $img_ok = 1; };
@@ -2063,8 +2082,14 @@ sub _wEnterValue {
                 eval { $WINDOWSPLASH{_IMG} = Gtk3::Image->new(); $img_ok = 1; };
             }
         }
-    } elsif ($default =~ /.+?\|.+?\|/) {
-        @list = split /\|/,$default;
+    } else {
+        # Option list: an ARRAY reference (the '<ASK:desc|opt>' contract
+        # used by _subst()) or the legacy '|' separated string form that
+        # arrives over the asbru_conn WENTER protocol. A pipe-free string
+        # stays a free-text entry pre-filled with $default; an empty
+        # option list falls back to an empty entry.
+        @list = _enterValueOptions($default);
+        $default = '' if ref($default) && !@list;
     }
 
     # If no parent given, try to use an existing "global" window (main window or splash screen)
@@ -3631,7 +3656,8 @@ sub _subst {
         # an unescaped '/' inside '</b>', '/bin/sh' or /\R/ would end the
         # replacement early ("Unknown regexp modifier"). Keep those literals in
         # lexicals defined here; _t() stays a plain literal call so gettext
-        # extraction still sees it.
+        # extraction still sees it. Dynamic label parts are markup-escaped
+        # with __() because _wEnterValue() renders them with set_markup().
         my $lbl_ask_num  = _t("<b>Variable substitution '%s'</b>");
         my $lbl_ask_pick = _t("<b>Choose variable value:</b>");
         my $lbl_ask_star = _t("<b>Variable substitution</b>");
@@ -3651,7 +3677,7 @@ sub _subst {
             if (exists $ask_cache{$key}) {
                 $val = $ask_cache{$key};
             } else {
-                $val = _wEnterValue(undef, sprintf($lbl_ask_num, $key), $string);
+                $val = _wEnterValue(undef, sprintf($lbl_ask_num, $key), __($string));
                 return undef unless defined $val;
                 $ask_cache{$key} = $val;
             }
@@ -3667,7 +3693,7 @@ sub _subst {
             my $desc = $1;
             my $var = $2;
             my @list = split('\|', $var);
-            my ($val, $p) = _wEnterValue(undef, $lbl_ask_pick, $desc, \@list);
+            my ($val, $p) = _wEnterValue(undef, $lbl_ask_pick, __($desc), \@list);
             $pos = $p;
             # ternary, not defined-or: a slash here would end the replacement
             defined $val ? $val : '';
@@ -3684,7 +3710,7 @@ sub _subst {
             if (exists $ask_name_cache{$key}) {
                 $val = $ask_name_cache{$key};
             } else {
-                $val = _wEnterValue(undef, $lbl_ask_star, sprintf(_t("Please, enter a value for:'%s'"), $key));
+                $val = _wEnterValue(undef, $lbl_ask_star, sprintf(_t("Please, enter a value for:'%s'"), __($key)));
                 return undef unless defined $val;
                 $ask_name_cache{$key} = $val;
             }

@@ -506,59 +506,102 @@ sub subst {
     $string =~ s/\<\<(proxy|jump)_user\>\>/$proxy_user/g;
     $string =~ s/\<\<(proxy|jump)_pass\>\>/$proxy_pass/g;
 
-    # Replace '<command prompt>' with user defined value for command prompt
-    while ($string =~ /<command prompt>/go) {
+    # Replace '<command prompt>' with user defined value for command prompt.
+    # Single replacement, the result is never rescanned: a prompt value that
+    # itself contains the token used to spin here forever (BUG-03 class).
+    if ($string =~ /<command prompt>/) {
         $string = $COMMAND_PROMPT;
     }
 
     # Reuse most of the implementation in PACUtils.pm
     $string = _subst($string,$CFG,$UUID,$TMP_UUID,1,$kpxc);
 
-    # Use local wEnterValue routine
-    # Replace '<ASK:#>' with user provided data for 'cmd' execution
-    while ($string =~ /<ASK:(\d+?)>/go) {
-        my $var = $1;
-        my $val = wEnterValue("<b>Variable substitution '$var'</b>" , $string) // return undef;
-        if (!defined $val) {
-            last;
+    # Use local wEnterValue routine. The interactive families below mirror
+    # the single /ge passes with memoisation in PACUtils::_subst(): one
+    # dialog per unique token, the entered value is inserted verbatim and
+    # never rescanned, so a value containing its own token cannot loop
+    # forever (BUG-03 class). 'return undef' on cancel still aborts
+    # subst(). Dynamic label parts are markup-escaped because the GUI
+    # parent renders them with set_markup(). Note: the s///e replacement
+    # scanner does not track string context, so literals containing a
+    # slash ('</b>', /\R/, //=) live in lexicals defined before each pass.
+    my $lbl_ask_num_fmt = "<b>Variable substitution '%s'</b>";
+    my %ask_cache;
+    $string =~ s/<ASK:(\d+?)>/ do {
+        my $key = $1;
+        my $val;
+        if (exists $ask_cache{$key}) {
+            $val = $ask_cache{$key};
+        } else {
+            $val = wEnterValue(sprintf($lbl_ask_num_fmt, $key), PACUtils::__($string));
+            return undef unless defined $val;
+            $ask_cache{$key} = $val;
         }
-        $string =~ s/<ASK:\Q$var\E>/$val/g;
-    }
+        $val;
+    } /ge;
 
-    # Replace '<ASK:*>' with user provided data for 'cmd' execution
-    while ($string =~ /<ASK:(.+\|.+?)>/go) {
-        my $var = $1;
-        my @list;
-        my $ret;
-        @list = split('\|', $var);
-        my $desc = shift @list;
-        $var =~ s/$desc\|//;
-        ($ret, $pos) = wEnterValue("<b>Choose variable value:</b>" , $desc, $var);
-        defined $ret or return undef;
-        $string =~ s/<ASK:(.+\|.+?)>/$ret/g;
-    }
+    # Replace '<ASK:description|opt1|opt2|...>' with the chosen option.
+    # One dialog per occurrence (as before); the single /ge pass replaces
+    # the matched token itself and never rescans the chosen value.
+    my $lbl_ask_pick = '<b>Choose variable value:</b>';
+    $string =~ s/<ASK:(.+?)\|(.+?)>/ do {
+        my $desc = $1;
+        my @list = split('\|', $2);
+        my ($sel, $p) = wEnterValue($lbl_ask_pick, PACUtils::__($desc), join('|', @list));
+        $pos = $p;
+        return undef unless defined $sel;
+        $sel;
+    } /ge;
 
-    # Replace '<ASK:*>' with user provided data for 'cmd' execution
-    while ($string =~ /<ASK:(.+?)>/go) {
-        my $var = $1;
-        my $val = wEnterValue("<b>Variable substitution</b>" , $var) // return undef;
-        if (!defined $val) {
-            last;
+    # Replace '<ASK:name>' with user provided data for 'cmd' execution.
+    # Single /ge pass: one dialog per unique name (memoised), value
+    # inserted verbatim and never rescanned (BUG-03 class).
+    my $lbl_ask_star = '<b>Variable substitution</b>';
+    my %ask_name_cache;
+    $string =~ s/<ASK:(.+?)>/ do {
+        my $key = $1;
+        my $val;
+        if (exists $ask_name_cache{$key}) {
+            $val = $ask_name_cache{$key};
+        } else {
+            $val = wEnterValue($lbl_ask_star, PACUtils::__($key));
+            return undef unless defined $val;
+            $ask_name_cache{$key} = $val;
         }
-        $string =~ s/<ASK:\Q$var\E>/$val/g;
-    }
+        $val;
+    } /ge;
 
     # Different from PACUtils implementation
 
-    # Replace '<CMD:#>' with the result of executing 'cmd' using safe exec
-    while ($string =~ /<CMD:(.+?)>/go) {
+    # Replace '<CMD:.+>' with the result of executing 'cmd' using safe
+    # exec. Single /ge pass: one execution per unique command (memoised),
+    # the output is inserted verbatim and never rescanned, so a cyclic
+    # output cannot re-run the command forever (BUG-03 class). The regex
+    # literals and the newline flattening live in lexicals: a '/' inside
+    # the replacement (inline /../ regexes, a nested s///, //=) would end
+    # the replacement early, because the s/// replacement here is
+    # slash-delimited.
+    my $re_split_ws = qr/\s+/;
+    my $re_newline  = qr/\R/;
+    my $flatten_nl  = sub {
+        my $s = shift // '';
+        $s =~ s/$re_newline/ /g; # flatten to single line
+        return $s;
+    };
+    my %cmd_cache;
+    $string =~ s/<CMD:(.+?)>/ do {
         my $var = $1;
-        my @argv = split /\s+/, $var;
-        my ($out) = PACUtils::run_cmd({ argv => \@argv, env => PACUtils::_external_env_hash() });
-        $out //= '';
-        $out =~ s/\R/ /g; # flatten to single line
-        $string =~ s/<CMD:\Q$var\E>/$out/g;
-    }
+        my $repl;
+        if (exists $cmd_cache{$var}) {
+            $repl = $cmd_cache{$var};
+        } else {
+            my @argv = split $re_split_ws, $var;
+            my ($out) = PACUtils::run_cmd({ argv => \@argv, env => PACUtils::_external_env_hash() });
+            $repl = $flatten_nl->($out);
+            $cmd_cache{$var} = $repl;
+        }
+        $repl;
+    } /ge;
 
     return wantarray ? ($string, $pos) : $string;
 }

@@ -1,6 +1,8 @@
 #!/usr/bin/perl
 #
-# Regression tests for _subst() (BUG-03).
+# Regression tests for _subst() (BUG-03), its connection-process
+# counterpart asbru_conn::subst(), and the _wEnterValue() option-list
+# contract those substitutions rely on (review follow-up on 47d0669).
 #
 # The old implementation looped "while (s///g)" over every token family and
 # interpolated user values straight into the replacement, so:
@@ -128,7 +130,10 @@ sub capture_stderr {
 
     # _wEnterValue(parent, lblup, lbldown, default, ...) -> list: (val, pos),
     # scalar: val; cancel: (undef, -1). Responses come from @ask_queue; an
-    # empty queue means "cancel".
+    # empty queue means "cancel". The default argument may be an ARRAY
+    # reference of options - the real _wEnterValue() supports this since
+    # the review follow-up (it used to mistake any reference for its
+    # legacy splash-image trigger, see _enterValueOptions() below).
     local *PACUtils::_wEnterValue = sub {
         my ($parent, $lblup, $lbldown, $default) = @_;
         push @ask_log, { lblup => $lblup, lbldown => $lbldown, default => $default };
@@ -414,6 +419,250 @@ sub capture_stderr {
           . ' <ASK:0> <CMD:date> <TEE:t> <PIPE:p> <CTRL_c:d>',
             'asbru_conn: local/GV/V resolved, interactive tokens untouched');
         is($aout, undef, 'asbru_conn: early scalar return (no out hash)');
+    };
+
+    ############################################################
+    # _enterValueOptions() — classification of the _wEnterValue()
+    # $default argument (review follow-up on 47d0669: <ASK:desc|opt>
+    # passed an ARRAY reference that _wEnterValue() treated as its
+    # legacy splash-image trigger, and the WENTER string form needed
+    # two pipes before a choice list was built).
+    ############################################################
+    subtest 'enter-value options: array ref, pipe string, plain text' => sub {
+        is_deeply([ PACUtils::_enterValueOptions(['alpha', 'beta']) ],
+            ['alpha', 'beta'], 'ARRAY reference is taken as the option list');
+        is_deeply([ PACUtils::_enterValueOptions([]) ], [],
+            'empty ARRAY reference yields no options');
+        is_deeply([ PACUtils::_enterValueOptions('alpha|beta') ],
+            ['alpha', 'beta'],
+            'single-pipe string splits into options (WENTER protocol form)');
+        is_deeply([ PACUtils::_enterValueOptions('a|b|c') ], ['a', 'b', 'c'],
+            'multi-pipe string splits into options');
+        is_deeply([ PACUtils::_enterValueOptions('free text') ], [],
+            'pipe-free string is a free-text entry, not a list');
+        is_deeply([ PACUtils::_enterValueOptions(undef) ], [],
+            'undef yields no options');
+        is_deeply([ PACUtils::_enterValueOptions({ splash => 1 }) ], [],
+            'non-ARRAY reference is not an option list');
+    };
+
+    ############################################################
+    # _wEnterValue() wiring: the ARRAY option-list branch must run
+    # before the legacy splash-image trigger and the string form must
+    # accept a single pipe. A real-dialog GUI test lives in t/gui/;
+    # here the classification wiring is pinned headlessly.
+    ############################################################
+    subtest 'wEnterValue wiring: ARRAY before splash, single-pipe trigger' => sub {
+        my $path = File::Spec->catfile($Bin, '..', '..', 'lib', 'PACUtils.pm');
+        my $src = do {
+            local $/;
+            open my $fh, '<', $path or die "cannot read $path: $!";
+            <$fh>;
+        };
+        my ($sub) = $src =~ /\nsub _wEnterValue \{(.*?)\n\}\n\nsub /s;
+        ok(defined $sub, '_wEnterValue source located');
+        my $array_pos  = index($sub, "ref(\$default) ne 'ARRAY'");
+        my $splash_pos = index($sub, 'splash image');
+        ok($array_pos >= 0,
+            '_wEnterValue excludes ARRAY references from the ref branch');
+        ok($splash_pos > $array_pos,
+            'the ARRAY option-list branch precedes the legacy splash trigger');
+        like($sub, qr/_enterValueOptions\(\$default\)/,
+            '_wEnterValue builds the choice list through _enterValueOptions');
+        unlike($sub, qr/\.\+\?\\\|\.\+\?\\\|/,
+            'the old two-pipe string trigger is gone');
+    };
+
+    ############################################################
+    # asbru_conn::subst() — the connection-process counterpart of the
+    # interactive token families (review follow-up on 47d0669: the
+    # same unbounded-loop class survived in the forked connection
+    # process). asbru_conn is a script with top-level code and cannot
+    # be require'd, so sub subst is extracted from the source and
+    # evaluated into a sandbox package with stubbed dialogs/run_cmd.
+    ############################################################
+    subtest 'asbru_conn subst: bounded loops, memoisation, cancel' => sub {
+        my $conn = File::Spec->catfile($Bin, '..', '..', 'lib', 'asbru_conn');
+        my $src = do {
+            local $/;
+            open my $fh, '<', $conn or die "cannot read $conn: $!";
+            <$fh>;
+        };
+        my ($subst_src) =
+            $src =~ /\n(sub subst \{.*?\n\})\n\nsub wEnterValue/s
+            or die "cannot locate 'sub subst' in $conn (reformat it and this test needs a new anchor)";
+
+        # Sandbox package: package variables + the stubs the extracted sub
+        # resolves against. Block-scoped package; fully qualified access
+        # from here on.
+        {
+            package AsbruConnSubst;
+            our @DIALOG_QUEUE;    # {val =>,pos =>} responses for wEnterValue
+            our @DIALOG_LOG;
+            our @CMD_QUEUE;       # run_cmd stdout responses
+            our @CMD_LOG;
+            our $COMMAND_PROMPT = '';
+            our $CFG = { environments => { CONNUUID => {} }, defaults => {} };
+            our $UUID     = 'CONNUUID';
+            our $TMP_UUID = 'TMPPUUID';
+            our $kpxc     = undef;
+            our $GETCMD   = 0;
+            our $SOCKET   = undef;
+            our $proxy_ip   = '';
+            our $proxy_port = '';
+            our $proxy_user = '';
+            our $proxy_pass = '';
+
+            sub wEnterValue {
+                my ($lblup, $lbldown, $default, $visible) = @_;
+                push @DIALOG_LOG,
+                    { lblup => $lblup, lbldown => $lbldown, default => $default };
+                my $resp = shift @DIALOG_QUEUE;
+                $resp = { val => undef, pos => -1 } unless defined $resp;
+                return wantarray ? ($resp->{val}, $resp->{pos}) : $resp->{val};
+            }
+
+            # Pass-through: the token families under test run after it, and
+            # the asbru_conn flag makes the real _subst() skip interactive
+            # tokens anyway.
+            sub _subst { my ($s) = @_; return $s; }
+        }
+
+        # eval STRING inherits the caller's 'use strict', and the outer
+        # block's 'our' declarations do NOT carry over into the eval's
+        # compilation unit - declare the package variables inside it.
+        my $eval_src = join '',
+            "package AsbruConnSubst;\n",
+            "use warnings;\n",
+            (map { "our $_;\n" } qw(
+                $GETCMD $SOCKET $proxy_ip $proxy_port $proxy_user $proxy_pass
+                $COMMAND_PROMPT $CFG $UUID $TMP_UUID $kpxc
+            )),
+            $subst_src, "\n1";
+        my $ok = eval $eval_src;
+        die "cannot evaluate the extracted asbru_conn subst(): $@" unless $ok;
+
+        # Alarm-guarded subst() so a loop regression fails instead of
+        # hanging the suite.
+        my $call = sub {
+            my ($want_list, $str) = @_;
+            my @res;
+            my $ran = eval {
+                local $SIG{ALRM} = sub {
+                    die "TIMEOUT: asbru_conn subst() did not return within 5s"
+                      . " (unbounded substitution loop regression?)\n";
+                };
+                alarm 5;
+                if ($want_list) {
+                    @res = AsbruConnSubst::subst($str);
+                } else {
+                    $res[0] = AsbruConnSubst::subst($str);
+                }
+                1;
+            };
+            alarm 0;
+            die $@ unless $ran;
+            return $want_list ? @res : $res[0];
+        };
+
+        no warnings 'redefine';
+        local *PACUtils::run_cmd = sub {
+            my ($args) = @_;
+            push @AsbruConnSubst::CMD_LOG, [ @{ $args->{argv} } ];
+            my $out = shift @AsbruConnSubst::CMD_QUEUE;
+            $out = '' unless defined $out;
+            return ($out, '', 0);
+        };
+
+        my $reset = sub {
+            @AsbruConnSubst::DIALOG_QUEUE = ();
+            @AsbruConnSubst::DIALOG_LOG   = ();
+            @AsbruConnSubst::CMD_QUEUE    = ();
+            @AsbruConnSubst::CMD_LOG      = ();
+        };
+
+        # harness sanity: the extracted sub really runs in the sandbox
+        $reset->();
+        is($call->(0, '<<proxy_host>>:<<proxy_port>>'), ':',
+            'extracted subst runs in the sandbox (proxy tokens replaced)');
+
+        # <ASK:#>: self-reference terminates, repeats are memoised. The
+        # cascade is bounded, not silent: the ASK:* pass further below
+        # matches the inserted value's own token and opens one more
+        # dialog (the same pinned contract as PACUtils::_subst()), so the
+        # queue needs a second answer - an empty queue means "cancel" and
+        # aborts subst() with undef, which also proves termination.
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => 'echo<ASK:1>', pos => 0 },
+                                         { val => 'echo<ASK:1>', pos => 0 });
+        is($call->(0, 'x<ASK:1>y'), 'xechoecho<ASK:1>y',
+            'ASK:# self-referencing value inserted verbatim, loop terminated');
+        is(scalar @AsbruConnSubst::DIALOG_LOG, 2,
+            'ASK:# self-reference: bounded two-dialog cascade');
+
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => 'v', pos => 0 },
+                                         { val => 'UNUSED', pos => 0 });
+        is($call->(0, 'a<ASK:2>b<ASK:2>c'), 'avbvc',
+            'ASK:# repeats substituted');
+        is(scalar @AsbruConnSubst::DIALOG_LOG, 1,
+            'ASK:# memoised: one dialog per unique token');
+
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => undef, pos => -1 });
+        is($call->(0, 'a<ASK:3>b'), undef,
+            'ASK:# cancel aborts subst() with undef');
+
+        # <ASK:desc|opt>: one dialog per occurrence, options on the wire
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => 'beta', pos => 1 });
+        my ($ret, $pos2) = $call->(1, 'pick <ASK:pick one|alpha|beta> now');
+        is($ret, 'pick beta now', 'ASK:desc|opt substituted with the choice');
+        is($pos2, 1, 'pos returned from the choice dialog');
+        is($AsbruConnSubst::DIALOG_LOG[0]{default}, 'alpha|beta',
+            'options sent as the pipe-joined WENTER string');
+
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => 'x', pos => 1 },
+                                         { val => 'y', pos => 2 });
+        ($ret, $pos2) = $call->(1, '<ASK:d1|a|b> <ASK:d2|c|d>');
+        is($ret, 'x y', 'each ASK:desc|opt occurrence gets its own dialog');
+        is(scalar @AsbruConnSubst::DIALOG_LOG, 2,
+            'two dialogs for two occurrences');
+        is($pos2, 2, 'pos from the last dialog');
+
+        # <ASK:name>: memoised like ASK:#
+        $reset->();
+        @AsbruConnSubst::DIALOG_QUEUE = ({ val => 'hv', pos => 0 },
+                                         { val => 'UNUSED', pos => 0 });
+        is($call->(0, 'a<ASK:hostname>b<ASK:hostname>c'), 'ahvbhvc',
+            'ASK:* repeats substituted');
+        is(scalar @AsbruConnSubst::DIALOG_LOG, 1,
+            'ASK:* memoised: one dialog per unique name');
+
+        # <CMD:...>: memoised, cyclic output never re-executes
+        $reset->();
+        @AsbruConnSubst::CMD_QUEUE = ('out1', 'UNUSED');
+        is($call->(0, '<CMD:date> and <CMD:date>'), 'out1 and out1',
+            'CMD repeats substituted from one execution');
+        is(scalar @AsbruConnSubst::CMD_LOG, 1,
+            'CMD memoised: one execution per unique command');
+        is_deeply($AsbruConnSubst::CMD_LOG[0], ['date'],
+            'CMD argv is the split command');
+
+        $reset->();
+        @AsbruConnSubst::CMD_QUEUE = ('<CMD:loop>');
+        is($call->(0, '<CMD:loop>'), '<CMD:loop>',
+            'CMD output containing its own token is inserted verbatim');
+        is(scalar @AsbruConnSubst::CMD_LOG, 1,
+            'CMD self-reference: still exactly one execution');
+
+        # <command prompt>: a self-referencing prompt terminates
+        $reset->();
+        $AsbruConnSubst::COMMAND_PROMPT = 'ps1> <command prompt>';
+        is($call->(0, 'run <command prompt> now'), 'ps1> <command prompt>',
+            'self-referencing command prompt replaces once and terminates');
+        $AsbruConnSubst::COMMAND_PROMPT = '';
     };
 }
 
