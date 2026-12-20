@@ -59,6 +59,10 @@ _ext_env="env -i PATH='${PATH}' LANG='${LANG}' HOME='${HOME}' TERM='${TERM:-xter
 [ -n "${LC_ALL}" ] && _ext_env="${_ext_env} LC_ALL='${LC_ALL}'"
 [ -n "${XDG_RUNTIME_DIR}" ] && _ext_env="${_ext_env} XDG_RUNTIME_DIR='${XDG_RUNTIME_DIR}'"
 [ -n "${DISPLAY}" ] && _ext_env="${_ext_env} DISPLAY='${DISPLAY}'"
+# X11 auth cookie: X clients spawned as children (xfreerdp, vncviewer, …) need
+# it to reach the session display under Wayland/Xwayland; without it they fall
+# back to ~/.Xauthority and fail with "Invalid MIT-MAGIC-COOKIE-1 key".
+[ -n "${XAUTHORITY}" ] && _ext_env="${_ext_env} XAUTHORITY='${XAUTHORITY}'"
 [ -n "${WAYLAND_DISPLAY}" ] && _ext_env="${_ext_env} WAYLAND_DISPLAY='${WAYLAND_DISPLAY}'"
 [ -n "${XDG_SESSION_TYPE}" ] && _ext_env="${_ext_env} XDG_SESSION_TYPE='${XDG_SESSION_TYPE}'"
 export ASBRU_ENV_FOR_EXTERNAL="${_ext_env}"

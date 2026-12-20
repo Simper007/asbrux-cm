@@ -693,7 +693,7 @@ sub start {
             $ld_child = length($ld_child) ? "$ld_child:$ld_existing" : $ld_existing;
         }
         # Compose essential runtime env; avoid adding empty values
-        my @vars = qw(PERL5LIB GI_TYPELIB_PATH XDG_DATA_DIRS XDG_CONFIG_DIRS GTK_PATH GTK_EXE_PREFIX GTK_DATA_PREFIX GDK_PIXBUF_MODULE_FILE GTK_IM_MODULE GTK_IM_MODULE_FILE PANGO_LIBDIR APPDIR PATH LANG TERM SHELL DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_RUNTIME_DIR);
+        my @vars = qw(PERL5LIB GI_TYPELIB_PATH XDG_DATA_DIRS XDG_CONFIG_DIRS GTK_PATH GTK_EXE_PREFIX GTK_DATA_PREFIX GDK_PIXBUF_MODULE_FILE GTK_IM_MODULE GTK_IM_MODULE_FILE PANGO_LIBDIR APPDIR PATH LANG TERM SHELL DISPLAY XAUTHORITY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_RUNTIME_DIR);
         foreach my $k (@vars) {
             next unless defined $ENV{$k} && $ENV{$k} ne '';
             my $v = $ENV{$k};
