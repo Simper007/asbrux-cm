@@ -44,11 +44,35 @@ for my $bad_home ('home/alice', '/home/a lis', '/home/a,b', '/home/a"b',
     is(scalar @r, 0, "unsafe/invalid HOME '$bad_home' rejected");
 }
 
-for my $bad_user ('', 'a lis', 'a/b', 'a=b', 'a"b', "a'b", 'a,b', 'a\\b') {
+for my $bad_user ('', 'a lis', 'a/b', 'a=b', 'a"b', "a'b", 'a,b', 'a\\b',
+                  'a$b', 'a`b', 'a;b', 'a&b', 'a|b', 'a<b', 'a>b', 'a(b',
+                  'a)b', 'a*b', 'a?b', 'a%b', 'a#b', 'a!b') {
     local $ENV{HOME} = '/home/alice';
     local $ENV{USER} = $bad_user;
     my @r = PACRdpRedir::default_redir();
     is(scalar @r, 0, "unsafe/invalid USER '$bad_user' rejected");
+}
+
+# Shell metacharacters in HOME must not pass either: the path ends up in the
+# option syntax, in a file:// URI and in the shell command line of asbru_conn.
+for my $bad_home2 ('/home/a$b', '/home/a`b', '/home/a;b', '/home/a&b',
+                   '/home/a|b', '/home/a<b', '/home/a>b', '/home/a(b',
+                   '/home/a)b', '/home/a*b', '/home/a?b', '/home/a%b',
+                   '/home/a#b', '/home/a!b') {
+    local $ENV{HOME} = $bad_home2;
+    local $ENV{USER} = 'alice';
+    my @r = PACRdpRedir::default_redir();
+    is(scalar @r, 0, "unsafe HOME '$bad_home2' rejected");
+}
+
+{
+    # Share names are limited to 8 characters (FreeRDP); a longer USER is
+    # truncated rather than producing an oversized share.
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER} = 'konstantin';
+    my ($share, $path) = PACRdpRedir::default_redir();
+    is($share, 'konstant', 'long USER truncated to the 8-char share limit');
+    is($path, '/home/alice/RDP', 'path unaffected by the share truncation');
 }
 
 {
@@ -104,6 +128,21 @@ for my $bad_user ('', 'a lis', 'a/b', 'a=b', 'a"b', "a'b", 'a,b', 'a\\b') {
     my $undef_cfg = { bpp => 24 };
     is(PACRdpRedir::add_default($undef_cfg, undef), 1, 'undef cfg still injects');
 
+    # An empty redirDisk array counts as "no records" and still injects.
+    my $empty_list = { bpp => 24, redirDisk => [] };
+    is(PACRdpRedir::add_default($empty_list, ''), 1, 'empty redirDisk list still injects');
+    is(scalar @{ $empty_list->{redirDisk} }, 1, 'empty list received the default record');
+
+    # A corrupt (non-array) redirDisk must not die on the push.
+    my $corrupt_scalar = { bpp => 24, redirDisk => 'oops' };
+    my $rc_corrupt = eval { PACRdpRedir::add_default($corrupt_scalar, '') };
+    is($@, '', 'corrupt scalar redirDisk does not die');
+    is($rc_corrupt, 0, 'corrupt scalar redirDisk declines injection');
+    is($corrupt_scalar->{redirDisk}, 'oops', 'corrupt value left untouched');
+    my $corrupt_hash = { bpp => 24, redirDisk => {} };
+    is(eval { PACRdpRedir::add_default($corrupt_hash, '') }, 0, 'corrupt hashref redirDisk declines injection');
+    is($@, '', 'corrupt hashref redirDisk does not die');
+
     # Non-hashref inputs.
     is(PACRdpRedir::add_default(undef, ''), 0, 'undef options rejected');
     is(PACRdpRedir::add_default([], ''), 0, 'arrayref options rejected');
@@ -137,6 +176,41 @@ is(PACRdpRedir::next_share('', ['alice']), undef, 'empty base returns undef');
 is(PACRdpRedir::next_share(undef, []), undef, 'undef base returns undef');
 is(PACRdpRedir::next_share('alice', undef), 'alice', 'undef taken list treated as empty');
 is(PACRdpRedir::next_share('alice', [undef, '']), 'alice', 'undef/empty taken entries ignored');
+
+# The 8-character FreeRDP limit applies to the plain base as well, not only
+# to suffixed candidates.
+is(PACRdpRedir::next_share('abcdefghij', []), 'abcdefgh', 'free base longer than 8 chars is truncated');
+is(PACRdpRedir::next_share('abcdefghij', ['abcdefgh']), 'abcdefg2',
+    'taken truncated base falls back to a suffixed name');
+is(PACRdpRedir::next_share('konstantin', ['konstant']), 'konstan2',
+    'long base with taken truncated name increments within the limit');
+is(PACRdpRedir::next_share('konstantin', ['konstant', 'konstan2']), 'konstan3',
+    'long base with taken suffixed names increments further');
+
+###############################################################################
+# share_base()
+###############################################################################
+
+{
+    local $ENV{USER} = 'alice';
+    is(PACRdpRedir::share_base(), 'alice', 'share_base returns a valid USER');
+}
+{
+    local $ENV{USER};
+    is(PACRdpRedir::share_base(), 'share', 'missing USER falls back to share');
+}
+{
+    local $ENV{USER} = '';
+    is(PACRdpRedir::share_base(), 'share', 'empty USER falls back to share');
+}
+for my $bad_user ('a lis', 'a"b', 'a$b', 'a;b', 'a,b', 'a\\b', 'a%b') {
+    local $ENV{USER} = $bad_user;
+    is(PACRdpRedir::share_base(), 'share', "unsafe USER '$bad_user' falls back to share");
+}
+{
+    local $ENV{USER} = 'konstantin';
+    is(PACRdpRedir::share_base(), 'konstant', 'share_base truncates to the 8-char limit');
+}
 
 ###############################################################################
 # ensure_dir()

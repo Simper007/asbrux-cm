@@ -603,9 +603,11 @@ sub _buildGUI {
     $w{btnadd}->signal_connect('clicked', sub {
         $$self{cfg} = $self->get_cfg;
         my $opt_hash = _parseCfgToOptions($$self{cfg});
-        # Avoid duplicate share names: the default entry may already use $ENV{USER}.
+        # Avoid duplicate share names: the default entry may already use the
+        # base name. share_base() keeps the button usable when USER is
+        # missing or unsafe (it then falls back to 'share').
         my @taken = map { $_->{'redirDiskShare'} } @{ $$opt_hash{redirDisk} || [] };
-        my $share = PACRdpRedir::next_share($ENV{'USER'}, \@taken);
+        my $share = PACRdpRedir::next_share(PACRdpRedir::share_base(), \@taken);
         push(@{$$opt_hash{redirDisk}}, {'redirDiskShare' => $share, 'redirDiskPath' => $ENV{'HOME'}}) if defined $share;
         $$self{cfg} = _parseOptionsToCfg($opt_hash);
         $$self{cfg_array} = $self->get_cfg_array();

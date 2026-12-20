@@ -26,7 +26,7 @@ use utf8;
 
 # Module's functions/variables to export
 use Exporter 'import';
-our @EXPORT_OK = qw(default_redir add_default next_share ensure_dir);
+our @EXPORT_OK = qw(default_redir add_default next_share share_base ensure_dir);
 
 =head1 NAME
 
@@ -50,30 +50,37 @@ touch the filesystem.
 # default is never injected on top of an explicit configuration - including
 # redirects the option parser could not map (e.g. '/drives:' or an xfreerdp
 # path containing spaces).
-my $DISK_OPTION_RE = qr{(?:^|\s)(?:/drive:|/drives(?::|\s|$)|-[r5]\s+disk:|-r\s+disk:)};
+my $DISK_OPTION_RE = qr{(?:^|\s)(?:/drive:|/drives(?::|\s|$)|-r\s+disk:)};
 
 =head2 default_redir()
 
 Returns C<($share, $path)> for the default disk redirect, or an empty list
-when the environment does not allow one: HOME/USER missing or unsafe
-(spaces, quotes, commas, backslashes, '=' or a relative HOME would break the
-C</drive:share,path> or C<-r disk:share="path"> syntax), or HOME is the
-filesystem root. USER is taken from C<$ENV{USER}> only (no getpwuid
-fallback) so a stripped-down environment can disable the default
-predictably.
+when the environment does not allow one: HOME/USER missing or outside a
+strict whitelist, or HOME is the filesystem root. The values end up in the
+C</drive:share,path> / C<-r disk:share="path"> option syntax, in the
+C<file://> URI built for the path widget and eventually in the shell command
+line that runs the connection, so only unambiguous characters are accepted:
+HOME must be an absolute path of C<[A-Za-z0-9._/+@-]> characters, USER of
+C<[A-Za-z0-9._-]>; spaces, quotes, '=', ',', backslashes and shell
+metacharacters (C<$>, C<`>, C<;>, C<&>, C<|>, C<#>, C<%>, ...) are rejected
+instead of being escaped after the fact. Share names longer than the
+8-character FreeRDP limit are truncated. USER is taken from C<$ENV{USER}>
+only (no getpwuid fallback) so a stripped-down environment can disable the
+default predictably.
 
 =cut
 sub default_redir {
     my $home = $ENV{'HOME'};
     my $user = $ENV{'USER'};
     return () unless defined $home && $home ne '' && defined $user && $user ne '';
-    return () unless $home =~ m{^/};
+    # Strict whitelists: see the POD above for why arbitrary characters are
+    # rejected instead of escaped.
+    return () unless $home =~ m{\A/[A-Za-z0-9._/+@\-]+\z};
     $home =~ s{/+$}{};
     return () if $home eq '';
-    # Characters that would break the option syntax of either RDP client.
-    return () if $home =~ /["'\\=,\s]/;
-    return () if $user =~ /["'\\=,\/\s]/;
-    return ($user, "$home/RDP");
+    return () unless $user =~ m{\A[A-Za-z0-9._\-]+\z};
+    # FreeRDP/RDP share names are limited to 8 characters.
+    return (substr($user, 0, 8), "$home/RDP");
 }
 
 =head2 add_default($options_hashref, $cfg_string)
@@ -86,6 +93,9 @@ otherwise:
 
 =item * 0 if C<$options> is not a hash reference;
 
+=item * 0 if C<redirDisk> exists but is not an array reference (corrupt
+options are left untouched rather than dying on the push);
+
 =item * 0 if the options already contain a disk redirect record;
 
 =item * 0 if the raw C<$cfg_string> contains any disk-redirect token (guards
@@ -97,7 +107,10 @@ against records the parser could not map);
 sub add_default {
     my ($options, $cfg) = @_;
     return 0 unless ref $options eq 'HASH';
-    return 0 if ref $$options{'redirDisk'} eq 'ARRAY' && @{$$options{'redirDisk'}};
+    if (exists $$options{'redirDisk'}) {
+        return 0 unless ref $$options{'redirDisk'} eq 'ARRAY';
+        return 0 if @{ $$options{'redirDisk'} };
+    }
     return 0 if defined $cfg && $cfg =~ $DISK_OPTION_RE;
     my ($share, $path) = default_redir();
     return 0 unless defined $share;
@@ -108,7 +121,8 @@ sub add_default {
 =head2 next_share($base, \@taken)
 
 Returns the first free share name derived from C<$base>, or undef when none
-is available. Share names are compared case-insensitively (Windows/RDP
+is available. C<$base> is truncated to the 8-character FreeRDP share-name
+limit first. Share names are compared case-insensitively (Windows/RDP
 semantics). The plain C<$base> wins when free; otherwise numeric suffixes
 2..99 are appended within the 8-character FreeRDP share-name limit,
 truncating C<$base> when needed (C<abcdefgh> with the base taken yields
@@ -118,6 +132,7 @@ C<abcdefg2>).
 sub next_share {
     my ($base, $taken) = @_;
     return undef unless defined $base && $base ne '';
+    $base = substr($base, 0, 8);    # FreeRDP/RDP share-name limit
     $taken = [] unless ref $taken eq 'ARRAY';
     my %used = map { lc($_) => 1 } grep { defined $_ && $_ ne '' } @$taken;
     return $base unless $used{ lc $base };
@@ -130,11 +145,31 @@ sub next_share {
     return undef;
 }
 
+=head2 share_base()
+
+Returns a safe base name for new disk-redirect records: C<$ENV{USER}> when
+it passes the same whitelist as L</default_redir> (truncated to the
+8-character limit), or C<share> when USER is missing or unsafe. Unlike
+L</default_redir> this never declines: the editors' '+' button must stay
+usable in a stripped-down environment, where L</default_redir> simply offers
+no default record.
+
+=cut
+sub share_base {
+    my $user = $ENV{'USER'};
+    return 'share' unless defined $user && $user =~ m{\A[A-Za-z0-9._\-]+\z};
+    return substr($user, 0, 8);
+}
+
 =head2 ensure_dir($path)
 
 Creates C<$path> with mode 0700 when it does not exist yet. Returns 1 on
 success or when the directory already exists, 0 on failure (with a C<WARN:>
 line on STDERR). Never dies, so a read-only home cannot break the editor.
+
+The helper itself accepts any path; the "only the default path is ever
+created" invariant is enforced by the callers, which compare each record
+path against L</default_redir> before calling it.
 
 =cut
 sub ensure_dir {
@@ -142,6 +177,9 @@ sub ensure_dir {
     return 0 unless defined $path && $path ne '';
     return 1 if -d $path;
     return 1 if mkdir $path, 0700;
+    # Another process may have created it between the check and the mkdir:
+    # that is success, not a warning.
+    return 1 if -d $path;
     print STDERR "WARN: Cannot create RDP share directory '$path': $!\n";
     return 0;
 }

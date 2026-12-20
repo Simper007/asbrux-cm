@@ -36,14 +36,21 @@ my %SAMPLE = (
     'PACMethod_cu'         => ' --parity=none',
     'PACMethod_mosh'       => ' -p 60000:60005',
     'PACMethod_rdesktop'   => [' -5 -a 24 -r sound:off -r clipboard:PRIMARYCLIPBOARD',
-                               ' -5 -a 24 -r disk:alice="/home/alice/RDP" -r clipboard:PRIMARYCLIPBOARD'],
+                               ' -5 -a 24 -r disk:alice="/home/alice/RDP" -r clipboard:PRIMARYCLIPBOARD',
+                               # Paths containing '-' used to be split by the
+                               # generic tokenizer; quoted ones are pre-extracted.
+                               ' -5 -r disk:work="/home/john-doe/RDP"',
+                               ' -5 -r disk:work="/home/john-doe/RDP" -r disk:home="/home/a b/RDP"',
+                               # Legacy unquoted form: kept verbatim in otherOptions.
+                               ' -5 -r disk:work=/home/john/RDP -a 24'],
     'PACMethod_realvnc'    => ' -colorlevel full -quality auto',
     'PACMethod_ssh'        => ' -x',
     'PACMethod_telnet'     => ' -e "^]"',
     'PACMethod_tigervnc'   => ' -FullScreen=0 -listen=0 -ViewOnly=0 -CompressLevel=8 -QualityLevel=5 ',
     'PACMethod_vncviewer'  => ' -compresslevel 8 -quality 5 -encodings "Tight Zlib Hextile CoRRE RRE CopyRect Raw" -autopass',
     'PACMethod_xfreerdp'   => [' /bpp:24 /dynamic-resolution /size:2508x1382',
-                               ' /cert:ignore /drive:alice,/home/alice/RDP /bpp:24'],
+                               ' /cert:ignore /drive:alice,/home/alice/RDP /bpp:24',
+                               ' /cert:ignore /drive:work,/home/john-doe/RDP'],
 );
 
 my @files = sort glob(File::Spec->catfile($root, 'lib', 'method', 'PACMethod_*.pm'));
