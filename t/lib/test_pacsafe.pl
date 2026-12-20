@@ -75,8 +75,10 @@ is(PACSafe::sh_quote("a\nb"), "'a\nb'", 'newline stays literal (still one argume
     is(slurp($path), "hello\n", 'content written correctly');
     is(file_mode($path), '600', 'new file has mode 0600');
 
-    # No temporary files left behind.
-    my @left = grep { $_ =~ m/\Apacsafe_/ } glob(File::Spec->catfile($dir, '*'));
+    # No temporary files left behind. The temp files are dot-files
+    # (.pacsafe_XXXXXX), so the glob pattern has to start with a dot:
+    # glob(..., '*') skips hidden files and would pass vacuously.
+    my @left = glob(File::Spec->catfile($dir, '.pacsafe_*'));
     is(scalar @left, 0, 'no temporary files left behind');
 
     # Overwrite keeps atomicity and the mode.
@@ -119,7 +121,7 @@ is(PACSafe::sh_quote("a\nb"), "'a\nb'", 'newline stays literal (still one argume
     is(file_mode($path), '600', 'stored file has mode 0600');
     is_deeply(retrieve($path), $data, 'Storable round-trip is identical');
 
-    my @left = grep { $_ =~ m/\Apacsafe_/ } glob(File::Spec->catfile($dir, '*'));
+    my @left = glob(File::Spec->catfile($dir, '.pacsafe_*'));
     is(scalar @left, 0, 'no temporary files left behind after nstore');
 
     # Failure: missing directory.
@@ -132,6 +134,55 @@ is(PACSafe::sh_quote("a\nb"), "'a\nb'", 'newline stays literal (still one argume
     is($ok, 0, 'nstore without data fails');
     ($ok, $err) = PACSafe::atomic_nstore($data, undef);
     is($ok, 0, 'nstore without a path fails');
+
+    # Failure injection (BUG-05): a dying Storable::nstore must come back as
+    # an error pair (the die must not propagate out of the primitive), and
+    # the pre-seeded target file must stay byte-identical with its mode
+    # untouched - the rename never happened, so the working file cannot be
+    # truncated by a failed save.
+    {
+        my $seed = File::Spec->catfile($dir, 'seeded.nfreeze');
+        my ($wok, $werr) = PACSafe::atomic_write($seed, 'original content');
+        is($wok, 1, 'seed file written') or diag $werr;
+        my $seed_before = slurp($seed);
+        my $mode_before = file_mode($seed);
+        {
+            local *Storable::nstore = sub { die "mock ENOSPC\n" };
+            ($ok, $err) = PACSafe::atomic_nstore($data, $seed);
+        }
+        is($ok, 0, 'nstore failure is reported as an error pair');
+        like($err, qr/Storable::nstore to .* failed/, 'error names the failed nstore');
+        is(slurp($seed), $seed_before, 'target file untouched after nstore failure');
+        is(file_mode($seed), $mode_before, 'target mode untouched after nstore failure');
+        my @left2 = glob(File::Spec->catfile($dir, '.pacsafe_*'));
+        is(scalar @left2, 0, 'temp file cleaned up after nstore failure');
+    }
+
+    # fsync before rename: exactly one call on the success path; a failed
+    # fsync is best-effort (warn on STDERR, the save still succeeds). The mock
+    # targets IO::Handle::sync, the method PACSafe calls (POSIX::fsync is not
+    # implemented on every Perl build).
+    {
+        my $path2 = File::Spec->catfile($dir, 'fsynced.nfreeze');
+        my $fsync_calls = 0;
+        {
+            local *IO::Handle::sync = sub { $fsync_calls++; return '0 but true' };
+            ($ok, $err) = PACSafe::atomic_nstore($data, $path2);
+        }
+        is($ok, 1, 'nstore with a mocked fsync succeeds') or diag $err;
+        is($fsync_calls, 1, 'temp file is fsynced exactly once before the rename');
+        is_deeply(retrieve($path2), $data, 'round-trip is intact with the fsync mock');
+
+        my $warn = '';
+        {
+            local *IO::Handle::sync = sub { return undef };    # fake failure
+            local *STDERR;
+            open(STDERR, '>', \$warn) or die "cannot redirect STDERR: $!";
+            ($ok, $err) = PACSafe::atomic_nstore($data, File::Spec->catfile($dir, 'fsync_fail.nfreeze'));
+            is($ok, 1, 'a failed fsync does not abort the save (best effort)') or diag $err;
+        }
+        like($warn, qr/fsync failed/, 'failed fsync warns on STDERR');
+    }
 }
 
 ###############################################################################

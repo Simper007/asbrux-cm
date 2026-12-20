@@ -1,0 +1,105 @@
+#!/usr/bin/perl
+#
+# Source-inspection guard for the BUG-05 fix in PACMain::_saveConfiguration:
+# the save must run on a deep copy (the live config must never be left
+# ciphered or half-normalised when something fails) and must persist through
+# PACSafe::atomic_nstore (temp file + fsync + 0600 + rename) instead of a
+# bare nstore straight into the working file.
+#
+# PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
+# a display plus the whole crypto/GUI stack; this guard inspects the source
+# text only - same pattern as test_asbru_conn_cmd_file.pl. A functional test
+# (headless PACMain load, per t/lib/test_dumper_config_load.pl) is a
+# documented follow-up.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin qw($Bin);
+use File::Spec;
+use Test::More;
+
+my $main_pm = File::Spec->catfile($Bin, '..', '..', 'lib', 'PACMain.pm');
+ok(-f $main_pm, "PACMain.pm source found") or BAIL_OUT("missing $main_pm");
+
+open my $fh, '<', $main_pm or BAIL_OUT("cannot read $main_pm: $!");
+my $src = do { local $/; <$fh> };
+close $fh;
+
+# The save module must come from the reviewed primitives module.
+like($src, qr/^use PACSafe;/m, "PACSafe is imported");
+
+# Extract the _saveConfiguration body: the closing brace sits in column 0
+# (nested blocks are indented), same extraction as the _hardClose guard.
+my ($body) = $src =~ /sub _saveConfiguration\s*\{(.*?)\n\}/s;
+ok(defined $body, "_saveConfiguration body extracted")
+    or BAIL_OUT("cannot extract _saveConfiguration body");
+
+# 1. Deep copy at entry, before anything mutates the config.
+my $dclone_pos = index($body, 'dclone(');
+ok($dclone_pos >= 0, "the config is dcloned before the save passes run");
+my $purge_pos  = index($body, '_purgeUnusedOrMissingScreenshots(');
+my $sanity_pos = index($body, '_cfgSanityCheck(');
+my $cipher_pos = index($body, '_cipherCFG(');
+ok($dclone_pos >= 0 && $purge_pos >= 0 && $dclone_pos < $purge_pos,
+    "dclone happens before the screenshot purge");
+ok($dclone_pos >= 0 && $sanity_pos >= 0 && $dclone_pos < $sanity_pos,
+    "dclone happens before the sanity check");
+ok($dclone_pos >= 0 && $cipher_pos >= 0 && $dclone_pos < $cipher_pos,
+    "dclone happens before _cipherCFG (live config is never ciphered)");
+
+# 2. The mutating passes run on the copy, not on the caller's hash.
+like($body, qr/_purgeUnusedOrMissingScreenshots\(\$save_cfg\)/,
+    "purge runs on the copy");
+like($body, qr/_cfgSanityCheck\(\$save_cfg\)/,
+    "sanity check runs on the copy");
+like($body, qr/_cipherCFG\(\$save_cfg\)/,
+    "cipher runs on the copy");
+
+# 3. Persistence goes through the reviewed atomic primitive, for both copies.
+my @ns = $body =~ /PACSafe::atomic_nstore\(/g;
+is(scalar @ns, 2, "atomic_nstore is used for both local and remote copies");
+like($body, qr/PACSafe::atomic_nstore\(\$save_cfg,\s*\$CFG_FILE_NFREEZE\)/,
+    "local copy saved via atomic_nstore");
+like($body, qr/PACSafe::atomic_nstore\(\$save_cfg,\s*\$R_CFG_FILE\)/,
+    "remote copy saved via atomic_nstore");
+# The lookbehind excludes PACSafe::atomic_nstore( itself.
+unlike($body, qr/(?<![\w:])nstore\(/,
+    "no bare nstore( left in the save path");
+
+# 4. The live config is not part of a cipher/decipher round-trip or a
+#    temp-session save/restore dance any more (the copy is dropped).
+unlike($body, qr/_decipherCFG/,
+    "no _decipherCFG restore needed (the ciphered copy is dropped)");
+unlike($body, qr/_cfgGetTmpSessions|_cfgAddSessions/,
+    "no temp-session save/restore dance (sanity runs on the copy)");
+
+# 5. Failure handling: dialog on the local copy, early return, and the
+#    changed flag is cleared only after the save attempts.
+like($body, qr/unless\s*\(\s*\$saved\s*\)/,
+    "local-save failure branch is guarded");
+like($body, qr/_wMessage\(\$\$self\{_GUI\}\{main\},\s*sprintf\(_t\("ERROR: Could not save config file '%s':\\n\\n%s"\)/,
+    "local error dialog keeps the existing translated wording");
+like($body, qr/Local copy saved at '%s'/,
+    "remote error dialog keeps the 'local copy saved' wording");
+my $fail_pos   = index($body, 'unless ($saved)');
+my $first_ret  = index($body, 'return $CFG_FILE_NFREEZE;');
+ok($fail_pos >= 0 && $first_ret > $fail_pos,
+    "local-save failure branch returns early");
+my $set_flag = index($body, '_setCFGChanged(0)');
+ok($set_flag >= 0 && $set_flag > $cipher_pos,
+    "changed flag is cleared only after the save succeeded");
+like($body, qr/\$normal and \$self->_setCFGChanged\(0\)/,
+    "changed flag still honours the \$normal contract");
+
+# 6. The return contract is unchanged: the file path comes back even on the
+#    failure path (early return) and at the end.
+my @rets = $body =~ /return \$CFG_FILE_NFREEZE;/g;
+ok(scalar @rets >= 2,
+    "both the early failure return and the final contract return are present");
+
+# 7. Tree saving keeps its early-migration guard.
+like($body, qr/eval\s*\{\s*\$self->_saveTreeExpanded\(\)/,
+    "_saveTreeExpanded still wrapped in eval");
+
+done_testing();

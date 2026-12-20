@@ -4490,33 +4490,50 @@ sub _saveConfiguration {
     my $self = shift;
     my $cfg = shift // $$self{_CFG};
     my $normal = shift // 1;
-    my %tmp_sessions;
-    # Preserve new custom keys that _cfgSanityCheck does not yet whitelist
-    my $pre_override_save = eval { $cfg->{'defaults'}{'system icon theme override'} };
 
-    # Purge screenshots
-    _purgeUnusedOrMissingScreenshots($cfg);
-    # Keep a reference to the temporary sessions
-    # (since they will be deleted by _cfgSanityCheck as we don't want to persist those on disk)
-    %tmp_sessions = _cfgGetTmpSessions($cfg);
-    # Cleanup the configuration before saving (sanityu check + remove of temporary sessions)
-    _cfgSanityCheck($cfg);
+    # BUG-05: work on a deep copy. _purgeUnusedOrMissingScreenshots,
+    # _cfgSanityCheck and _cipherCFG all mutate their argument, and the
+    # ciphered form must exist only in what goes to disk: with the live
+    # configuration untouched, a failure anywhere below can never leave
+    # $$self{_CFG} ciphered or half-normalised - the copy is simply dropped.
+    my $save_cfg = dclone($cfg);
+
+    # Preserve new custom keys that _cfgSanityCheck does not yet whitelist
+    my $pre_override_save = eval { $save_cfg->{'defaults'}{'system icon theme override'} };
+
+    # Purge screenshots (deleting the files from disk is the same side effect
+    # as before; the reference splices below only touch the copy - stale
+    # entries in the live config are cleaned by the next purge pass)
+    _purgeUnusedOrMissingScreenshots($save_cfg);
+    # Cleanup the configuration before saving (sanity check + removal of the
+    # temporary sessions from the saved copy; the live config keeps its own)
+    _cfgSanityCheck($save_cfg);
     # Restore system icon theme override if removed by sanity check so it is persisted
-    if (defined $pre_override_save && !defined $cfg->{'defaults'}{'system icon theme override'}) {
-        $cfg->{'defaults'}{'system icon theme override'} = $pre_override_save;
+    if (defined $pre_override_save && !defined $save_cfg->{'defaults'}{'system icon theme override'}) {
+        $save_cfg->{'defaults'}{'system icon theme override'} = $pre_override_save;
         print STDERR "DEBUG: Re-added system icon theme override during save: $pre_override_save\n" if $ENV{ASBRU_DEBUG};
     }
     # Do not keep passwords in plain text in the configuration
-    _cipherCFG($cfg);
-    # Do store the configuration on disk
-    nstore($cfg, $CFG_FILE_NFREEZE) or _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s"), $CFG_FILE_NFREEZE, $!));
-    if ($R_CFG_FILE) {
-        nstore($cfg, $R_CFG_FILE) or _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s\n\nLocal copy saved at '%s'"), $R_CFG_FILE, $!, $CFG_FILE_NFREEZE));
+    _cipherCFG($save_cfg);
+    # Store the configuration on disk atomically (temp file + fsync + 0600 +
+    # rename), so a failure cannot truncate the working file. After the
+    # primitive returns (0, $err) the $! is not a reliable diagnosis, so the
+    # error string is reported instead.
+    my ($saved, $save_err) = PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE);
+    unless ($saved) {
+        _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s"), $CFG_FILE_NFREEZE, $save_err));
+        # The changed flag stays set: the user is prompted again on exit
+        return $CFG_FILE_NFREEZE;
     }
-    # Restore passwords
-    _decipherCFG($cfg);
-    # Restore the temporary sessions
-    _cfgAddSessions($cfg, \%tmp_sessions);
+
+    if ($R_CFG_FILE) {
+        my ($rsaved, $rsave_err) = PACSafe::atomic_nstore($save_cfg, $R_CFG_FILE);
+        unless ($rsaved) {
+            _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s\n\nLocal copy saved at '%s'"), $R_CFG_FILE, $rsave_err, $CFG_FILE_NFREEZE));
+            # The local copy is saved: continue with the flag/tree/stats below
+        }
+    }
+
     # Save tree positions (guard: tree may not yet exist in early migrations or headless operations)
     eval { $self->_saveTreeExpanded(); };
     # Save satistics

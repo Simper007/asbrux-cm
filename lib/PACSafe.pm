@@ -26,6 +26,7 @@ use utf8;
 
 use File::Spec;
 use File::Temp qw(tempfile);
+use IO::Handle ();
 use Storable ();
 use Safe ();
 use Scalar::Util qw(blessed reftype refaddr);
@@ -157,8 +158,12 @@ sub atomic_write {
 =head2 atomic_nstore($ref, $path)
 
 Serialises C<$ref> with L<Storable/nstore> into a temporary file in the same
-directory (mode 0600) and renames it over C<$path>. Returns C<(1, '')> or
-C<(0, $error)>; the target file is never left half-written.
+directory (mode 0600) and renames it over C<$path>. Before the rename the
+temporary file is fsync'ed (best effort: a failed fsync only warns on STDERR
+and the save continues, because the file stays atomically intact - just not
+crash-durable). Returns C<(1, '')> or C<(0, $error)>; the target file is
+never left half-written. Note that the directory entry itself is not
+fsync'ed after the rename (a documented follow-up).
 
 =cut
 sub atomic_nstore {
@@ -189,6 +194,22 @@ sub atomic_nstore {
         chomp $err;
         unlink $tmp;
         return (0, "Storable::nstore to '$tmp' failed: $err");
+    }
+
+    # nstore() closed the file itself, so the data may still sit in the page
+    # cache: push it to the disk before the rename makes it visible. Best
+    # effort - aborting here would turn a writable disk into a failed save,
+    # while the file stays atomically intact either way. IO::Handle's sync()
+    # method is used rather than POSIX::fsync(), which some Perl builds do not
+    # implement; it returns a defined value on success and undef on failure.
+    if (open(my $sfh, '+<', $tmp)) {
+        my $synced = eval { $sfh->sync };
+        if ($@ || !defined $synced) {
+            print STDERR "WARN: PACSafe: fsync failed for '$tmp': $!\n";
+        }
+        close($sfh);
+    } else {
+        print STDERR "WARN: PACSafe: cannot reopen '$tmp' for fsync: $!\n";
     }
 
     chmod 0600, $tmp or print STDERR "WARN: Cannot set mode 0600 on '$tmp': $!\n";
