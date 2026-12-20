@@ -12,8 +12,9 @@ RUN rm -rf /opt/asbru-cm/.git /opt/asbru-cm/.github /opt/asbru-cm/doc /opt/asbru
 # Common dependencies for both building and running the application
 FROM base AS common
 RUN apk --no-cache add \
-    # Perls
-    perl perl-socket6 perl-yaml perl-crypt-cbc perl-glib perl-crypt-rijndael perl-xml-parser perl-io-tty perl-hash-merge-simple perl-xml-twig \
+    # Perls (Locale::gettext is required: without it the interface stays in
+    # English even when a UI language is selected)
+    perl perl-socket6 perl-yaml perl-crypt-cbc perl-glib perl-crypt-rijndael perl-xml-parser perl-io-tty perl-hash-merge-simple perl-xml-twig perl-locale-gettext \
     # Libs
     libffi pango gtk+3.0 libcanberra-gtk3 gdk-pixbuf librsvg libwnck3 libx11 libxt libxtst dbus-x11 gobject-introspection \
     # Binaries (with libs maybe)
