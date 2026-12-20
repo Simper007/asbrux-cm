@@ -178,8 +178,11 @@ sub run_cmd {
     # timeout > 0 enables it; anything else stays unlimited so long-lived
     # callers (ssh -f tunnels, interactive sessions) are never cut.
     my $timeout = $opt{timeout};
-    $timeout = (!defined $timeout || $timeout <= 0
-                || "$timeout" !~ /\A\s*\d+(?:\.\d+)?\s*\z/) ? 0 : $timeout + 0;
+    # Check the string form FIRST: a numeric comparison on garbage ('abc')
+    # would emit an "Argument ... isn't numeric" warning into the GUI's
+    # STDERR before the regex could reject it.
+    $timeout = (!defined $timeout || "$timeout" !~ /\A\s*\d+(?:\.\d+)?\s*\z/
+                || $timeout <= 0) ? 0 : $timeout + 0;
     my ($out, $err) = ('','');
     my $pid;
 
@@ -308,6 +311,11 @@ sub run_cmd {
                                 $sel_w->remove($w);
                                 $stdin_done = 1;
                             }
+                        } elsif (($! + 0) == EINTR) {
+                            # Interrupted by a signal: keep the payload and
+                            # retry on the next iteration (the read path does
+                            # the same); only a real error ends stdin.
+                            next;
                         } else {
                             # EPIPE (child gone) or write error: give up on stdin
                             close $w;
@@ -401,6 +409,13 @@ sub run_cmd {
                         if ($res ne 'ok' && $res ne 'retry') {
                             if ($is_out) { $r_done = 1; close $r; }
                             else         { $err_done = 1; close $err_fh; }
+                            # Mirror the main loop: a closed fd must leave
+                            # the select set, or the next can_read() runs
+                            # select() on a bad descriptor (EBADF) - which
+                            # IO::Select turns into an empty result, silently
+                            # ending the orphan drain and losing buffered
+                            # data from the surviving stream.
+                            $sel_r->remove($fh);
                         }
                     }
                 }
@@ -416,7 +431,12 @@ sub run_cmd {
             # Unexpected death (e.g. an external alarm): no orphans, no leaks.
             if (defined $pid && !$child_reaped) {
                 kill 'KILL', $pid;
-                waitpid($pid, WNOHANG);
+                # The child may not have become a zombie yet; give SIGKILL a
+                # brief moment to land so we do not leave a zombie behind.
+                for (1 .. 20) {
+                    last if waitpid($pid, WNOHANG) != 0;
+                    Time::HiRes::usleep(5000);
+                }
             }
             # open3 may have died before opening the handles: fileno() is
             # undef for unopened ones, and close() would warn on them.
@@ -440,13 +460,20 @@ sub run_cmd {
     } else {
         $code = $raw_status >> 8;
     }
+    my $notes = '';
     if ($timed_out) {
-        $err .= "run_cmd: timeout after ${timeout}s, sent SIGTERM";
-        $err .= ", then SIGKILL after ${_RUN_CMD_KILL_GRACE}s grace" if $kill_sent;
-        $err .= "\n";
+        $notes = "run_cmd: timeout after ${timeout}s, sent SIGTERM";
+        $notes .= ", then SIGKILL after ${_RUN_CMD_KILL_GRACE}s grace" if $kill_sent;
+        $notes .= "\n";
     }
-    $err .= "run_cmd: output truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_out;
-    $err .= "run_cmd: stderr truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_err;
+    $notes .= "run_cmd: output truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_out;
+    $notes .= "run_cmd: stderr truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_err;
+    if ($notes ne '') {
+        # Keep the notes on their own line when the child's stderr did not
+        # end with a newline.
+        $err .= "\n" if ($err ne '' && $err !~ /\n\z/);
+        $err .= $notes;
+    }
     return ($out, $err, $code);
 }
 

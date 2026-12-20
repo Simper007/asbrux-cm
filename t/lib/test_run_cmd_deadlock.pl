@@ -21,6 +21,12 @@
 # launched. Every run_cmd() call is alarm-guarded: a regression to a
 # blocking read must fail the test, not hang prove.
 #
+# The last group of subtests covers the follow-up review findings: the
+# orphan-drain select-set bug (closed fds must leave the select set),
+# garbage-timeout normalization without warnings, the truncation-note line
+# separator, and the remaining option surfaces (flat-list form, timeout
+# combined with stdin, the stderr-side truncation note).
+#
 # Usage:
 #   DISPLAY=:0 prove -Ilib t/lib/test_run_cmd_deadlock.pl
 #
@@ -216,4 +222,104 @@ subtest 'regressions: basics, 127, cwd, signal death' => sub {
     );
     is($code, 143, 'signal death reported as 128+signo');
 };
+
+subtest 'orphan drain: closed fds leave the select set' => sub {
+    # The timeout SIGTERM's the direct child while its forked holder keeps
+    # the pipes, so the orphan phase runs. The holder closes its stdout
+    # copy DURING the orphan window (stdout then EOFs there) and writes to
+    # stderr a moment later while still holding that pipe. If the closed
+    # stdout fd stayed in the select set, the next can_read() would run
+    # select() on a bad descriptor - IO::Select 1.52 turns that into an
+    # empty result with no warning, so the orphan drain would silently spin
+    # to the end of its window and lose the buffered stderr data.
+    # (Timing: TERM at 0.3s, holder closes stdout at ~0.45s, writes stderr
+    # at ~0.52s - inside the 0.25s orphan window that starts at ~0.31s.)
+    my ($out, $err, $code) = $run->(
+        argv    => [$^X, '-e',
+                    'my $pid = fork(); die "fork: $!" unless defined $pid;'
+                  . 'if ($pid) { select(undef, undef, undef, 10); exit 0; }'
+                  . 'select(undef, undef, undef, 0.45);'
+                  . 'close STDOUT;'
+                  . 'select(undef, undef, undef, 0.07);'
+                  . 'print STDERR "holder\n";'
+                  . 'select(undef, undef, undef, 0.2); exit 0;'],
+        env     => {},
+        timeout => 0.3,
+        _alarm  => 15,
+    );
+    is($code, 124, 'timed-out child reported as 124');
+    like($err, qr/\bholder\b/,
+        'orphan-phase stderr from the surviving stream is captured');
+    like($err, qr/run_cmd: timeout after/, 'timeout note appended');
+    is($out, '', 'no stdout (the holder closed its copy)');
+};
+
+subtest 'timeout normalization: garbage means unlimited, no warnings' => sub {
+    my @warns;
+    local $SIG{__WARN__} = sub { push @warns, @_ };
+    my @bad = (
+        [undef,   'undef'],
+        [0,       'zero'],
+        [-3,      'negative'],
+        ['abc',   'garbage'],
+        ['12abc', 'half-numeric'],
+        ['',      'empty string'],
+        ['1e3',   'exponent notation'],
+        ['1.2.3', 'two dots'],
+    );
+    for my $case (@bad) {
+        my ($bad_t, $desc) = @$case;
+        my ($out, $err, $code) = $run->(
+            argv    => [$^X, '-e', 'print "normalized"'],
+            env     => {},
+            timeout => $bad_t,
+            _alarm  => 15,
+        );
+        is($code, 0, "timeout => $desc: normal exit");
+        is($out, 'normalized', "timeout => $desc: output intact");
+        is($err, '', "timeout => $desc: no spurious note");
+    }
+    is_deeply(\@warns, [], q{no "isn't numeric" warnings leaked to STDERR});
+};
+
+subtest 'stderr cap truncates and notes it on its own line' => sub {
+    local $PACUtils::_RUN_CMD_MAX_BYTES = 1024;
+    my ($out, $err, $code) = $run->(
+        argv  => [$^X, '-e', 'print STDERR "E" x 4096'],
+        env   => {},
+        _alarm => 15,
+    );
+    is($code, 0, 'capped child exited cleanly');
+    is($out, '', 'stdout untouched');
+    is(substr($err, 0, 1024), 'E' x 1024, 'cap keeps the first stderr bytes');
+    like($err, qr/\nrun_cmd: stderr truncated after 1024 bytes\n\z/,
+        'stderr truncation note appended on its own line');
+};
+
+subtest 'timeout together with stdin' => sub {
+    my ($out, $err, $code) = $run->(
+        argv    => [$^X, '-e', 'local $/; my $d = <STDIN>; print "got:$d"'],
+        stdin   => "payload\n",
+        env     => {},
+        timeout => 5,
+        _alarm  => 15,
+    );
+    is($code, 0, 'stdin echo child exited cleanly');
+    is($out, "got:payload\n", 'stdin captured under an active timeout');
+    is($err, '', 'no spurious stderr');
+};
+
+subtest 'flat-list option form' => sub {
+    # run_cmd() accepts both {argv => [...], ...} and argv => [...], ...;
+    # the child is trivial, so no alarm guard is needed here.
+    my ($out, $err, $code) = PACUtils::run_cmd(
+        argv    => [$^X, '-e', 'print "flat"'],
+        env     => {},
+        timeout => 5,
+    );
+    is($code, 0, 'flat-list form executed');
+    is($out, 'flat', 'flat-list form captured stdout');
+    is($err, '', 'flat-list form: clean stderr');
+};
+
 done_testing();
