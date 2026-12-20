@@ -153,6 +153,7 @@ ASBRU_ICON_THEME=Adwaita      # override the system GTK icon theme
 ASBRU_UI_LANG=ru              # interface language override
 ASBRU_FORCE_DARK=1            # force dark palette detection on/off
 ASBRU_DISABLE_COSMIC=1        # disable the optional Cosmic desktop integration
+NO_AT_BRIDGE=0                # asbru_conn sets NO_AT_BRIDGE=1 unless already set; spawned commands get the original value
 ```
 
 ## Building packages

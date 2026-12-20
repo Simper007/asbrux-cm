@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `asbru_conn` now sets `NO_AT_BRIDGE=1` before GTK initialises, so a broken
+  session accessibility bus no longer prints `dbind-WARNING ... Couldn't
+  connect to accessibility bus` into the terminal on every connection. An
+  explicit `NO_AT_BRIDGE` in the environment still wins, and the spawned
+  connection command receives the original value.
+
 ## 1.0.0 - 2026-12-19
 
 First release of **AsbruX Connection Manager**, an independent fork of

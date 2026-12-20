@@ -24,18 +24,25 @@
 
 use utf8;
 
-$|++;
-
-# asbru_conn is a headless connection bridge: it loads Gtk3 (via PACLogger ->
-# PACUtils) only to pump the main loop, never to show widgets.  When the
-# session's accessibility bus is unreachable, GTK's atk-bridge prints a
-# dbind-WARNING into the user's terminal on every connection.  Disable the
-# bridge for this child process unless the environment already opts in/out.
-# This must run before ANY module import: PACLogger pulls in PACUtils, which
-# does `use Gtk3 '-init'` at compile time.
+# asbru_conn is the headless connection bridge: on the normal path it owns no
+# widgets of its own (password prompts and confirmations are rendered by the
+# GUI parent over a socket), so the ATK accessibility bridge has no consumer
+# inside this process and is switched off by default.  On a session with a
+# broken accessibility bus, atk-bridge would otherwise print a dbind-WARNING
+# into the user's terminal on every connection.  A NO_AT_BRIDGE already set in
+# the environment - including '0' or an empty value - wins; the original value
+# is remembered so the spawned connection command can receive it back.  (User
+# scripts evaluated in-process may still open GTK windows; those will not be
+# exposed to assistive technologies.)  This must precede every import that
+# can pull in Gtk3 (the `use utf8` above is inert): PACLogger pulls in
+# PACUtils, which does `use Gtk3 '-init'` at compile time.
+our $ORIG_NO_AT_BRIDGE;
 BEGIN {
-    $ENV{NO_AT_BRIDGE} = 1 unless defined $ENV{NO_AT_BRIDGE};
+    $ORIG_NO_AT_BRIDGE = $ENV{NO_AT_BRIDGE};
+    $ENV{NO_AT_BRIDGE} = '1' unless defined $ENV{NO_AT_BRIDGE};
 }
+
+$|++;
 
 ###################################################################
 # START : Modules import
@@ -1873,10 +1880,19 @@ if ($METHOD =~ /^(?:ssh|autossh)$/i) {
 
 # The UI catalog uses LC_MESSAGES, but the spawned connection command must
 # keep C locale so ssh/telnet diagnostics stay parseable by the expect rules.
+# The command is also a full application (several clients are GTK-based), so
+# it must not inherit our NO_AT_BRIDGE=1: restore the user's original value,
+# removing the variable entirely when it was not set in the first place.
 {
     local $ENV{'LC_ALL'} = 'C';
     local $ENV{'LC_MESSAGES'} = 'C';
     local $ENV{'LANGUAGE'} = '';
+    local $ENV{NO_AT_BRIDGE};
+    if (defined $ORIG_NO_AT_BRIDGE) {
+        $ENV{NO_AT_BRIDGE} = $ORIG_NO_AT_BRIDGE;
+    } else {
+        delete $ENV{NO_AT_BRIDGE};
+    }
     $EXP->spawn("$do_connection_cmd 2>&1") or die "Cannot spawn '$connection_cmd: $!\n";
 }
 ctrl("SPAWNED:'$connection_txt' (PID:$$)");
