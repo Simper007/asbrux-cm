@@ -3553,91 +3553,168 @@ sub _subst {
 
     foreach my $var (@LOCAL_VARS) {
         if (defined $V{$var}) {
-            while ($string =~ s/<$var>/$V{$var}/g) {}
+            # Single pass: s///g replaces every occurrence without rescanning
+            # the inserted text, so a value containing its own token (e.g. a
+            # password that includes '<PASS>') can no longer loop forever
+            # (BUG-03). $var comes from the fixed @LOCAL_VARS list, so no
+            # \Q...\E quoting is needed here.
+            $string =~ s/<$var>/$V{$var}/g;
             $ret = $string;
         }
     }
 
     # Replace '<GV:.+>' with user saved global variables for '$connection_cmd' execution
+    # Chained values (a global variable whose value references another
+    # '<GV:...>' token) are still resolved transitively, but under a pass
+    # limit so a cyclic chain cannot hang the GUI (BUG-03). Only successful
+    # substitutions consume the budget; a successful s/// resets pos(), so
+    # leaving the loop never skips tokens at the start of the string.
+    my $MAX_SUBST_PASSES = 100;
+    my $gv_passes = 0;
     while ($string =~ /<GV:(.+?)>/go) {
         my $var = $1;
+        my $val;
         if (defined $$CFG{'defaults'}{'global variables'}{$var}) {
-            my $val = $$CFG{'defaults'}{'global variables'}{$var}{'value'} // '';
-            $string =~ s/<GV:$var>/$val/g;
-            $ret = $string;
-        } elsif ($asbru_conn) {
-            # In asbru_conn path, attempt an env fallback, otherwise leave token intact
-            # so upstream preflight can detect and report a helpful error.
-            if (exists $ENV{$var}) {
-                my $val = $ENV{$var} // '';
-                $string =~ s/<GV:$var>/$val/g;
-                $ret = $string;
-            }
+            $val = $$CFG{'defaults'}{'global variables'}{$var}{'value'} // '';
+        } elsif ($asbru_conn && exists $ENV{$var}) {
+            # In asbru_conn path, attempt an env fallback, otherwise leave token
+            # intact so upstream preflight can detect and report a helpful error.
+            $val = $ENV{$var} // '';
+        } else {
+            next;
+        }
+        $string =~ s/<GV:\Q$var\E>/$val/g;
+        $ret = $string;
+        if (++$gv_passes >= $MAX_SUBST_PASSES) {
+            print STDERR "WARN: _subst: '<GV:...>' substitution hit the $MAX_SUBST_PASSES-pass limit (cyclic or deeply chained value?); leaving tokens unresolved\n";
+            last;
         }
     }
 
     # Replace '<V:#>' with user saved variables for '$connection_cmd'
+    # (pass-limited like the '<GV:...>' block above, BUG-03)
     if (defined $uuid) {
+        my $v_passes = 0;
         while ($string =~ /<V:(\d+?)>/go) {
             my $var = $1;
             if (defined $$CFG{'environments'}{$uuid}{'variables'}[$var]) {
                 my $val = $$CFG{'environments'}{$uuid}{'variables'}[$var]{txt} // '';
-                $string =~ s/<V:$var>/$val/g;
+                $string =~ s/<V:\Q$var\E>/$val/g;
                 $ret = $string;
+                if (++$v_passes >= $MAX_SUBST_PASSES) {
+                    print STDERR "WARN: _subst: '<V:#>' substitution hit the $MAX_SUBST_PASSES-pass limit (cyclic or deeply chained value?); leaving tokens unresolved\n";
+                    last;
+                }
             }
         }
     }
 
     # Replace '<ENV:#>' with environment variables for '$connection_cmd'
+    # (pass-limited like the '<GV:...>' block above, BUG-03)
+    my $env_passes = 0;
     while ($string =~ /<ENV:(.+?)>/go) {
         my $var = $1;
         if (defined $ENV{$var}) {
             my $val = $ENV{$var} // '';
-            $string =~ s/<ENV:$var>/$val/g;
+            $string =~ s/<ENV:\Q$var\E>/$val/g;
             $ret = $string;
+            if (++$env_passes >= $MAX_SUBST_PASSES) {
+                print STDERR "WARN: _subst: '<ENV:...>' substitution hit the $MAX_SUBST_PASSES-pass limit (cyclic or deeply chained value?); leaving tokens unresolved\n";
+                last;
+            }
         }
     }
 
     if (!$asbru_conn) {
         # Execute when not from asbru_conn
-        # Replace '<ASK:#>' with user provided data for 'cmd' execution
-        while ($string =~ /<ASK:(\d+?)>/go) {
-            my $var = $1;
-            my $val = _wEnterValue(undef, sprintf(_t("<b>Variable substitution '%s'</b>"), $var) , $string) // return undef;
-            $string =~ s/<ASK:$var>/$val/g;
-            $ret = $string;
-        }
+        # The s/// replacement scanner does not track string or regex context:
+        # an unescaped '/' inside '</b>', '/bin/sh' or /\R/ would end the
+        # replacement early ("Unknown regexp modifier"). Keep those literals in
+        # lexicals defined here; _t() stays a plain literal call so gettext
+        # extraction still sees it.
+        my $lbl_ask_num  = _t("<b>Variable substitution '%s'</b>");
+        my $lbl_ask_pick = _t("<b>Choose variable value:</b>");
+        my $lbl_ask_star = _t("<b>Variable substitution</b>");
+        my @sh_lc         = ('/bin/sh', '-lc');
+        my $re_newline    = qr/\R/;
 
-        # Replace '<ASK:description|opt1|opt2|...|optN>' with user provided data for 'cmd' execution
-        while ($string =~ /<ASK:(.+?)\|(.+?)>/go) {
+        # Replace '<ASK:#>' with user provided data for 'cmd' execution.
+        # Single /ge pass: one dialog per unique token (memoised), the entered
+        # value is inserted verbatim and never rescanned, so a value containing
+        # its own token terminates (BUG-03). The 'return undef' on cancel still
+        # aborts _subst(). $1 is captured before the dialog because the modal
+        # loop may run other code that would clobber the capture variables.
+        my %ask_cache;
+        $string =~ s/<ASK:(\d+?)>/ do {
+            my $key = $1;
+            my $val;
+            if (exists $ask_cache{$key}) {
+                $val = $ask_cache{$key};
+            } else {
+                $val = _wEnterValue(undef, sprintf($lbl_ask_num, $key), $string);
+                return undef unless defined $val;
+                $ask_cache{$key} = $val;
+            }
+            $val;
+        } /ge;
+        $ret = $string;
+
+        # Replace '<ASK:description|opt1|opt2|...|optN>' with user provided data
+        # for 'cmd' execution. One dialog per occurrence (as before); the single
+        # /ge pass replaces the matched token itself and never rescans the
+        # entered value (BUG-03).
+        $string =~ s/<ASK:(.+?)\|(.+?)>/ do {
             my $desc = $1;
             my $var = $2;
             my @list = split('\|', $var);
-            ($ret, $pos) = _wEnterValue(undef, _t("<b>Choose variable value:</b>") , $desc, \@list);
-            $string =~ s/<ASK:(.+?)\|(.+?)>/$ret/;
-            $ret = $string;
-        }
+            my ($val, $p) = _wEnterValue(undef, $lbl_ask_pick, $desc, \@list);
+            $pos = $p;
+            # ternary, not defined-or: a slash here would end the replacement
+            defined $val ? $val : '';
+        } /ge;
+        $ret = $string;
 
-        # Replace '<ASK:*>' with user provided data for 'cmd' execution
-        while ($string =~ /<ASK:(.+?)>/go) {
-            my $var = $1;
-            my $val = _wEnterValue(undef, _t("<b>Variable substitution</b>") , sprintf(_t("Please, enter a value for:'%s'"), $var)) // return undef;
-            $string =~ s/<ASK:$var>/$val/g;
-            $ret = $string;
-        }
-
-        # Replace '<CMD:.+>' with the result of executing 'cmd'
-        while ($string =~ /<CMD:(.+?)>/go) {
-            my $var = $1;
-            my ($output, $e, $c) = run_cmd({ argv => ['/bin/sh','-lc',$var], env => _external_env_hash() });
-            chomp $output;
-            if ($output =~ /\R/go) {
-                $string =~ s/<CMD:\Q$var\E>/echo "$output"/g;
+        # Replace '<ASK:*>' with user provided data for 'cmd' execution.
+        # Single /ge pass: one dialog per unique token name (memoised), value
+        # inserted verbatim and never rescanned (BUG-03).
+        my %ask_name_cache;
+        $string =~ s/<ASK:(.+?)>/ do {
+            my $key = $1;
+            my $val;
+            if (exists $ask_name_cache{$key}) {
+                $val = $ask_name_cache{$key};
             } else {
-                $string =~ s/<CMD:\Q$var\E>/$output/g;
+                $val = _wEnterValue(undef, $lbl_ask_star, sprintf(_t("Please, enter a value for:'%s'"), $key));
+                return undef unless defined $val;
+                $ask_name_cache{$key} = $val;
             }
-            $ret = $string;
-        }
+            $val;
+        } /ge;
+        $ret = $string;
+
+        # Replace '<CMD:.+>' with the result of executing 'cmd'. Single /ge
+        # pass: one execution per unique command (memoised), output inserted
+        # verbatim and never rescanned, so a cyclic output cannot re-run the
+        # command forever (BUG-03).
+        my %cmd_cache;
+        $string =~ s/<CMD:(.+?)>/ do {
+            my $var = $1;
+            my $repl;
+            if (exists $cmd_cache{$var}) {
+                $repl = $cmd_cache{$var};
+            } else {
+                my ($output, $e, $c) = run_cmd({ argv => [@sh_lc, $var], env => _external_env_hash() });
+                chomp $output;
+                if ($output =~ $re_newline) {
+                    $repl = 'echo "' . $output . '"';
+                } else {
+                    $repl = $output;
+                }
+                $cmd_cache{$var} = $repl;
+            }
+            $repl;
+        } /ge;
+        $ret = $string;
 
         # Delete '<CTRL_.+:.+>' and save it's value (output)
         while ($string =~ /<CTRL_(.+?):(.+?)>/go) {
@@ -3645,7 +3722,7 @@ sub _subst {
             my $cmd = $2;
             $out{'ctrl'}{'ctrl'} = $ctrl;
             $out{'ctrl'}{'cmd'} = $cmd;
-            $string =~ s/<CTRL_$ctrl:$cmd>//g;
+            $string =~ s/<CTRL_\Q$ctrl\E:\Q$cmd\E>//g;
             $ret = $string;
         }
 
@@ -3653,7 +3730,7 @@ sub _subst {
         while ($string =~ /<TEE:(.+)>/go) {
             my $var = $1;
             $out{'tee'} = $var;
-            $string =~ s/<TEE:$var>//g;
+            $string =~ s/<TEE:\Q$var\E>//g;
             $ret = $string;
         }
 
@@ -3670,7 +3747,7 @@ sub _subst {
         while ($string =~ /<PIPE:(.+?)>/go) {
             my $var = $1;
             push(@{$out{'pipe'}}, $var);
-            $string =~ s/<PIPE:$var>//g;
+            $string =~ s/<PIPE:\Q$var\E>//g;
             $ret = $string;
         }
     }
