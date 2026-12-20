@@ -250,10 +250,11 @@ sub valid_script_name {
 # under Perl's "Deep recursion" warning threshold so the check is silent).
 my $PURE_DATA_MAX_DEPTH = 50;
 
-# Hard limits for the legacy-dumper loader (SEC-04/BUG-09): a crafted
-# asbru.dumper must not be able to exhaust memory or burn CPU. They are
-# package variables so tests can lower them and PACMain can pre-check the
-# file size before slurping it; real config dumps stay far below both.
+# Hard limits for the legacy-dumper loader (SEC-04/BUG-09): best-effort
+# bounds against a crafted asbru.dumper burning CPU or memory - see the
+# load_legacy_dumper POD for the attack classes they do not cover. They
+# are package variables so tests can lower them and PACMain can pre-check
+# the file size before slurping it; real config dumps stay far below both.
 our $DUMPER_MAX_BYTES    = 10 * 1024 * 1024;    # dump text size, bytes
 our $DUMPER_LOAD_TIMEOUT = 10;                  # seconds per evaluation
 
@@ -264,11 +265,14 @@ C<asbru.dumper> format written by C<PACConfig::_exporter>) inside a L<Safe>
 compartment and returns the structure it stores in C<$VAR1>.
 
 The compartment runs under Safe's C<:default> operator mask, which excludes
-C<:base_io> and everything needed to start a process, touch the filesystem
-or call a subroutine; the compartment root also appears as C<main::> to the
-evaluated code, so the real C<main::> symbol table is out of reach. On top
-of that the loader denies the operators the default mask still allows on
-current Perls (C<:base_loop>, C<repeat>, C<sprintf>, C<tie>, C<untie>,
+C<:base_io>: the evaluated code cannot start a process or touch the
+filesystem through Perl's built-ins. Calling subroutines inside the
+compartment is still allowed (C<entersub> is part of the core mask); what
+keeps that harmless is that the compartment root also appears as C<main::>
+to the evaluated code, so the real C<main::> symbol table is out of reach
+and no installed subroutine can be called by name. On top of that the
+loader denies the operators the default mask still allows on current
+Perls (C<:base_loop>, C<repeat>, C<sprintf>, C<tie>, C<untie>,
 C<dbmopen>, C<dbmclose>, C<pipe_op>, C<sockpair>), refuses dumps
 larger than C<$PACSafe::DUMPER_MAX_BYTES> bytes and caps a single
 evaluation at C<$PACSafe::DUMPER_LOAD_TIMEOUT> seconds via C<alarm>.
@@ -276,7 +280,14 @@ Data::Dumper output uses none of the denied operators and calls no
 subroutines, so legitimate dumps (circular references included) load
 unchanged. The denies are best-effort: if an operator name ever stops
 existing, the post-load check below still rejects anything that is not
-plain data.
+plain data. Note that the loader measures the C<$DUMPER_MAX_BYTES> limit
+against the C<length> of the decoded string (characters), while PACMain's
+C<-s> pre-check measures bytes; for the ASCII output Data::Dumper
+produces the two agree. The pre-check is only a cheap early reject
+before slurping: a dump swapped or grown between the two checks can
+still be read in full and caught by the loader afterwards (an attacker
+doing so already needs write access to the config directory, the same
+precondition as the residual classes below).
 
 One memory-attack class stays open by design: C<range> cannot be denied
 effectively. On Perl 5.38 denying it traps no range form - runtime and
@@ -287,6 +298,20 @@ dump can therefore still request a huge allocation, which the size cap
 and the C<alarm> do not stop (Perl's own C<:base_mem> documentation
 acknowledges the same). Closing it fully needs a fork-isolated loader
 with a memory rlimit or the move to a non-eval data format (C<asbru.yml>).
+
+The C<alarm> and the size cap are likewise best-effort, not a complete DoS
+guarantee. Three further classes survive the deny list on current Perls:
+deep recursion through anonymous subroutines (C<entersub>/C<anoncode> are
+core-mask operators, and a self-calling closure can emulate a loop);
+regex backtracking (C<match>, C<split> and C<qr> are allowed, and a small
+dump can carry an exponential-backtracking pattern - Perl's regex engine
+does not check for pending signals while matching, so the alarm handler
+may not run until the match completes); and lvalue-C<substr> growth
+(C<substr> is allowed and can allocate huge amounts of memory from a tiny
+dump). All of them need the attacker to already control the dump file -
+the same write access to the config directory as the C<range> class
+above. Closing every class fully needs the fork-isolated loader mentioned
+above.
 
 Safe's default operator mask is documented as not fully guaranteed across
 Perl versions, so the result is checked again after evaluation: it must be
@@ -322,15 +347,22 @@ sub load_legacy_dumper {
 
     # The leading ';' on its own line terminates whatever the dump ended
     # with (a semicolon-less expression, a comment, ...), then $VAR1 is
-    # returned as the evaluation result. The alarm is the last-resort DoS
-    # net on top of the denied operators: whatever a crafted dump manages
-    # to spin on, config loading cannot hang forever.
+    # returned as the evaluation result. The alarm is a last-resort net
+    # for the spinners the denied operators do not catch; it is not a
+    # complete DoS guarantee (see the load_legacy_dumper POD). Any alarm
+    # the caller had pending is cancelled and restored around the eval.
     my $result;
     {
         local $SIG{ALRM} = sub { die "timed out after ${DUMPER_LOAD_TIMEOUT}s\n" };
-        alarm($DUMPER_LOAD_TIMEOUT);
+        my $prev_remain = alarm(0);
+        if ($DUMPER_LOAD_TIMEOUT > 0) {
+            alarm($DUMPER_LOAD_TIMEOUT);
+        } else {
+            warn "WARN: PACSafe: DUMPER_LOAD_TIMEOUT is not positive; evaluating without the alarm net";
+        }
         $result = eval { $safe->reval($content . "\n;\$VAR1\n") };
         alarm(0);
+        alarm($prev_remain) if $prev_remain;
     }
     if ($@) {
         my $err = $@;

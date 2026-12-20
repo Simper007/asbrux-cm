@@ -300,6 +300,16 @@ is(PACSafe::valid_script_name('cyрилл'), undef, 'non-ASCII is rejected');
     # strings. The range operator is neither denied nor tested here: on
     # Perl 5.38 denying it traps no range form, so that memory-attack
     # class stays open (see the load_legacy_dumper POD).
+    #
+    # The 'timed out' assertion is the regression guard for the deny list
+    # itself: a denied operator must fail at compile time, not via the
+    # alarm. Without it, dropping :base_loop from the deny list would
+    # still keep this loop green - the payload would spin for
+    # $DUMPER_LOAD_TIMEOUT seconds and then die on the alarm (same
+    # non-empty error, just slower). The timeout path itself is not
+    # tested: after the deny set no interruptible hanging payload is
+    # left, and the untested vectors (regex bombs) cannot be interrupted
+    # by the alarm and would hang CI forever.
     for my $t (
         ['loop',    q{$VAR1 = {x=>1}; while (1) { } $VAR1}],
         ['repeat',  q{$VAR1 = {x=>('a' x 3)}; $VAR1}],
@@ -309,6 +319,8 @@ is(PACSafe::valid_script_name('cyрилл'), undef, 'non-ASCII is rejected');
         my ($d, $lerr) = PACSafe::load_legacy_dumper($code);
         is($d, undef, "denied op '$name' returns no data");
         ok(defined $lerr && $lerr ne '', "denied op '$name' reports an error");
+        unlike($lerr // '', qr/timed out/,
+            "denied op '$name' fails at compile time, not via the alarm");
     }
 
     # The evaluation alarm must not leak into the caller.
