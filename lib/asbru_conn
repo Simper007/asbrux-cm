@@ -26,6 +26,17 @@ use utf8;
 
 $|++;
 
+# asbru_conn is a headless connection bridge: it loads Gtk3 (via PACLogger ->
+# PACUtils) only to pump the main loop, never to show widgets.  When the
+# session's accessibility bus is unreachable, GTK's atk-bridge prints a
+# dbind-WARNING into the user's terminal on every connection.  Disable the
+# bridge for this child process unless the environment already opts in/out.
+# This must run before ANY module import: PACLogger pulls in PACUtils, which
+# does `use Gtk3 '-init'` at compile time.
+BEGIN {
+    $ENV{NO_AT_BRIDGE} = 1 unless defined $ENV{NO_AT_BRIDGE};
+}
+
 ###################################################################
 # START : Modules import
 
