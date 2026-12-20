@@ -124,4 +124,27 @@ unlink($NFREEZE);
     ok(!-f $NFREEZE, 'garbage dump was not persisted');
 }
 
+###################################################################
+# Oversized dumper: rejected before slurp, startup continues
+###################################################################
+{
+    unlink($NFREEZE);
+    write_dumper(Dumper({ defaults => { language => 'ru' }, padding => 'x' x 500 }));
+
+    my $self = bless {}, 'PACMain';
+    my $stderr;
+    {
+        # The limit is a package variable, so the wiring test can lower it
+        # instead of writing a 10 MiB file.
+        no warnings 'once';
+        local $PACSafe::DUMPER_MAX_BYTES = 256;
+        $stderr = run_read_configuration($self);
+    }
+
+    like($stderr, qr/ERROR: Could not load config file from .*asbru\.dumper.*too large/s,
+         'oversized dump reports a load error');
+    ok(!-f $NFREEZE, 'oversized dump was not persisted');
+    ok(ref($self->{_CFG}) eq 'HASH', 'oversized dump leaves an empty config');
+}
+
 done_testing();

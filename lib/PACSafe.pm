@@ -58,8 +58,9 @@ could escape the directory they are joined with (C<..>, absolute paths, NUL,
 path separators) before they reach C<open>.
 
 =item * L</load_legacy_dumper> - evaluate an old C<Data::Dumper> config dump
-inside a L<Safe> compartment and verify the result is pure data, so a
-crafted dump file cannot run code while loading the config.
+inside a L<Safe> compartment (size-limited, time-limited and operator-restricted)
+and verify the result is pure data, so a crafted dump file cannot run code
+while loading the config.
 
 =back
 
@@ -249,6 +250,13 @@ sub valid_script_name {
 # under Perl's "Deep recursion" warning threshold so the check is silent).
 my $PURE_DATA_MAX_DEPTH = 50;
 
+# Hard limits for the legacy-dumper loader (SEC-04/BUG-09): a crafted
+# asbru.dumper must not be able to exhaust memory or burn CPU. They are
+# package variables so tests can lower them and PACMain can pre-check the
+# file size before slurping it; real config dumps stay far below both.
+our $DUMPER_MAX_BYTES    = 10 * 1024 * 1024;    # dump text size, bytes
+our $DUMPER_LOAD_TIMEOUT = 10;                  # seconds per evaluation
+
 =head2 load_legacy_dumper($content)
 
 Evaluates a legacy C<Data::Dumper> configuration dump (the old
@@ -258,32 +266,72 @@ compartment and returns the structure it stores in C<$VAR1>.
 The compartment runs under Safe's C<:default> operator mask, which excludes
 C<:base_io> and everything needed to start a process, touch the filesystem
 or call a subroutine; the compartment root also appears as C<main::> to the
-evaluated code, so the real C<main::> symbol table is out of reach. Data::Dumper
-output calls no subroutines, so legitimate dumps (circular references
-included) load unchanged.
+evaluated code, so the real C<main::> symbol table is out of reach. On top
+of that the loader denies the operators the default mask still allows on
+current Perls (C<:base_loop>, C<repeat>, C<sprintf>, C<tie>, C<untie>,
+C<dbmopen>, C<dbmclose>, C<pipe_op>, C<sockpair>), refuses dumps
+larger than C<$PACSafe::DUMPER_MAX_BYTES> bytes and caps a single
+evaluation at C<$PACSafe::DUMPER_LOAD_TIMEOUT> seconds via C<alarm>.
+Data::Dumper output uses none of the denied operators and calls no
+subroutines, so legitimate dumps (circular references included) load
+unchanged. The denies are best-effort: if an operator name ever stops
+existing, the post-load check below still rejects anything that is not
+plain data.
 
-Optag contents are documented as unstable across Perl versions, so the
-result is checked again after evaluation: it must be a plain hash reference
-whose values are only hashes, arrays, scalar references and undef - no
-blessed objects, code references, globs or other reference types - nested at
-most C<50> levels deep. Cycles are allowed.
+One memory-attack class stays open by design: C<range> cannot be denied
+effectively. On Perl 5.38 denying it traps no range form - runtime and
+constant ranges, in list, array-reference and scalar context, all load -
+because C<[1..$n]> rides on C<anonlist> (which legitimate dumps need for
+C<[...]> literals) and constant ranges are folded at compile time. A tiny
+dump can therefore still request a huge allocation, which the size cap
+and the C<alarm> do not stop (Perl's own C<:base_mem> documentation
+acknowledges the same). Closing it fully needs a fork-isolated loader
+with a memory rlimit or the move to a non-eval data format (C<asbru.yml>).
 
-Returns C<($data, '')> on success or C<(undef, $error)> when the content
-does not evaluate, does not evaluate to a defined plain hash, or contains
-anything but pure data. The caller reports C<$error> (C<ERROR:> on STDERR
-or a dialog). Note: a trapped operation makes C<reval> return undef
+Safe's default operator mask is documented as not fully guaranteed across
+Perl versions, so the result is checked again after evaluation: it must be
+a plain hash reference whose values are only hashes, arrays, scalar
+references and undef - no blessed objects, code references, globs or other
+reference types - nested at most C<50> levels deep. Cycles are allowed.
+
+Returns C<($data, '')> on success or C<(undef, $error)> when the content is
+too large, does not evaluate, does not evaluate to a defined plain hash, or
+contains anything but pure data. The caller reports C<$error> (C<ERROR:> on
+STDERR or a dialog). Note: a trapped operation makes C<reval> return undef
 without setting C<$@>, so an undef result counts as a failure too.
 
 =cut
 sub load_legacy_dumper {
     my ($content) = @_;
     return (undef, 'No data given') unless defined $content;
+    if (length($content) > $DUMPER_MAX_BYTES) {
+        return (undef, 'config dump is too large (' . length($content)
+                     . ' bytes, limit ' . $DUMPER_MAX_BYTES . ' bytes)');
+    }
 
     my $safe = Safe->new;
+    # range is intentionally not denied: on Perl 5.38 it traps no range
+    # form, so denying it would only imply protection that does not exist
+    # (see the load_legacy_dumper POD).
+    for my $op (qw(:base_loop repeat sprintf
+                   tie untie dbmopen dbmclose pipe_op sockpair)) {
+        my $denied = eval { $safe->deny($op); 1 };
+        warn "WARN: PACSafe: could not deny op '$op' in the dumper compartment: $@"
+            unless $denied;
+    }
+
     # The leading ';' on its own line terminates whatever the dump ended
     # with (a semicolon-less expression, a comment, ...), then $VAR1 is
-    # returned as the evaluation result.
-    my $result = eval { $safe->reval($content . "\n;\$VAR1\n") };
+    # returned as the evaluation result. The alarm is the last-resort DoS
+    # net on top of the denied operators: whatever a crafted dump manages
+    # to spin on, config loading cannot hang forever.
+    my $result;
+    {
+        local $SIG{ALRM} = sub { die "timed out after ${DUMPER_LOAD_TIMEOUT}s\n" };
+        alarm($DUMPER_LOAD_TIMEOUT);
+        $result = eval { $safe->reval($content . "\n;\$VAR1\n") };
+        alarm(0);
+    }
     if ($@) {
         my $err = $@;
         chomp $err;

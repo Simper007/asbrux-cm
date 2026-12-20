@@ -4573,25 +4573,33 @@ sub _readConfiguration {
     }
 
     if ($continue && -f $CFG_FILE_DUMPER) {
-        my $fh;
-        if (!open($fh, '<:utf8', $CFG_FILE_DUMPER)) {
-            die "ERROR: Could open for reading file '$CFG_FILE_DUMPER': $!";
-        }
-        my $data = do { local $/; <$fh> };
-        close $fh;
-        # Sandboxed evaluation: a crafted dump file must not be able to run code.
-        # Success is ($data, ''); failure is (undef, $error).
-        my ($dumper_cfg, $load_err) = PACSafe::load_legacy_dumper($data);
-        if (defined $dumper_cfg) {
-            print STDERR "INFO: Used config file '$CFG_FILE_DUMPER'\n";
-            $$self{_CFG} = $dumper_cfg;
-            nstore($$self{_CFG}, $CFG_FILE_NFREEZE) or die "ERROR: Could not save config file '$CFG_FILE_NFREEZE': $!";
-            if ($R_CFG_FILE) {
-                nstore($$self{_CFG}, $R_CFG_FILE) or die "ERROR: Could not save remote config file '$R_CFG_FILE': $!";
-            }
-            $continue = 0;
+        # BUG-09: never slurp an unbounded file into memory; the loader
+        # enforces the same limit on the content itself.
+        my $dumper_size = -s $CFG_FILE_DUMPER;
+        if (defined $dumper_size && $dumper_size > $PACSafe::DUMPER_MAX_BYTES) {
+            print STDERR "ERROR: Could not load config file from '$CFG_FILE_DUMPER': "
+                       . "dump is too large ($dumper_size bytes, limit $PACSafe::DUMPER_MAX_BYTES bytes)\n";
         } else {
-            print STDERR "ERROR: Could not load config file from '$CFG_FILE_DUMPER': $load_err\n";
+            my $fh;
+            if (!open($fh, '<:utf8', $CFG_FILE_DUMPER)) {
+                die "ERROR: Could not open for reading file '$CFG_FILE_DUMPER': $!";
+            }
+            my $data = do { local $/; <$fh> };
+            close $fh;
+            # Sandboxed evaluation: a crafted dump file must not be able to run code.
+            # Success is ($data, ''); failure is (undef, $error).
+            my ($dumper_cfg, $load_err) = PACSafe::load_legacy_dumper($data);
+            if (defined $dumper_cfg) {
+                print STDERR "INFO: Used config file '$CFG_FILE_DUMPER'\n";
+                $$self{_CFG} = $dumper_cfg;
+                nstore($$self{_CFG}, $CFG_FILE_NFREEZE) or die "ERROR: Could not save config file '$CFG_FILE_NFREEZE': $!";
+                if ($R_CFG_FILE) {
+                    nstore($$self{_CFG}, $R_CFG_FILE) or die "ERROR: Could not save remote config file '$R_CFG_FILE': $!";
+                }
+                $continue = 0;
+            } else {
+                print STDERR "ERROR: Could not load config file from '$CFG_FILE_DUMPER': $load_err\n";
+            }
         }
     }
 

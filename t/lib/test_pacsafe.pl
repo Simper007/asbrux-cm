@@ -284,6 +284,35 @@ is(PACSafe::valid_script_name('cyрилл'), undef, 'non-ASCII is rejected');
         is($data, undef, 'syntax error in dump is rejected');
         ok(scalar @warns > 0, 'syntax error produced compile warnings');
     }
+
+    # --- hardening: size limit, denied operators, alarm hygiene ---
+    {
+        # BUG-09: the dump text is size-limited before it is evaluated.
+        local $PACSafe::DUMPER_MAX_BYTES = 64;
+        ($data, $err) = PACSafe::load_legacy_dumper(Dumper({ x => 'y' x 200 }));
+        is($data, undef, 'oversized dump is rejected');
+        like($err, qr/too large/, 'oversized dump explains the rejection');
+    }
+
+    # Operators the :default mask would otherwise allow (verified on Perl
+    # 5.38: infinite loops, the x repetition operator and sprintf all
+    # execute there) are denied, so a payload cannot spin or build huge
+    # strings. The range operator is neither denied nor tested here: on
+    # Perl 5.38 denying it traps no range form, so that memory-attack
+    # class stays open (see the load_legacy_dumper POD).
+    for my $t (
+        ['loop',    q{$VAR1 = {x=>1}; while (1) { } $VAR1}],
+        ['repeat',  q{$VAR1 = {x=>('a' x 3)}; $VAR1}],
+        ['sprintf', q{$VAR1 = {x=>sprintf('%d', 1)}; $VAR1}],
+    ) {
+        my ($name, $code) = @$t;
+        my ($d, $lerr) = PACSafe::load_legacy_dumper($code);
+        is($d, undef, "denied op '$name' returns no data");
+        ok(defined $lerr && $lerr ne '', "denied op '$name' reports an error");
+    }
+
+    # The evaluation alarm must not leak into the caller.
+    is(alarm(0), 0, 'no alarm is left pending after loading');
 }
 
 done_testing();
