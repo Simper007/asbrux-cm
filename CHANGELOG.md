@@ -16,6 +16,13 @@
   connect to accessibility bus` into the terminal on every connection. An
   explicit `NO_AT_BRIDGE` in the environment still wins, and the spawned
   connection command receives the original value.
+- `PACUtils::run_cmd()` no longer deadlocks on children that fill the stderr
+  pipe: stdout and stderr are drained concurrently (`IO::Select`), stdin is
+  written in non-blocking chunks and `SIGPIPE` from an early-exiting child is
+  ignored. An optional `timeout` (SIGTERM → grace → SIGKILL, exit code 124)
+  and a 10 MiB per-stream output cap were added; the default stays unlimited
+  so long-lived callers (`ssh -f` tunnels, interactive sessions) are not cut.
+  Children killed by a signal now report 128+signo instead of 0.
 
 ## 1.0.0 - 2026-12-19
 

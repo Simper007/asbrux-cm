@@ -37,7 +37,7 @@ use warnings;
 
 use FindBin qw ($RealBin $Bin $Script);
 use File::Basename;
-use POSIX qw (strftime setlocale LC_ALL);
+use POSIX qw (strftime setlocale LC_ALL EINTR WNOHANG);
 use PACConfigData qw(clone_data serialize_data deserialize_data);
 use Storable qw (freeze thaw dclone);
 use PACCryptoCompat;
@@ -54,6 +54,8 @@ use File::Path qw(remove_tree);
 use Cwd qw(getcwd);
 use IPC::Open3;
 use Symbol 'gensym';
+use IO::Select;
+use Time::HiRes ();
 use Text::ParseWords qw(shellwords);
 
 # GTK
@@ -139,8 +141,32 @@ sub which_cached {
     return $_WHICH_CACHE{$bin};
 }
 
+# Per-stream output cap for run_cmd(). Reading NEVER stops at the cap (the
+# child must stay drainable or it would block on a full pipe and the timeout
+# could not save us) - only appending does. Below-cap results are
+# byte-identical to the old slurp implementation.
+our $_RUN_CMD_MAX_BYTES = 10 * 1024 * 1024;
+# Grace period between SIGTERM and SIGKILL when a run_cmd() timeout fires.
+our $_RUN_CMD_KILL_GRACE = 2;
+
 sub run_cmd {
-    # List-form execution with captured stdout/stderr and exit code; supports optional stdin => string
+    # List-form execution with CONCURRENT stdout/stderr draining, an optional
+    # timeout and a per-stream output cap; supports optional stdin => string.
+    #
+    # Options (hash or flat list): argv (arrayref, required), cwd, env
+    # (hashref; default _external_env_hash()), stdin (string), timeout
+    # (seconds, >0 enables; 0/undef/negative/garbage = unlimited),
+    # preserve_app_env.
+    #
+    # Returns ($out, $err, $code). $code contract:
+    #   0..255   child exit status
+    #   124      the timeout fired (child was SIGTERM'd/SIGKILL'd)
+    #   127      execution failed (open3 died / empty argv)
+    #   128+N    child died from signal N (was 0 before - a latent bug)
+    #   255      waitpid failed (child vanished)
+    # On timeout/truncation a note is appended to $err. The default stays
+    # "no timeout": long-lived callers (ssh -f tunnels, interactive
+    # sessions) must not be cut.
     my %opt = @_ == 1 && ref($_[0]) eq 'HASH' ? %{$_[0]} : @_;
     my $argv  = $opt{argv} // [];
     my $cwd   = $opt{cwd};
@@ -148,17 +174,30 @@ sub run_cmd {
     # AppImage LD_LIBRARY_PATH (prevents libreadline "no version information" spam from host shells)
     my $envp  = exists $opt{env} ? $opt{env} : _external_env_hash();
     my $stdin = defined $opt{stdin} ? $opt{stdin} : undef;
+    # timeout > 0 enables it; anything else stays unlimited so long-lived
+    # callers (ssh -f tunnels, interactive sessions) are never cut.
+    my $timeout = $opt{timeout};
+    $timeout = (!defined $timeout || $timeout <= 0
+                || "$timeout" !~ /\A\s*\d+(?:\.\d+)?\s*\z/) ? 0 : $timeout + 0;
     my ($out, $err) = ('','');
     my $pid;
 
     my $old_cwd;
     if ($cwd) { $old_cwd = Cwd::getcwd(); chdir $cwd; }
 
+    # State that outlives the eval block (cleanup, code computation, notes).
+    my $ran = 0;
+    my ($w, $r);
+    my ($timed_out, $term_sent, $kill_sent) = (0, 0, 0);
+    my $kill_at = 0;
+    my ($trunc_out, $trunc_err) = (0, 0);
+    my $child_reaped = 0;
+    my $raw_status;
+
     # The child environment is built in a localized copy of %ENV: modifications
     # must not leak into the GUI process (a one-way PATH/LD_LIBRARY_PATH change
     # used to break later connection launches in the same process).
     my $err_fh = gensym;
-    my $ran = 0;
     {
         local %ENV = %ENV;
         if ($envp && %$envp) {
@@ -175,28 +214,238 @@ sub run_cmd {
         # Force a sane host PATH unless the caller supplied one
         if (!exists $envp->{PATH}) { $ENV{PATH} = '/usr/bin:/bin'; }
 
-        eval {
-            $pid = open3(my $w, my $r, $err_fh, @$argv);
-            if (defined $stdin) {
-                binmode($w, ':raw');
-                print {$w} $stdin;
+        $w = gensym;
+        $r = gensym;
+
+        # Append one chunk to $out/$err under the per-stream cap. Reading
+        # NEVER stops at the cap - the child must stay drainable or it would
+        # block on a full pipe and the timeout could not save us.
+        my $drain = sub {
+            my ($fh, $is_out) = @_;
+            my $n = sysread($fh, my $buf, 65536);
+            if (!defined $n) {
+                # EINTR: retry next iteration; any other error: drop the fd
+                return 'retry' if (($! + 0) == EINTR);
+                return 'drop';
             }
-            close $w;
-            local $/; $out = <$r> // '';
-            close $r;
-            $err = do { local $/; <$err_fh> } // '';
-            close $err_fh;
-            waitpid($pid, 0);
+            return 'eof' if $n == 0;
+            my $cap = $_RUN_CMD_MAX_BYTES;
+            if ($is_out) {
+                my $room = $cap - length($out);
+                if ($room > 0) {
+                    if (length($buf) > $room) {
+                        $out .= substr($buf, 0, $room);
+                        $trunc_out = 1;
+                    } else {
+                        $out .= $buf;
+                    }
+                } else {
+                    $trunc_out = 1;
+                }
+            } else {
+                my $room = $cap - length($err);
+                if ($room > 0) {
+                    if (length($buf) > $room) {
+                        $err .= substr($buf, 0, $room);
+                        $trunc_err = 1;
+                    } else {
+                        $err .= $buf;
+                    }
+                } else {
+                    $trunc_err = 1;
+                }
+            }
+            return 'ok';
+        };
+
+        my $ok = eval {
+            $pid = open3($w, $r, $err_fh, @$argv);
+            # After the fork: a child that closed its stdin must not be able
+            # to kill the GUI process with the default SIGPIPE disposition.
+            local $SIG{PIPE} = 'IGNORE';
+            binmode($w, ':raw');
+            binmode($r, ':raw');
+            binmode($err_fh, ':raw');
+
+            my $sel_r = IO::Select->new($r, $err_fh);
+            my $sel_w;
+            my $stdin_done = 1;
+            my $stdin_pos = 0;
+            if (defined $stdin && length($stdin)) {
+                $sel_w = IO::Select->new($w);
+                $stdin_done = 0;
+            } else {
+                close $w;    # undef/empty stdin: child sees EOF (old behaviour)
+            }
+            my ($r_done, $err_done) = (0, 0);
+            my $t0 = Time::HiRes::time();
+            my $timeout_at = $timeout ? $t0 + $timeout : 0;
+
+            while (!$child_reaped) {
+                my $now = Time::HiRes::time();
+
+                # --- timeout escalation: TERM, grace, then KILL ---
+                if ($timeout_at && !$term_sent && $now >= $timeout_at) {
+                    kill 'TERM', $pid;
+                    $term_sent = 1;
+                    $timed_out = 1;
+                    $kill_at = $now + $_RUN_CMD_KILL_GRACE;
+                }
+                if ($term_sent && !$kill_sent && $kill_at && $now >= $kill_at) {
+                    kill 'KILL', $pid;
+                    $kill_sent = 1;
+                }
+
+                # --- stdin progress: greedy non-blocking chunked writes ---
+                if (!$stdin_done) {
+                    while (!$stdin_done && $sel_w->can_write(0)) {
+                        my $n = syswrite($w, $stdin, 65536, $stdin_pos);
+                        if (defined $n && $n > 0) {
+                            $stdin_pos += $n;
+                            if ($stdin_pos >= length($stdin)) {
+                                close $w;
+                                $sel_w->remove($w);
+                                $stdin_done = 1;
+                            }
+                        } else {
+                            # EPIPE (child gone) or write error: give up on stdin
+                            close $w;
+                            $sel_w->remove($w);
+                            $stdin_done = 1;
+                        }
+                    }
+                }
+
+                # --- reap ---
+                if ($timeout_at) {
+                    # Timeout active: try to reap opportunistically EVERY
+                    # iteration. The direct child may die (TERM/KILL) while
+                    # a grandchild keeps the pipes open - waiting for pipe
+                    # EOF before reaping would hang exactly the case the
+                    # timeout is meant to rescue. Whatever is still buffered
+                    # is drained by the orphan phase below.
+                    my $reaped = waitpid($pid, WNOHANG);
+                    if ($reaped == $pid || $reaped == -1) {
+                        $raw_status = ($reaped == -1) ? -1 : $?;
+                        $child_reaped = 1;
+                        last;
+                    }
+                } elsif ($r_done && $err_done && $stdin_done) {
+                    # Default semantics: blocking reap once the child closed
+                    # everything it holds - exactly like the old
+                    # slurp-then-waitpid implementation.
+                    my $reaped = waitpid($pid, 0);
+                    $raw_status = ($reaped == -1) ? -1 : $?;
+                    $child_reaped = 1;
+                    last;
+                }
+
+                # --- wait for events ---
+                my @ready;
+                if ($r_done && $err_done) {
+                    # Pipes closed, child/stdin still pending: brief poll.
+                    Time::HiRes::usleep(20000);
+                } elsif (!$stdin_done) {
+                    # stdin pending: wait for the child to drain the stdin
+                    # pipe (write-driven) so neither side starves; IO::Select
+                    # cannot multiplex reads and writes in one call. The read
+                    # fds are polled once per iteration.
+                    my $wwait = 0.1;
+                    if ($timeout_at) {
+                        my $next = $timeout_at;
+                        $next = $kill_at if $kill_at && $kill_at < $next;
+                        my $rem = $next - Time::HiRes::time();
+                        $wwait = $rem > 0.01 ? ($rem < 0.1 ? $rem : 0.1) : 0.01;
+                    }
+                    $sel_w->can_write($wwait);
+                    @ready = $sel_r->can_read(0);
+                } else {
+                    my $wait;
+                    if ($timeout_at) {
+                        my $next = $timeout_at;
+                        $next = $kill_at if $kill_at && $kill_at < $next;
+                        $wait = $next - Time::HiRes::time();
+                        $wait = 0.01 if $wait < 0.01;
+                    }
+                    @ready = $sel_r->can_read($wait);
+                }
+
+                foreach my $fh (@ready) {
+                    my $is_out = ($fh == $r);
+                    my $res = $drain->($fh, $is_out);
+                    if ($res ne 'ok' && $res ne 'retry') {
+                        if ($is_out) {
+                            $r_done = 1;
+                            close $r;
+                        } else {
+                            $err_done = 1;
+                            close $err_fh;
+                        }
+                        $sel_r->remove($fh);
+                    }
+                }
+            }
+
+            # Best-effort orphan cleanup: a KILLed direct child may leave
+            # grandchildren holding the pipes. Drain whatever is still
+            # buffered for a short grace, then close everything.
+            if (!$r_done || !$err_done) {
+                my $orphan_until = Time::HiRes::time() + 0.25;
+                while ((!$r_done || !$err_done)
+                       && Time::HiRes::time() < $orphan_until) {
+                    my @ready = $sel_r->can_read(0.05);
+                    foreach my $fh (@ready) {
+                        my $is_out = ($fh == $r);
+                        my $res = $drain->($fh, $is_out);
+                        if ($res ne 'ok' && $res ne 'retry') {
+                            if ($is_out) { $r_done = 1; close $r; }
+                            else         { $err_done = 1; close $err_fh; }
+                        }
+                    }
+                }
+            }
+            close $r      unless $r_done;
+            close $err_fh unless $err_done;
+            close $w      unless $stdin_done;
             $ran = 1;
             1;
-        } or do {
-            $err ||= "Failed to execute: $@";
         };
+        if (!$ok) {
+            $err ||= "Failed to execute: $@";
+            # Unexpected death (e.g. an external alarm): no orphans, no leaks.
+            if (defined $pid && !$child_reaped) {
+                kill 'KILL', $pid;
+                waitpid($pid, WNOHANG);
+            }
+            # open3 may have died before opening the handles: fileno() is
+            # undef for unopened ones, and close() would warn on them.
+            close $w      if defined fileno($w);
+            close $r      if defined fileno($r);
+            close $err_fh if defined fileno($err_fh);
+        }
     }
 
     if ($cwd) { chdir $old_cwd if defined $old_cwd; }
 
-    my $code = $ran ? ($? >> 8) : 127;
+    my $code;
+    if (!$ran || !defined $pid || !defined $raw_status) {
+        $code = 127;
+    } elsif ($raw_status == -1) {
+        $code = 255;    # waitpid failed: child vanished, status unknown
+    } elsif ($timed_out) {
+        $code = 124;
+    } elsif ($raw_status & 127) {
+        $code = 128 + ($raw_status & 127);
+    } else {
+        $code = $raw_status >> 8;
+    }
+    if ($timed_out) {
+        $err .= "run_cmd: timeout after ${timeout}s, sent SIGTERM";
+        $err .= ", then SIGKILL after ${_RUN_CMD_KILL_GRACE}s grace" if $kill_sent;
+        $err .= "\n";
+    }
+    $err .= "run_cmd: output truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_out;
+    $err .= "run_cmd: stderr truncated after $_RUN_CMD_MAX_BYTES bytes\n" if $trunc_err;
     return ($out, $err, $code);
 }
 
