@@ -995,7 +995,7 @@ sub _getMethods {
 
     my $xfreerdp = PACUtils::which_cached('xfreerdp') ? 1 : 0;
     $methods{'RDP (xfreerdp)'} = {
-        'installed' => sub {return $xfreerdp ? 1 : "No 'xfreerdp' binary found.\nTo use this option, please, install:\n'freerdp2-x11'";},
+        'installed' => sub {return $xfreerdp ? 1 : "No 'xfreerdp' binary found.\nTo use this option, please, install FreeRDP 3.x:\n'xfreerdp3' (ALT Linux) or 'freerdp3-x11' (Debian/Ubuntu)";},
         'checkCFG' => sub {
             my $cfg = shift;
 
