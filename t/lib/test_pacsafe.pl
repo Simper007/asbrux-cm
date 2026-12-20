@@ -182,6 +182,18 @@ is(PACSafe::sh_quote("a\nb"), "'a\nb'", 'newline stays literal (still one argume
             is($ok, 1, 'a failed fsync does not abort the save (best effort)') or diag $err;
         }
         like($warn, qr/fsync failed/, 'failed fsync warns on STDERR');
+
+        # A dying sync() must be reported as a die (with its message), not
+        # mixed up with a stale $! from an unrelated syscall.
+        my $warn2 = '';
+        {
+            local *IO::Handle::sync = sub { die "mock fsync die\n" };
+            local *STDERR;
+            open(STDERR, '>', \$warn2) or die "cannot redirect STDERR: $!";
+            ($ok, $err) = PACSafe::atomic_nstore($data, File::Spec->catfile($dir, 'fsync_die.nfreeze'));
+            is($ok, 1, 'a dying fsync does not abort the save (best effort)') or diag $err;
+        }
+        like($warn2, qr/fsync died/, 'a dying fsync reports the die itself');
     }
 }
 

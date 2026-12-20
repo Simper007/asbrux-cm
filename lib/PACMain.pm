@@ -57,7 +57,7 @@ use Net::Ping;
 use Data::UUID;
 use POSIX ":sys_wait_h";
 use POSIX qw (strftime);
-use Scalar::Util qw(blessed);
+use Scalar::Util qw(blessed refaddr);
 use PACCryptoCompat;
 use SortedTreeStore;
 use PACVte;  # Modern VTE compatibility layer
@@ -4502,8 +4502,10 @@ sub _saveConfiguration {
     my $pre_override_save = eval { $save_cfg->{'defaults'}{'system icon theme override'} };
 
     # Purge screenshots (deleting the files from disk is the same side effect
-    # as before; the reference splices below only touch the copy - stale
-    # entries in the live config are cleaned by the next purge pass)
+    # as before). The reference splices only touch the copy; the live config's
+    # stale references to missing files are mirrored out right after the save
+    # committed (see below), so the disk and $$self{_CFG} stay in sync without
+    # a failed save ever mutating the live configuration.
     _purgeUnusedOrMissingScreenshots($save_cfg);
     # Cleanup the configuration before saving (sanity check + removal of the
     # temporary sessions from the saved copy; the live config keeps its own)
@@ -4531,6 +4533,25 @@ sub _saveConfiguration {
         unless ($rsaved) {
             _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s\n\nLocal copy saved at '%s'"), $R_CFG_FILE, $rsave_err, $CFG_FILE_NFREEZE));
             # The local copy is saved: continue with the flag/tree/stats below
+        }
+    }
+
+    # Review follow-up (BUG-05): mirror the missing-file screenshot removal
+    # into the live configuration - but only when it is the very hash that was
+    # saved. The export-on-exit dump reads $$self{_CFG} (PACConfig.pm), so it
+    # must not keep references to files that no longer exist. This runs after
+    # the save committed: a failure here can at worst leave one stale thumbnail
+    # in the UI until the next reload, never a corrupted config.
+    if (refaddr($cfg) == refaddr($$self{_CFG})) {
+        my $envs = $$self{_CFG}{'environments'};
+        if (ref $envs eq 'HASH') {
+            foreach my $uuid (keys %$envs) {
+                next unless ref $envs->{$uuid} eq 'HASH';
+                my $shots = $envs->{$uuid}{'screenshots'};
+                next unless ref $shots eq 'ARRAY';
+                my @kept = grep { -f $_ } @$shots;
+                $envs->{$uuid}{'screenshots'} = \@kept if @kept != @$shots;
+            }
         }
     }
 

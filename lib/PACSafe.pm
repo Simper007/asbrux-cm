@@ -204,7 +204,10 @@ sub atomic_nstore {
     # implement; it returns a defined value on success and undef on failure.
     if (open(my $sfh, '+<', $tmp)) {
         my $synced = eval { $sfh->sync };
-        if ($@ || !defined $synced) {
+        if ($@) {
+            my $e = $@; chomp $e;
+            print STDERR "WARN: PACSafe: fsync died for '$tmp': $e\n";
+        } elsif (!defined $synced) {
             print STDERR "WARN: PACSafe: fsync failed for '$tmp': $!\n";
         }
         close($sfh);

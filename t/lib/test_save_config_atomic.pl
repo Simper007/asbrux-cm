@@ -89,6 +89,8 @@ ok($fail_pos >= 0 && $first_ret > $fail_pos,
 my $set_flag = index($body, '_setCFGChanged(0)');
 ok($set_flag >= 0 && $set_flag > $cipher_pos,
     "changed flag is cleared only after the save succeeded");
+ok($set_flag > $first_ret,
+    "changed flag is reset outside the failure branch (after the early return)");
 like($body, qr/\$normal and \$self->_setCFGChanged\(0\)/,
     "changed flag still honours the \$normal contract");
 
@@ -101,5 +103,15 @@ ok(scalar @rets >= 2,
 # 7. Tree saving keeps its early-migration guard.
 like($body, qr/eval\s*\{\s*\$self->_saveTreeExpanded\(\)/,
     "_saveTreeExpanded still wrapped in eval");
+
+# 8. Review follow-up (BUG-05): stale references to missing screenshot files
+#    are mirrored out of the live config, but only after the local save
+#    committed - a failed save must never mutate the live configuration.
+my $mirror_pos = index($body, 'refaddr($cfg) == refaddr($$self{_CFG})');
+my $local_ns_pos = index($body, 'PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE)');
+ok($mirror_pos >= 0 && $local_ns_pos >= 0 && $mirror_pos > $local_ns_pos,
+    "live-config screenshot mirror runs only after the local save committed");
+like($body, qr/grep\s*\{\s*-f \$_\s*\}/,
+    "mirror keeps only screenshot files that still exist");
 
 done_testing();
