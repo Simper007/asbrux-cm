@@ -77,6 +77,7 @@ use PACKeePass;
 use PACUtils;
 use POSIX qw(strftime);
 use IO::Select;
+use File::Temp;
 
 use Gtk3 '-init';
 # Gtk3 resets the locale to the forced child LANG (C.UTF-8).  Restore the
@@ -107,6 +108,8 @@ my $CFG_FILE;
 my $CFG;
 my $IS_CLUSTER;
 my $UUID;
+our $CMD_FILE;   # real path of the session command file (_hardClose fallback cleanup)
+our $CMD_TEMP;   # File::Temp object; kept alive to program end (UNLINK safety net)
 my $GETCMD = 0;
 my $CONNECTED = 0;
 my $PASSWORD_COUNT = 0;
@@ -1295,10 +1298,9 @@ sub _hardClose {
     my ($EXP, $uuid)  = @_;
     my $pipe = $ENV{"ASBRU_TMP"}."/pipe_$uuid";
     my $sock = $ENV{"ASBRU_TMP"}."/$uuid.ctl";
-    my $cmd_file = "$CFG_DIR/tmp/cmd_$uuid.run";
-
-    if (-e $cmd_file) {
-        unlink($cmd_file);
+    if (defined $CMD_FILE && -e $CMD_FILE) {
+        unlink($CMD_FILE)
+            or PACLogger::log_warning("could not remove cmd file $CMD_FILE: $!");
     }
 
     if ($proxy_jump == 2 && -e $sock) {
@@ -1818,14 +1820,32 @@ if (open(LOG,">:raw",$LOG_FILE)) {
 
 # Prepare command file that is only accessible to the user
 my $do_connection_cmd = $connection_cmd;
-my $cmd_file = "$CFG_DIR/tmp/cmd_${UUID}_" . int(rand(123456789)) . ".run";
 if ($METHOD ne 'PACShell') {
-    if (open(my $CMD, ">:utf8", $cmd_file)) {
-        chmod(0400, $CMD);
-        print { $CMD } "rm -f \"$cmd_file\"\n"; # deleting the temporary file immediately after it has been started
-        print { $CMD } $connection_cmd;
-        close($CMD);
-        $do_connection_cmd = "sh \"$cmd_file\"";
+    # BUG-01: create the file atomically under an unpredictable name with
+    # owner-only permissions. File::Temp->new uses O_CREAT|O_EXCL, so a
+    # pre-created path or symlink cannot hijack it; the explicit chmod below
+    # fixes the old bug that passed the filehandle to chmod instead of the
+    # filename, which silently no-op'd. The object lives in $CMD_TEMP so its
+    # UNLINK hook still sweeps the file at exit if the self-delete never runs.
+    (my $safe_uuid = $UUID // '') =~ s/[^A-Za-z0-9_-]/_/g;
+    $CMD_TEMP = eval {
+        File::Temp->new(DIR      => "$CFG_DIR/tmp",
+                        TEMPLATE => "cmd_${safe_uuid}_XXXXXX",
+                        UNLINK   => 1);
+    };
+    if (defined $CMD_TEMP) {
+        $CMD_FILE = "$CMD_TEMP";         # capture the path while the handle is open
+        binmode($CMD_TEMP, ':utf8');     # preserve the old open(">:utf8") encoding
+        chmod(0400, $CMD_FILE)
+            or PACLogger::log_warning("could not set mode 0400 on $CMD_FILE: $!");
+        print { $CMD_TEMP } "rm -f \"$CMD_FILE\"\n"; # self-delete right after sh starts
+        print { $CMD_TEMP } $connection_cmd;
+        close($CMD_TEMP);
+        $do_connection_cmd = "sh \"$CMD_FILE\"";
+    } else {
+        my $err = $@;
+        chomp $err;
+        PACLogger::log_warning("could not create cmd file in $CFG_DIR/tmp ($err); spawning the command directly");
     }
 }
 
