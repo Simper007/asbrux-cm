@@ -278,20 +278,27 @@ if ($ENV{WAYLAND_DISPLAY}) {
 print STDERR "INFO: Display server detected: $display_server\n";
 
 # Check for Unity's systray-whitelist presence of 'asbru'
-my $wl = `$ENV{'ASBRU_ENV_FOR_EXTERNAL'} gsettings get com.canonical.Unity.Panel systray-whitelist 2>/dev/null`;
+# List-form invocation: the value read from gsettings is passed back as a
+# single argument, never interpolated into a shell command (SEC-06/SEC-16).
+my ($wl, $wl_err, $wl_code) = PACUtils::run_cmd({
+    argv => ['gsettings', 'get', 'com.canonical.Unity.Panel', 'systray-whitelist'],
+});
+$wl //= '';
 chomp $wl;
 
-if (($? eq 0) && (!grep(/'asbru'/, $wl))) {
+if (($wl_code == 0) && ($wl !~ /'asbru'/)) {
     print "INFO: Adding 'asbru' to Unity's 'systray-whitelist'\n";
     $wl =~ s/'\s*]/', 'asbru']/;
-    `$ENV{'ASBRU_ENV_FOR_EXTERNAL'} gsettings set com.canonical.Unity.Panel systray-whitelist "$wl"`;
+    PACUtils::run_cmd({
+        argv => ['gsettings', 'set', 'com.canonical.Unity.Panel', 'systray-whitelist', $wl],
+    });
 }
 
 # Set up configuration directories
 
-# Create config dir if necessary
+# Create config dir if necessary (private to the owner; SEC-03)
 if (!-d "$ENV{'HOME'}/.config") {
-    mkdir( "$ENV{'HOME'}/.config" );
+    mkdir( "$ENV{'HOME'}/.config", 0700 );
 }
 
 # Code for future configuration migrations when needed
@@ -307,21 +314,37 @@ if ($CFG_DIR ne $CFG_DIR_OLD && -e $CFG_DIR_OLD && !-e $CFG_DIR && $CFG_DIR =~ /
     if ($VERBOSE) {
         print "INFO: Migration of alternate directory\n";
     }
-    system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} rm -Rf \"$CFG_DIR_OLD\"";
-    system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} mv -f \"$CFG_DIR\" \"$CFG_DIR.migration\"";
+    # Pure-Perl equivalents of 'rm -Rf' / 'mv -f': no shell, so paths with
+    # spaces or metacharacters are handled verbatim (SEC-06).
+    require File::Path;
+    File::Path::remove_tree($CFG_DIR_OLD);
+    if (!rename($CFG_DIR, "$CFG_DIR.migration")) {
+        print STDERR "WARN: Could not move $CFG_DIR to $CFG_DIR.migration: $!\n";
+    }
     config_migration($CFG_DIR_OLD, $CFG_DIR);
 }
 
-# Create AsbruX configuration directory (if necessary)
+# Create AsbruX configuration directory (if necessary, private to the owner)
 if (!-d $CFG_DIR) {
-    mkdir($CFG_DIR);
+    mkdir($CFG_DIR, 0700);
 }
 
-# Create all subdirectories
+# Create all subdirectories (private to the owner; SEC-03)
 foreach my $subdir ('autostart','screenshots','session_logs','scripts','tmp','bak') {
     if (!-d "$CFG_DIR/$subdir") {
-        mkdir("$CFG_DIR/$subdir");
+        mkdir("$CFG_DIR/$subdir", 0700);
     }
+}
+
+# Tighten pre-existing directories: older versions created them 0755 via
+# umask, exposing session logs and the tmp socket directory to other local
+# users. Only directories we own are touched (SEC-03).
+foreach my $dir ($CFG_DIR, map { "$CFG_DIR/$_" } ('autostart','screenshots','session_logs','scripts','tmp','bak')) {
+    next unless -d $dir;
+    next unless -o _; # owned by the effective user
+    my @st = stat($dir);
+    next unless @st;
+    chmod(0700, $dir) if (($st[2] & 0777) & 0077);
 }
 
 # Copy sample files if they do not exist
@@ -336,7 +359,7 @@ if (!defined($ENV{"ASBRU_TMP"})) {
     $ENV{"ASBRU_TMP"} = File::Temp::tempdir('asbrux-cm-XXXX', TMPDIR => 1, CLEANUP => 1);
 }
 if (!-d $ENV{"ASBRU_TMP"}) {
-    mkdir($ENV{"ASBRU_TMP"});
+    mkdir($ENV{"ASBRU_TMP"}, 0700);
 }
 if ($VERBOSE) {
     print "INFO: Path for temporary socket files: " . $ENV{"ASBRU_TMP"} . "\n";
@@ -378,7 +401,6 @@ sub config_migration {
 }
 
 sub getDesktopEnvironment {
-    my $c;
     # Fast path: explicit Cosmic indicators
     if (($ENV{XDG_CURRENT_DESKTOP} && $ENV{XDG_CURRENT_DESKTOP} =~ /COSMIC/i) ||
         ($ENV{XDG_SESSION_DESKTOP} && $ENV{XDG_SESSION_DESKTOP} =~ /COSMIC/i) ||
@@ -386,11 +408,14 @@ sub getDesktopEnvironment {
         $ENV{COSMIC_SESSION} || $ENV{POP_OS_COSMIC}) {
         $ENV{'ASBRU_DESKTOP'} = 'cosmic';
     }
-    # Legacy process name probing if still unknown
+    # Legacy process name probing if still unknown (list-form 'ps', matched
+    # in Perl: no shell pipeline, no interpolated pattern; SEC-06/SEC-16)
     if (!$ENV{'ASBRU_DESKTOP'}) {
+        my ($ps_out) = PACUtils::run_cmd({ argv => ['ps', '-eo', 'comm='] });
+        $ps_out //= '';
         foreach my $d ('gnome-shell','cinnamon','lxde','xfce','unity') {
-            $c = `$ENV{'ASBRU_ENV_FOR_EXTERNAL'} ps -eo 'comm=' | grep '$d' | wc -l`;
-            if ($c + 0) {
+            my $found = grep { index($_, $d) >= 0 } split /\n/, $ps_out;
+            if ($found) {
                 $ENV{'ASBRU_DESKTOP'} = $d;
                 last;
             }
@@ -445,12 +470,17 @@ sub CheckConfigurationFile {
             };
             if (!$@ && $cfg) {
                 print "INFO: Found valid file $CFG_FILE_NAME.$n, recovering...\n";
-                system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} mv -f \"$CFG_FILE\" \"$BACKUP_CFG_FILE.$now.bad\"";
-                system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} cp -fp \"$BACKUP_CFG_FILE.$n\" \"$CFG_FILE\"";
+                # Pure-Perl mv/cp: no shell, so config paths with spaces or
+                # metacharacters are handled verbatim (SEC-06).
+                rename($CFG_FILE, "$BACKUP_CFG_FILE.$now.bad")
+                    or print STDERR "WARN: Could not quarantine $CFG_FILE: $!\n";
+                _copy_file("$BACKUP_CFG_FILE.$n", $CFG_FILE)
+                    or print STDERR "WARN: Could not restore $CFG_FILE from $BACKUP_CFG_FILE.$n: $!\n";
                 $OK = 1;
                 last;
             } else {
-                system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} mv -f \"$BACKUP_CFG_FILE.$n\" \"$BACKUP_CFG_FILE.$n.$now.bad\"";
+                rename("$BACKUP_CFG_FILE.$n", "$BACKUP_CFG_FILE.$n.$now.bad")
+                    or print STDERR "WARN: Could not quarantine $BACKUP_CFG_FILE.$n: $!\n";
             }
         }
         if (!$OK) {
@@ -467,12 +497,24 @@ sub CheckConfigurationFile {
         for (my $n=$MAX_BACKUP_FILES-1; $n > 0; $n--) {
             my $p = $n-1; # previous
             if (-e "$BACKUP_CFG_FILE.$p") {
-                system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} cp -fp \"$BACKUP_CFG_FILE.$p\" \"$BACKUP_CFG_FILE.$n\"";
+                _copy_file("$BACKUP_CFG_FILE.$p", "$BACKUP_CFG_FILE.$n");
             }
         }
     }
     # Save current known configuration
-    system "$ENV{'ASBRU_ENV_FOR_EXTERNAL'} cp -fp \"$CFG_FILE\" \"$BACKUP_CFG_FILE.0\"";
+    _copy_file($CFG_FILE, "$BACKUP_CFG_FILE.0");
+}
+
+# Pure-Perl 'cp -fp': copy contents and carry over the source mode, so private
+# config backups stay private instead of inheriting the umask (SEC-03/SEC-06).
+sub _copy_file {
+    my ($src, $dst) = @_;
+    require File::Copy;
+    my $bytes = File::Copy::copy($src, $dst);
+    return 0 unless defined $bytes;
+    my @st = stat($src);
+    chmod($st[2] & 07777, $dst) if @st;
+    return 1;
 }
 
 END {
