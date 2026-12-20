@@ -179,4 +179,28 @@ for my $mod ('PACMethod_xfreerdp', 'PACMethod_rdesktop') {
     like($stderr, qr/WARN: Cannot add a disk redirect record/, "$mod: '+' warns instead of failing silently");
 }
 
+# An unsafe HOME (spaces, shell metacharacters, ...) blocks the default
+# record, and the '+' button refuses to add a record with an unsafe path;
+# an existing explicit record must survive the refused click.
+for my $mod ('PACMethod_xfreerdp', 'PACMethod_rdesktop') {
+    my $explicit = $mod eq 'PACMethod_xfreerdp'
+        ? ' /drive:workdir,/srv/data'
+        : qq{ -5 -r disk:workdir="/srv/data"};
+    local $ENV{HOME} = '/home/a b';
+    local $ENV{USER} = 'redir';
+    my $obj = $mod->new(Gtk3::VBox->new(0, 0));
+    $obj->update($explicit);
+    is(scalar @{ $obj->{listRedir} }, 1, "$mod: unsafe HOME still shows the explicit record");
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "reopen STDERR: $!";
+        $obj->{gui}{btnadd}->signal_emit('clicked');
+    }
+    is(scalar @{ $obj->{listRedir} }, 1, "$mod: '+' refuses to add a record with an unsafe HOME");
+    is($obj->{listRedir}[0]{entryRedirShare}->get_chars(0, -1), 'workdir',
+        "$mod: the explicit record survives the refused '+'");
+    like($stderr, qr/WARN: Cannot add a disk redirect record/, "$mod: refusal reported on STDERR");
+}
+
 done_testing();
