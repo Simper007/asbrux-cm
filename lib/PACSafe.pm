@@ -27,10 +27,12 @@ use utf8;
 use File::Spec;
 use File::Temp qw(tempfile);
 use Storable ();
+use Safe ();
+use Scalar::Util qw(blessed reftype refaddr);
 
 # Module's functions to export
 use Exporter 'import';
-our @EXPORT_OK = qw(sh_quote atomic_write atomic_nstore log_relpath_clean valid_script_name);
+our @EXPORT_OK = qw(sh_quote atomic_write atomic_nstore log_relpath_clean valid_script_name load_legacy_dumper);
 
 =head1 NAME
 
@@ -54,6 +56,10 @@ with mode 0600.
 =item * L</log_relpath_clean> / L</valid_script_name> - reject names that
 could escape the directory they are joined with (C<..>, absolute paths, NUL,
 path separators) before they reach C<open>.
+
+=item * L</load_legacy_dumper> - evaluate an old C<Data::Dumper> config dump
+inside a L<Safe> compartment and verify the result is pure data, so a
+crafted dump file cannot run code while loading the config.
 
 =back
 
@@ -236,6 +242,104 @@ sub valid_script_name {
     return undef if $name =~ m/\A-/;
     return undef unless $name =~ m/\A[A-Za-z0-9_\-]+\z/;
     return $name;
+}
+
+# Maximum nesting depth accepted in a config dump (real configs stay far
+# below this; the limit only stops pathological/crafted input, and stays
+# under Perl's "Deep recursion" warning threshold so the check is silent).
+my $PURE_DATA_MAX_DEPTH = 50;
+
+=head2 load_legacy_dumper($content)
+
+Evaluates a legacy C<Data::Dumper> configuration dump (the old
+C<asbru.dumper> format written by C<PACConfig::_exporter>) inside a L<Safe>
+compartment and returns the structure it stores in C<$VAR1>.
+
+The compartment runs under Safe's C<:default> operator mask, which excludes
+C<:base_io> and everything needed to start a process, touch the filesystem
+or call a subroutine; the compartment root also appears as C<main::> to the
+evaluated code, so the real C<main::> symbol table is out of reach. Data::Dumper
+output calls no subroutines, so legitimate dumps (circular references
+included) load unchanged.
+
+Optag contents are documented as unstable across Perl versions, so the
+result is checked again after evaluation: it must be a plain hash reference
+whose values are only hashes, arrays, scalar references and undef - no
+blessed objects, code references, globs or other reference types - nested at
+most C<50> levels deep. Cycles are allowed.
+
+Returns C<($data, '')> on success or C<(undef, $error)> when the content
+does not evaluate, does not evaluate to a defined plain hash, or contains
+anything but pure data. The caller reports C<$error> (C<ERROR:> on STDERR
+or a dialog). Note: a trapped operation makes C<reval> return undef
+without setting C<$@>, so an undef result counts as a failure too.
+
+=cut
+sub load_legacy_dumper {
+    my ($content) = @_;
+    return (undef, 'No data given') unless defined $content;
+
+    my $safe = Safe->new;
+    # The leading ';' on its own line terminates whatever the dump ended
+    # with (a semicolon-less expression, a comment, ...), then $VAR1 is
+    # returned as the evaluation result.
+    my $result = eval { $safe->reval($content . "\n;\$VAR1\n") };
+    if ($@) {
+        my $err = $@;
+        chomp $err;
+        return (undef, "sandboxed evaluation failed: $err");
+    }
+    unless (defined $result) {
+        return (undef, 'dump did not evaluate to a defined value '
+                     . '(trapped operation, syntax error or empty dump)');
+    }
+    unless (ref($result) eq 'HASH') {
+        return (undef, 'dump root is not a plain hash reference'
+                     . (blessed($result) ? ' (blessed object)' : ''));
+    }
+    my $err = _pure_data_check($result, 0, {});
+    return (undef, $err) if $err ne '';
+    return ($result, '');
+}
+
+=head2 _pure_data_check($val, $depth, $seen)
+
+Private helper for L</load_legacy_dumper>: recursively verifies that C<$val>
+holds only pure data (plain scalars, undef, hashes, arrays, scalar
+references), rejecting blessed objects, code references, globs and other
+reference types. C<$depth> limits nesting; C<$seen> remembers already-walked
+references so circular structures terminate. Returns C<''> when everything
+is fine, or a human-readable error otherwise.
+
+=cut
+sub _pure_data_check {
+    my ($val, $depth, $seen) = @_;
+    return "config data nests deeper than $PURE_DATA_MAX_DEPTH levels"
+        if $depth > $PURE_DATA_MAX_DEPTH;
+    return '' unless ref $val;
+    return 'blessed objects are not allowed in config data' if blessed($val);
+    my $type = reftype($val) || '';
+    unless ($type eq 'HASH' || $type eq 'ARRAY' || $type eq 'SCALAR') {
+        return "unsupported reference type '$type' in config data";
+    }
+    my $key = "$type:" . refaddr($val);
+    return '' if $seen->{$key}++;
+    if ($type eq 'HASH') {
+        for my $item (values %$val) {
+            my $err = _pure_data_check($item, $depth + 1, $seen);
+            return $err if $err ne '';
+        }
+    }
+    elsif ($type eq 'ARRAY') {
+        for my $item (@$val) {
+            my $err = _pure_data_check($item, $depth + 1, $seen);
+            return $err if $err ne '';
+        }
+    }
+    else {    # SCALAR
+        return _pure_data_check($$val, $depth + 1, $seen);
+    }
+    return '';
 }
 
 1;

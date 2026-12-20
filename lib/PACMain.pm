@@ -71,6 +71,7 @@ use PACCompat;
 
 # PAC modules
 use PACUtils;
+use PACSafe;
 use PACTray;
 use PACTerminal;
 use PACEdit;
@@ -4572,26 +4573,25 @@ sub _readConfiguration {
     }
 
     if ($continue && -f $CFG_FILE_DUMPER) {
-        if (!open(F,"<:utf8",$CFG_FILE_DUMPER)) {
+        my $fh;
+        if (!open($fh, '<:utf8', $CFG_FILE_DUMPER)) {
             die "ERROR: Could open for reading file '$CFG_FILE_DUMPER': $!";
         }
-        my $data = '';
-        while (my $line = <F>) {
-            $data .= $line;
-        }
-        close F;
-        my $VAR1;
-        eval $data;
-        if ($@) {
-            print STDERR "ERROR: Could not load config file from '$CFG_FILE_DUMPER': $@\n";
-        } else {
+        my $data = do { local $/; <$fh> };
+        close $fh;
+        # Sandboxed evaluation: a crafted dump file must not be able to run code.
+        # Success is ($data, ''); failure is (undef, $error).
+        my ($dumper_cfg, $load_err) = PACSafe::load_legacy_dumper($data);
+        if (defined $dumper_cfg) {
             print STDERR "INFO: Used config file '$CFG_FILE_DUMPER'\n";
-            $$self{_CFG} = $VAR1;
+            $$self{_CFG} = $dumper_cfg;
             nstore($$self{_CFG}, $CFG_FILE_NFREEZE) or die "ERROR: Could not save config file '$CFG_FILE_NFREEZE': $!";
             if ($R_CFG_FILE) {
                 nstore($$self{_CFG}, $R_CFG_FILE) or die "ERROR: Could not save remote config file '$R_CFG_FILE': $!";
             }
             $continue = 0;
+        } else {
+            print STDERR "ERROR: Could not load config file from '$CFG_FILE_DUMPER': $load_err\n";
         }
     }
 
