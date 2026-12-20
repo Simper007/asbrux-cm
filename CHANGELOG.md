@@ -23,6 +23,13 @@
   and a 10 MiB per-stream output cap were added; the default stays unlimited
   so long-lived callers (`ssh -f` tunnels, interactive sessions) are not cut.
   Children killed by a signal now report 128+signo instead of 0.
+- Session log file names are validated against path traversal: the
+  substituted `session log pattern` goes through
+  `PACUtils::_sessionLogPath()` (PACSafe name check), so a crafted pattern
+  or connection name can no longer write outside the configured logs
+  folder, and the "New script" name is validated with
+  `PACSafe::valid_script_name()` before the `.pl` file is created (BUG-06,
+  BUG-07).
 
 ## 1.0.0 - 2026-12-19
 

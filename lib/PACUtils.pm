@@ -42,6 +42,7 @@ use PACConfigData qw(clone_data serialize_data deserialize_data);
 use Storable qw (freeze thaw dclone);
 use PACCryptoCompat;
 use PACCompat;
+use PACSafe qw(log_relpath_clean);
 use Socket qw(:all);
 use PACNetworking qw(ping_host resolve_hostname is_ipv4 is_ipv6);
 use Sys::Hostname;
@@ -741,6 +742,7 @@ require Exporter;
     _subst
     _wakeOnLan
     _deleteOldestSessionLog
+    _sessionLogPath
     _replaceBadChars
     _removeEscapeSeqs
     _purgeUnusedOrMissingScreenshots
@@ -4335,6 +4337,23 @@ sub _deleteOldestSessionLog {
     }
 
     return 1;
+}
+
+# Build the path of a session log file: <folder>/<pattern>. $pattern has
+# already been through _subst(), so it may contain config- and user-
+# controlled values (connection name, IP, ...): the relative part is
+# validated with PACSafe::log_relpath_clean() so a crafted pattern cannot
+# write outside the configured logs folder (BUG-06). Returns '/dev/null'
+# (the "no logging" sentinel PACTerminal uses) and warns on STDERR when
+# the pattern is unusable (empty, absolute, '..' component, NUL/newline).
+sub _sessionLogPath {
+    my ($folder, $pattern, $where) = @_;
+    my $name = log_relpath_clean($pattern);
+    if (!defined $name) {
+        print STDERR "WARN: Invalid session log pattern for $where, session logs will not be recorded.\n";
+        return '/dev/null';
+    }
+    return $folder . '/' . $name;
 }
 
 sub _replaceBadChars {

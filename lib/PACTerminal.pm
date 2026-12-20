@@ -282,13 +282,21 @@ sub new {
 
     # By default, there is no session logs
     $self->{_LOGFILE} = '/dev/null';
-    # If enabled at the session or global level, define the session logs file accordingly
+    # If enabled at the session or global level, define the session logs file
+    # accordingly. _sessionLogPath() validates the substituted pattern (and
+    # the values _subst() inserts into it, e.g. the connection name) so a
+    # crafted pattern cannot write outside the configured logs folder; an
+    # invalid pattern falls back to the "no logging" default with a warning.
     if ($self->{_CFG}{'environments'}{$$self{_UUID}}{'save session logs'}) {
-        $self->{_LOGFILE} = $self->{_CFG}{'environments'}{$$self{_UUID}}{'session logs folder'} . '/';
-        $self->{_LOGFILE} .= _subst($self->{_CFG}{'environments'}{$$self{_UUID}}{'session log pattern'}, $$self{_CFG}, $$self{_UUID}, $$self{_UUID_TMP});
+        $self->{_LOGFILE} = _sessionLogPath(
+            $self->{_CFG}{'environments'}{$$self{_UUID}}{'session logs folder'},
+            _subst($self->{_CFG}{'environments'}{$$self{_UUID}}{'session log pattern'}, $$self{_CFG}, $$self{_UUID}, $$self{_UUID_TMP}),
+            "connection $$self{_UUID}");
     } elsif ($self->{_CFG}{'defaults'}{'save session logs'}) {
-        $self->{_LOGFILE} = $self->{_CFG}{'defaults'}{'session logs folder'} . '/';
-        $self->{_LOGFILE} .= _subst($self->{_CFG}{'defaults'}{'session log pattern'}, $$self{_CFG}, $$self{_UUID}, $$self{_UUID_TMP});
+        $self->{_LOGFILE} = _sessionLogPath(
+            $self->{_CFG}{'defaults'}{'session logs folder'},
+            _subst($self->{_CFG}{'defaults'}{'session log pattern'}, $$self{_CFG}, $$self{_UUID}, $$self{_UUID_TMP}),
+            'the global defaults');
     }
     $self->{_TMPCFG} = "$CFG_DIR/tmp/$$self{_UUID_TMP}freeze";
 

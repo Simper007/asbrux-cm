@@ -49,6 +49,7 @@ use PACIcons; # symbolic icon mapping
 
 # PAC modules
 use PACUtils;
+use PACSafe qw(valid_script_name);
 
 # END: Import Modules
 ###################################################################
@@ -1080,6 +1081,16 @@ All $CONNECTIONS{error|out1|out2} are resetted every time a SEND command is exec
     $$self{_WINDOWSCRIPTS}{gui}{btnadd}->signal_connect('clicked' => sub {
         my $name = _wEnterValue($$self{_WINDOWSCRIPTS}{main}, _t("<b>Creating new Script</b>")  , _t("Enter a name for the new AsbruX Script"));
         return 1 if ((! defined $name) || ($name =~ /^\s*$/go) );
+        # BUG-07: the name is user input joined with $SCRIPTS_DIR: validate
+        # it before touching the filesystem (valid_script_name() strips one
+        # trailing '.pl', so "name.pl" becomes "name.pl" and not "name.pl.pl",
+        # and separators/'..'/absolute paths are rejected).
+        my $clean = valid_script_name($name);
+        if (!defined $clean) {
+            _wMessage($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("ERROR: Invalid script name '%s': only letters, digits, '_' and '-' are allowed (no path separators)"), $name), 1);
+            return 1;
+        }
+        $name = $clean;
         return 1 if -f "$SCRIPTS_DIR/$name.pl" && ! _wConfirm($$self{_WINDOWSCRIPTS}{main}, sprintf(_t("File '%s' already exists. Overwrite it?"), "$name.pl"));
 
         if (! open(F,">:utf8","$SCRIPTS_DIR/$name.pl")) {
