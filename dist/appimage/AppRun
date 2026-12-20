@@ -67,9 +67,6 @@ _ext_env="env -i PATH='${PATH}' LANG='${LANG}' HOME='${HOME}' TERM='${TERM:-xter
 [ -n "${XDG_SESSION_TYPE}" ] && _ext_env="${_ext_env} XDG_SESSION_TYPE='${XDG_SESSION_TYPE}'"
 export ASBRU_ENV_FOR_EXTERNAL="${_ext_env}"
 
-# Default to light tree styling in AppImage (can override with ASBRU_FORCE_DARK=1)
-export ASBRU_FORCE_DARK="${ASBRU_FORCE_DARK:-0}"
-
 # Set working directory to the AppImage root so relative loader paths (./usr/lib/...) resolve
 cd "${APPDIR}" || exit 1
 
