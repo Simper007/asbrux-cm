@@ -1,0 +1,241 @@
+package PACSafe;
+
+###############################################################################
+# This file is part of AsbruX Connection Manager
+#
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
+#
+# AsbruX Connection Manager is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License version 3
+# along with AsbruX Connection Manager.
+# If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
+###############################################################################
+
+use strict;
+use warnings;
+use utf8;
+
+use File::Spec;
+use File::Temp qw(tempfile);
+use Storable ();
+
+# Module's functions to export
+use Exporter 'import';
+our @EXPORT_OK = qw(sh_quote atomic_write atomic_nstore log_relpath_clean valid_script_name);
+
+=head1 NAME
+
+PACSafe - Small, side-effect-free (or clearly side-effecting) safety primitives
+
+=head1 DESCRIPTION
+
+Helpers shared across the AsbruX modules so that the same, reviewed
+implementation is used everywhere instead of ad-hoc string manipulation:
+
+=over 4
+
+=item * L</sh_quote> - shell-quote a single word for inclusion in a command
+string that must go through C<sh -c>.
+
+=item * L</atomic_write> / L</atomic_nstore> - write a file (text or Storable)
+through a temporary file in the same directory followed by C<rename>, so a
+crash or a full disk cannot truncate the target file. New files are created
+with mode 0600.
+
+=item * L</log_relpath_clean> / L</valid_script_name> - reject names that
+could escape the directory they are joined with (C<..>, absolute paths, NUL,
+path separators) before they reach C<open>.
+
+=back
+
+The module has no Gtk3 dependency and must stay testable headless
+(C<prove -Ilib t/lib/test_pacsafe.pl> works without a display).
+
+=cut
+
+=head2 sh_quote($word)
+
+Returns C<$word> quoted for the shell: wrapped in single quotes with every
+embedded single quote replaced by C<'\\''>. The result is a single argument
+for C<sh -c> whatever it contains (spaces, C<$>, backticks, C<;>, ...).
+An undefined or empty word becomes C<''>.
+
+=cut
+sub sh_quote {
+    my ($word) = @_;
+    return "''" unless defined $word;
+    $word =~ s/'/'\\''/g;
+    return "'$word'";
+}
+
+=head2 atomic_write($path, $content, %opt)
+
+Writes C<$content> to C<$path> atomically: a temporary file is created in the
+same directory, filled, set to mode C<$opt{mode}> (default 0600) and renamed
+over C<$path>. On any failure the temporary file is removed and the original
+file (if any) is left untouched.
+
+Options:
+
+=over 4
+
+=item layer - Perl open layer for the content, default C<:utf8>.
+
+=item mode - file mode for the result, default 0600.
+
+=back
+
+Returns C<(1, '')> on success or C<(0, $error)> on failure. Callers are
+expected to report C<$error> (C<WARN:/ERROR:> on STDERR or a dialog).
+
+=cut
+sub atomic_write {
+    my ($path, $content, %opt) = @_;
+    return (0, 'No target path given') unless defined $path && $path ne '';
+    $content = '' unless defined $content;
+
+    my $layer = defined $opt{layer} ? $opt{layer} : ':utf8';
+    my $mode  = defined $opt{mode}  ? $opt{mode}  : 0600;
+
+    my ($vol, $dir) = File::Spec->splitpath($path);
+    $dir = File::Spec->catdir($vol, $dir);
+    $dir = '.' if $dir eq '';
+
+    my ($fh, $tmp);
+    my $created = eval {
+        ($fh, $tmp) = tempfile('.pacsafe_XXXXXX', DIR => $dir, UNLINK => 0);
+        1;
+    };
+    unless ($created && defined $fh) {
+        my $err = $@ || "Cannot create a temporary file in '$dir': $!";
+        chomp $err;
+        return (0, $err);
+    }
+
+    my $ok  = 1;
+    my $err = '';
+    binmode($fh, $layer);
+    if (!print {$fh} $content) {
+        $ok  = 0;
+        $err = "Cannot write to '$tmp': $!";
+    }
+    if ($ok && !close($fh)) {
+        $ok  = 0;
+        $err = "Cannot close '$tmp': $!";
+    }
+    unless ($ok) {
+        unlink $tmp;
+        return (0, $err);
+    }
+
+    chmod $mode, $tmp or print STDERR "WARN: Cannot set mode $mode on '$tmp': $!\n";
+
+    unless (rename $tmp, $path) {
+        my $e = $!;
+        unlink $tmp;
+        return (0, "Cannot rename '$tmp' to '$path': $e");
+    }
+    return (1, '');
+}
+
+=head2 atomic_nstore($ref, $path)
+
+Serialises C<$ref> with L<Storable/nstore> into a temporary file in the same
+directory (mode 0600) and renames it over C<$path>. Returns C<(1, '')> or
+C<(0, $error)>; the target file is never left half-written.
+
+=cut
+sub atomic_nstore {
+    my ($ref, $path) = @_;
+    return (0, 'No data given') unless defined $ref;
+    return (0, 'No target path given') unless defined $path && $path ne '';
+
+    my ($vol, $dir) = File::Spec->splitpath($path);
+    $dir = File::Spec->catdir($vol, $dir);
+    $dir = '.' if $dir eq '';
+
+    my ($fh, $tmp);
+    my $created = eval {
+        ($fh, $tmp) = tempfile('.pacsafe_XXXXXX', DIR => $dir, UNLINK => 0);
+        1;
+    };
+    unless ($created && defined $fh) {
+        my $err = $@ || "Cannot create a temporary file in '$dir': $!";
+        chomp $err;
+        return (0, $err);
+    }
+    # nstore() opens by name; the handle only reserves the name.
+    close($fh);
+
+    my $ok = eval { Storable::nstore($ref, $tmp); 1 };
+    unless ($ok) {
+        my $err = $@ || 'unknown Storable error';
+        chomp $err;
+        unlink $tmp;
+        return (0, "Storable::nstore to '$tmp' failed: $err");
+    }
+
+    chmod 0600, $tmp or print STDERR "WARN: Cannot set mode 0600 on '$tmp': $!\n";
+
+    unless (rename $tmp, $path) {
+        my $e = $!;
+        unlink $tmp;
+        return (0, "Cannot rename '$tmp' to '$path': $e");
+    }
+    return (1, '');
+}
+
+=head2 log_relpath_clean($name)
+
+Validates a file name (possibly containing subdirectories) that will be joined
+with a log folder: returns the cleaned relative path, or undef when C<$name>
+is empty, absolute, contains a C<..> component, a NUL byte or a newline.
+Used for the session log pattern before C<open()>, so a crafted pattern
+cannot write outside the configured folder.
+
+=cut
+sub log_relpath_clean {
+    my ($name) = @_;
+    return undef unless defined $name;
+    return undef if $name eq '';
+    return undef if $name =~ m/\0/;
+    return undef if $name =~ m/[\r\n]/;
+    return undef if $name =~ m{\A/};            # absolute path
+    return undef if $name =~ m/\A[A-Za-z]:/;    # Windows drive (defensive)
+    for my $part (split m{/}, $name) {
+        return undef if $part eq '..';
+        next if $part eq '' || $part eq '.';    # harmless duplicates
+    }
+    $name =~ s{\A\./}{};
+    $name =~ s{/\.(?=/|$)}{}g;
+    return $name;
+}
+
+=head2 valid_script_name($name)
+
+Normalises a user-typed script name: strips one trailing C<.pl> and returns
+the name when it consists only of letters, digits, C<_> and C<-> and does not
+start with C<->, or undef otherwise. The result is safe to join with
+C<$SCRIPTS_DIR> (no separators, no C<..>, no leading dot).
+
+=cut
+sub valid_script_name {
+    my ($name) = @_;
+    return undef unless defined $name;
+    $name =~ s/\.pl\z//;
+    return undef if $name eq '';
+    return undef if $name =~ m/\A-/;
+    return undef unless $name =~ m/\A[A-Za-z0-9_\-]+\z/;
+    return $name;
+}
+
+1;
