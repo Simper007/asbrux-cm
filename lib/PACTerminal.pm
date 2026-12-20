@@ -2092,6 +2092,18 @@ sub _watchConnectionData {
         } elsif ($data =~ /^WENTER\|/) {
             $PACMain::FUNCS{_MAIN}{_HAS_FOCUS} = '';
             my ($cmd, $lblup, $lbldown, $default, $visible) = split /\|:\|/, $data;
+            # The WENTER protocol serialises an '<ASK:desc|opt>' option
+            # list as join('|', @list) (asbru_conn::subst), so a
+            # pipe-bearing default here is always an option list - even
+            # a two-option list with a single pipe. Convert it to the
+            # ARRAY contract explicitly: _enterValueOptions() must not
+            # infer lists from plain strings, because non-protocol
+            # callers (renames, the variable editor) pass user text in
+            # that slot. A one-element list carries no pipe and stays a
+            # pre-filled free-text entry (protocol limitation,
+            # unchanged).
+            $default = [split /\|/, $default]
+                if defined $default && $default =~ /\|/;
             my ($val, $pos) = _wEnterValue($$self{_PARENTWINDOW}, $lblup, $lbldown, $default, $visible);
             if (defined $$self{_WINDOWTERMINAL}) {
                 $$self{_WINDOWTERMINAL}->grab_focus();

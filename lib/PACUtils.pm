@@ -2035,11 +2035,19 @@ sub _menuAvailableConnections {
 
 # Interpret the $default argument of _wEnterValue() as a list of choices:
 # an ARRAY reference is taken as-is (the contract _subst() uses for
-# '<ASK:desc|opt>' tokens), a plain string containing a literal '|' is
-# split on it (the legacy string form that arrives over the asbru_conn
-# WENTER protocol), and anything else - undef, a pipe-free string or a
-# non-ARRAY reference - yields an empty list, i.e. a free-text entry.
-# Extracted as a helper so the classification is unit-testable headless.
+# '<ASK:desc|opt>' tokens), a plain string with TWO OR MORE literal '|'
+# characters is split on it (the legacy string form), and anything else -
+# undef, a pipe-free string, a single-pipe string or a non-ARRAY
+# reference - yields an empty list, i.e. a free-text entry.
+# A single pipe is deliberately NOT treated as a list here: non-protocol
+# callers (group/cluster rename, the variable editor, tab rename) pass
+# arbitrary user strings in this slot and must keep getting a free-text
+# entry. The asbru_conn WENTER protocol serialises option lists as
+# join('|', @list); the PACTerminal WENTER handler converts that wire
+# form to an ARRAY reference before calling _wEnterValue(), so even a
+# two-option list reaches the combobox without ambiguous string
+# inference. Extracted as a helper so the classification is
+# unit-testable headless.
 sub _enterValueOptions {
     my $default = shift;
     return () unless defined $default;
@@ -2047,7 +2055,7 @@ sub _enterValueOptions {
         return @$default;
     }
     return () if ref($default);
-    return () unless $default =~ /\|/;
+    return () unless $default =~ /.+?\|.+?\|/;
     return split /\|/, $default;
 }
 
@@ -2084,10 +2092,11 @@ sub _wEnterValue {
         }
     } else {
         # Option list: an ARRAY reference (the '<ASK:desc|opt>' contract
-        # used by _subst()) or the legacy '|' separated string form that
-        # arrives over the asbru_conn WENTER protocol. A pipe-free string
-        # stays a free-text entry pre-filled with $default; an empty
-        # option list falls back to an empty entry.
+        # used by _subst(), and the WENTER wire form converted to an
+        # ARRAY reference by the PACTerminal handler) or the legacy
+        # multi-pipe '|' separated string. A pipe-free or single-pipe
+        # string stays a free-text entry pre-filled with $default; an
+        # empty option list falls back to an empty entry.
         @list = _enterValueOptions($default);
         $default = '' if ref($default) && !@list;
     }
@@ -4934,6 +4943,25 @@ Creates the list of connect to popups from the existing list of connections
 =head2 sub _wEnterValue
 
 Creates a Dialog Box to enter a value
+
+    parent     parent window (undef: main window or splash screen)
+    lblup      title label (markup)
+    lbldown    prompt label (markup)
+    default    pre-filled value. An ARRAY reference is an option list
+               (combobox; the '<ASK:desc|opt>' contract). A legacy
+               string with two or more '|' characters is split into
+               options. Any other non-ARRAY reference is the legacy
+               splash-image trigger. NOTE: single-pipe strings are
+               free text - callers that mean "option list" must pass
+               an ARRAY reference (the asbru_conn WENTER handler
+               converts the wire form itself).
+    visible    1 = visible entry (default), 0 = password-style
+    stock_icon icon name
+
+Returns ($val, $pos) in list context, $val in scalar context; on
+Cancel $val is undef. Over the asbru_conn WENTER wire a Cancel
+reaches the connection process as an empty response, indistinguishable
+from an empty answer.
 
 =head2 sub _wAddRenameNode
 

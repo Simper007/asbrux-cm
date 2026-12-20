@@ -520,9 +520,12 @@ sub subst {
     # the single /ge passes with memoisation in PACUtils::_subst(): one
     # dialog per unique token, the entered value is inserted verbatim and
     # never rescanned, so a value containing its own token cannot loop
-    # forever (BUG-03 class). 'return undef' on cancel still aborts
-    # subst(). Dynamic label parts are markup-escaped because the GUI
-    # parent renders them with set_markup(). Note: the s///e replacement
+    # forever (BUG-03 class). The 'return undef unless defined' guards
+    # below fire in-process only: over the real WENTER wire a GUI cancel
+    # arrives as an empty but defined response, indistinguishable from
+    # an empty answer (legacy behaviour, deliberately unchanged).
+    # Dynamic label parts are markup-escaped because the GUI parent
+    # renders them with set_markup(). Note: the s///e replacement
     # scanner does not track string context, so literals containing a
     # slash ('</b>', /\R/, //=) live in lexicals defined before each pass.
     my $lbl_ask_num_fmt = "<b>Variable substitution '%s'</b>";
@@ -541,8 +544,11 @@ sub subst {
     } /ge;
 
     # Replace '<ASK:description|opt1|opt2|...>' with the chosen option.
-    # One dialog per occurrence (as before); the single /ge pass replaces
-    # the matched token itself and never rescans the chosen value.
+    # One dialog per occurrence (the old greedy pattern matched the whole
+    # token family at once); the single /ge pass replaces the matched
+    # token itself and never rescans the chosen value. A single-option
+    # list serialises without a pipe, so it arrives as a pre-filled
+    # free-text entry (WENTER protocol limitation, unchanged).
     my $lbl_ask_pick = '<b>Choose variable value:</b>';
     $string =~ s/<ASK:(.+?)\|(.+?)>/ do {
         my $desc = $1;

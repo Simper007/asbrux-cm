@@ -134,6 +134,10 @@ sub capture_stderr {
     # reference of options - the real _wEnterValue() supports this since
     # the review follow-up (it used to mistake any reference for its
     # legacy splash-image trigger, see _enterValueOptions() below).
+    # NOTE: this mock exercises the in-process cancel contract
+    # (val => undef). Over the real WENTER wire a cancel arrives as an
+    # empty but defined response, so the subst() abort guards fire
+    # in-process only - see the asbru_conn comment.
     local *PACUtils::_wEnterValue = sub {
         my ($parent, $lblup, $lbldown, $default) = @_;
         push @ask_log, { lblup => $lblup, lbldown => $lbldown, default => $default };
@@ -425,19 +429,21 @@ sub capture_stderr {
     # _enterValueOptions() — classification of the _wEnterValue()
     # $default argument (review follow-up on 47d0669: <ASK:desc|opt>
     # passed an ARRAY reference that _wEnterValue() treated as its
-    # legacy splash-image trigger, and the WENTER string form needed
-    # two pipes before a choice list was built).
+    # legacy splash-image trigger). The f7636e1 one-pipe string trigger
+    # was rolled back in the next follow-up: non-protocol callers pass
+    # arbitrary user strings in this slot, so the string form keeps the
+    # legacy two-or-more-pipe threshold; the WENTER wire list is
+    # converted to an ARRAY reference by the PACTerminal handler.
     ############################################################
-    subtest 'enter-value options: array ref, pipe string, plain text' => sub {
+    subtest 'enter-value options: array ref, legacy pipe string, plain text' => sub {
         is_deeply([ PACUtils::_enterValueOptions(['alpha', 'beta']) ],
             ['alpha', 'beta'], 'ARRAY reference is taken as the option list');
         is_deeply([ PACUtils::_enterValueOptions([]) ], [],
             'empty ARRAY reference yields no options');
-        is_deeply([ PACUtils::_enterValueOptions('alpha|beta') ],
-            ['alpha', 'beta'],
-            'single-pipe string splits into options (WENTER protocol form)');
+        is_deeply([ PACUtils::_enterValueOptions('alpha|beta') ], [],
+            'single-pipe string is free text (non-protocol callers)');
         is_deeply([ PACUtils::_enterValueOptions('a|b|c') ], ['a', 'b', 'c'],
-            'multi-pipe string splits into options');
+            'legacy two-or-more-pipe string splits into options');
         is_deeply([ PACUtils::_enterValueOptions('free text') ], [],
             'pipe-free string is a free-text entry, not a list');
         is_deeply([ PACUtils::_enterValueOptions(undef) ], [],
@@ -448,11 +454,13 @@ sub capture_stderr {
 
     ############################################################
     # _wEnterValue() wiring: the ARRAY option-list branch must run
-    # before the legacy splash-image trigger and the string form must
-    # accept a single pipe. A real-dialog GUI test lives in t/gui/;
-    # here the classification wiring is pinned headlessly.
+    # before the legacy splash-image trigger; the string form keeps
+    # the legacy two-or-more-pipe threshold (single-pipe strings are
+    # free text); the WENTER wire form is converted to an ARRAY
+    # reference in the PACTerminal handler. A real-dialog GUI test
+    # lives in t/gui/; here the wiring is pinned headlessly.
     ############################################################
-    subtest 'wEnterValue wiring: ARRAY before splash, single-pipe trigger' => sub {
+    subtest 'wEnterValue wiring: ARRAY before splash, wire list conversion' => sub {
         my $path = File::Spec->catfile($Bin, '..', '..', 'lib', 'PACUtils.pm');
         my $src = do {
             local $/;
@@ -469,8 +477,19 @@ sub capture_stderr {
             'the ARRAY option-list branch precedes the legacy splash trigger');
         like($sub, qr/_enterValueOptions\(\$default\)/,
             '_wEnterValue builds the choice list through _enterValueOptions');
-        unlike($sub, qr/\.\+\?\\\|\.\+\?\\\|/,
-            'the old two-pipe string trigger is gone');
+        ok(index($src, 'return () unless $default =~ /.+?\|.+?\|/;') >= 0,
+            '_enterValueOptions keeps the legacy two-pipe string threshold');
+        my $pt_path = File::Spec->catfile($Bin, '..', '..', 'lib',
+            'PACTerminal.pm');
+        my $pt = do {
+            local $/;
+            open my $fh2, '<', $pt_path or die "cannot read $pt_path: $!";
+            <$fh2>;
+        };
+        ok(index($pt, '$default = [split /\|/, $default]') >= 0
+               && index($pt, 'if defined $default && $default =~ /\|/;') >= 0,
+            'PACTerminal WENTER handler converts pipe-bearing defaults '
+                . 'to option lists explicitly');
     };
 
     ############################################################
