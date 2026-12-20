@@ -55,7 +55,13 @@ use PACTree;
 ###################################################################
 # Define GLOBAL CLASS variables
 
-my $KPXC_MP = $ENV{'KPXC_MP'};
+# The KeePass master password lives in memory only. It is never read from or
+# written to %ENV: environment entries are world-readable through /proc and
+# are inherited by every spawned child process (SEC-08). A KPXC_MP value
+# inherited from an older release or a wrapper script is dropped at load time
+# so it can not leak to the connection processes.
+delete $ENV{'KPXC_MP'};
+my $KPXC_MP = '';
 my @KPXC_LIST;
 my $KPXC_CACHE_TIMESTAMP;
 my %KPXC_CACHE;
@@ -76,13 +82,8 @@ sub new {
     $self->{container} = undef;
     $self->{'last_timestamp'} = '';
 
-    if (!$KPXC_MP) {
-        if ($ENV{'KPXC_MP'}) {
-            $KPXC_MP = $ENV{'KPXC_MP'};
-        } elsif ($$self{cfg}{password}) {
-            $KPXC_MP = $$self{cfg}{password};
-            $ENV{'KPXC_MP'} = $$self{cfg}{password};
-        }
+    if (!$KPXC_MP && $$self{cfg}{password}) {
+        $KPXC_MP = $$self{cfg}{password};
     }
 
     _setCapabilities($self);
@@ -131,7 +132,7 @@ sub update {
     }
     if ($key) {
         $$self{frame}{fcbKeePassKeyFile}->set_filename($key);
-        $$self{kpxc_keyfile_opt} = "--key-file '$key'";
+        $$self{kpxc_keyfile_argv} = ['--key-file', $key];
     }
     
     # Update sensitivity for modern interface elements
@@ -159,7 +160,6 @@ sub update {
     }
     if ($$self{cfg}{'password'}) {
         $KPXC_MP = $$self{cfg}{'password'};
-        $ENV{'KPXC_MP'} = $$self{cfg}{'password'};
     }
     return 1;
 }
@@ -168,6 +168,20 @@ sub getUseKeePass {
     my $self = shift;
 
     return $$self{cfg}{use_keepass} // 0;
+}
+
+sub hasMasterPassword {
+    my $self = shift;
+
+    return $KPXC_MP ? 1 : 0;
+}
+
+sub setMasterPassword {
+    my $self = shift;
+    my $mp   = shift;
+
+    $KPXC_MP = defined $mp ? $mp : '';
+    return 1;
 }
 
 sub getMasterPassword {
@@ -191,7 +205,6 @@ sub getMasterPassword {
         }
     }
     $KPXC_MP = $mp;
-    $ENV{'KPXC_MP'} = $mp;
     return $mp;
 }
 
@@ -207,7 +220,8 @@ sub testMasterKey {
     } else {
         $cfg = $self->get_cfg();
     }
-    $pid = open3(*Writer, *Reader, *ErrReader, "$CLI $$self{kpxc_cli} show $$self{kpxc_show_protected} $$self{kpxc_keyfile_opt} '$$cfg{database}' '$uid'");
+    my @argv = $self->_kpxc_show_argv($cfg, $uid);
+    $pid = open3(*Writer, *Reader, *ErrReader, @argv);
     print Writer "$KPXC_MP\n";
     close Writer;
     @out = <Reader>;
@@ -290,9 +304,11 @@ sub getFieldValue {
             }
         }
     }
-    # Safely execute keepassxc-cli with proper error handling
-    my $cmd = "$CLI $$self{kpxc_cli} show $$self{kpxc_show_protected} $$self{kpxc_keyfile_opt} '$$cfg{database}' '$uid'";
-    $pid = open3(*Writer, *Reader, *ErrReader, $cmd);
+    # Execute keepassxc-cli with an argument list: no shell is involved, so a
+    # database path or an entry name coming from an imported profile can not
+    # inject commands (SEC-01).
+    my @argv = $self->_kpxc_show_argv($cfg, $uid);
+    $pid = open3(*Writer, *Reader, *ErrReader, @argv);
     if (!defined $pid) {
         return ('Failed to execute keepassxc-cli', 0);
     }
@@ -338,9 +354,9 @@ sub get_cfg {
         $$self{disable_keepassxc} = 1;
     }
     if (($$self{kpxc_keyfile})&&($hash{keyfile})&&(-e $hash{keyfile})) {
-        $$self{kpxc_keyfile_opt} = "$$self{kpxc_keyfile} '$hash{keyfile}'";
+        $$self{kpxc_keyfile_argv} = [$$self{kpxc_keyfile}, $hash{keyfile}];
     } else {
-        $$self{kpxc_keyfile_opt} = '';
+        $$self{kpxc_keyfile_argv} = undef;
     }
     $hash{password} = ($$self{frame}{'cbUseKeePass'}->get_active()) ? $$self{frame}{'entryKeePassPassword'}->get_chars(0, -1) : '';
     if ($$self{disable_keepassxc}) {
@@ -353,7 +369,7 @@ sub get_cfg {
         $hash{pathcli} = '';
         $hash{keyfile} = '';
         $hash{password} = '';
-        $$self{kpxc_keyfile_opt} = '';
+        $$self{kpxc_keyfile_argv} = undef;
         $self->_updateUsage(1);
     }
     return \%hash;
@@ -368,7 +384,6 @@ sub listEntries {
         # Get Password user
         if ($$self{cfg}{password}) {
             $KPXC_MP = $$self{cfg}{password};
-            $ENV{'KPXC_MP'} = $$self{cfg}{password};
         } else {
             $self->getMasterPassword($parent);
         }
@@ -599,7 +614,14 @@ sub _locateEntries {
             no warnings 'once';
             open(SAVERR,">&STDERR");
             open(STDERR,"> /dev/null");
-            $pid = open2(*Reader,*Writer,"$CLI $$self{kpxc_cli} ${search_command} $$self{kpxc_keyfile_opt} '$$cfg{database}' '${search_term}'");
+            # Argument list form: the database path and the search term are
+            # passed verbatim, no shell is involved (SEC-01).
+            my @argv = ($CLI);
+            push @argv, $$self{kpxc_cli} if defined $$self{kpxc_cli} && length($$self{kpxc_cli});
+            push @argv, $search_command;
+            push @argv, @{ $$self{kpxc_keyfile_argv} } if $$self{kpxc_keyfile_argv};
+            push @argv, defined $$cfg{database} ? $$cfg{database} : '', $search_term;
+            $pid = open2(*Reader,*Writer,@argv);
             print Writer "$KPXC_MP\n";
             close Writer;
             @KPXC_LIST = <Reader>;
@@ -828,10 +850,7 @@ sub _buildKeePassGUI {
     $w{btnClearPassFile}->signal_connect('clicked' => sub {
         $w{fcbKeePassFile}->set_uri("file://$ENV{'HOME'}");
         $w{fcbKeePassFile}->unselect_uri("file://$ENV{'HOME'}");
-        if ($KPXC_MP || $ENV{'KPXC_MP'}) {
-            $KPXC_MP = '';
-            $ENV{'KPXC_MP'} = '';
-        }
+        $KPXC_MP = '';
     });
 
     # CLI binary clear button signal handler
@@ -845,10 +864,7 @@ sub _buildKeePassGUI {
     });
 
     $w{fcbKeePassFile}->signal_connect('selection-changed' => sub {
-        if ($KPXC_MP || $ENV{'KPXC_MP'}) {
-            $KPXC_MP = '';
-            $ENV{'KPXC_MP'} = '';
-        }
+        $KPXC_MP = '';
     });
 
     $w{fcbCliFile}->signal_connect('selection-changed' => sub {
@@ -939,7 +955,7 @@ sub _setCapabilities {
     # Is start up or preferences are visible
     $$self{kpxc_keyfile} = '';
     $$self{kpxc_show_protected} = '';
-    $$self{kpxc_keyfile_opt} = '';
+    $$self{kpxc_keyfile_argv} = undef;
     $$self{kpxc_version} = '';
     $$self{kpxc_cli} = '';
     $$self{disable_keepassxc} = 0;
@@ -1004,8 +1020,23 @@ sub _setCapabilities {
         $$self{kpxc_show_protected} = '--show-protected';
     }
     if ((defined $$self{cfg})&&($$self{kpxc_keyfile})&&($$self{cfg}{keyfile})&&(-e $$self{cfg}{keyfile})) {
-        $$self{kpxc_keyfile_opt} = "$$self{kpxc_keyfile} '$$self{cfg}{keyfile}'";
+        $$self{kpxc_keyfile_argv} = [$$self{kpxc_keyfile}, $$self{cfg}{keyfile}];
     }
+}
+
+# Build the argv list for a 'show' invocation. The command is always spawned
+# as an argument list (no shell), so database paths, key files and entry names
+# reach keepassxc-cli verbatim (SEC-01).
+sub _kpxc_show_argv {
+    my ($self, $cfg, $uid) = @_;
+    my @argv = ($CLI);
+    push @argv, $$self{kpxc_cli} if defined $$self{kpxc_cli} && length($$self{kpxc_cli});
+    push @argv, 'show';
+    push @argv, $$self{kpxc_show_protected} if defined $$self{kpxc_show_protected} && length($$self{kpxc_show_protected});
+    push @argv, @{ $$self{kpxc_keyfile_argv} } if $$self{kpxc_keyfile_argv};
+    push @argv, defined $$cfg{database} ? $$cfg{database} : '';
+    push @argv, defined $uid ? $uid : '';
+    return @argv;
 }
 
 sub _hasCacheValue {
@@ -1045,10 +1076,9 @@ sub _clearCache {
     @KPXC_LIST = ();
     $KPXC_CACHE_TIMESTAMP = 0;
     
-    # Clear password from environment for security
-    if ($ENV{'KPXC_MP'}) {
-        delete $ENV{'KPXC_MP'};
-    }
+    # Drop a legacy KPXC_MP inheritance (older versions exported it) so the
+    # secret can not reach the connection processes through the environment.
+    delete $ENV{'KPXC_MP'};
     $KPXC_MP = '';
 }
 
@@ -1102,7 +1132,8 @@ Handles integration to KeePassXC using : keepassxc-cli
 
 Important object variables
 
-    $KPXC_MP : holds the current database master password
+    $KPXC_MP : holds the current database master password (memory only; it is
+               never stored in %ENV, so child processes never inherit it)
 
 B<Warning>
 
@@ -1120,6 +1151,14 @@ Returns true if the given string is a mask for a KeePass entry
 =head2 sub getMasterPassword
 
 Routine to ask for master password to user, infinite retries or cancel to exit
+
+=head2 sub hasMasterPassword
+
+Returns true when a database master password is currently cached in memory
+
+=head2 sub setMasterPassword
+
+Sets the cached database master password (memory only, never exported to %ENV)
 
 =head2 sub testMasterKey
 

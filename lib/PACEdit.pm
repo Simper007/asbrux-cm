@@ -562,9 +562,9 @@ sub _setupCallbacks {
     # Capture 'Get Command line' button clicked
     _($self, 'btnEditGetCMD')->signal_connect('clicked' => sub {
         # DevNote: please make sure to keep double quotes in "$RealBin/lib/asbru_conn" since it might be replaced by packagers (see RPM spec)
-        if (!$ENV{'KPXC_MP'} && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG},$$self{_UUID})) {
+        if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG},$$self{_UUID})) {
             if ($$self{_CFG}{defaults}{keepass}{password}) {
-                $ENV{'KPXC_MP'} = $$self{_CFG}{defaults}{keepass}{password};
+                $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});
             } else {
                 my $kpxc = PACKeePass->new(0, $$self{_CFG}{defaults}{keepass});
                 $kpxc->getMasterPassword($$self{_WINDOWEDIT});
@@ -593,8 +593,8 @@ sub _setupCallbacks {
 
     # Capture 'check keepassx' button clicked
     _($self, 'btnCheckKPX')->signal_connect('clicked' => sub {
-        if (!$ENV{'KPXC_MP'} && $$self{_CFG}{defaults}{keepass}{password}) {
-            $ENV{'KPXC_MP'} = $$self{_CFG}{defaults}{keepass}{password};
+        if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $$self{_CFG}{defaults}{keepass}{password}) {
+            $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});
         }
         my $selection = $PACMain::FUNCS{_KEEPASS}->listEntries($$self{_WINDOWEDIT});
         if ($selection) {
