@@ -605,10 +605,17 @@ sub _buildGUI {
         my $opt_hash = _parseCfgToOptions($$self{cfg});
         # Avoid duplicate share names: the default entry may already use the
         # base name. share_base() keeps the button usable when USER is
-        # missing or unsafe (it then falls back to 'share').
+        # missing or unsafe (it then falls back to 'share'). safe_home()
+        # applies the same whitelist as the default record so the new row
+        # never carries an empty or unsafe path.
         my @taken = map { $_->{'redirDiskShare'} } @{ $$opt_hash{redirDisk} || [] };
         my $share = PACRdpRedir::next_share(PACRdpRedir::share_base(), \@taken);
-        push(@{$$opt_hash{redirDisk}}, {'redirDiskShare' => $share, 'redirDiskPath' => $ENV{'HOME'}}) if defined $share;
+        my $home = PACRdpRedir::safe_home();
+        if (defined $share && defined $home) {
+            push(@{$$opt_hash{redirDisk}}, {'redirDiskShare' => $share, 'redirDiskPath' => $home});
+        } else {
+            print STDERR "WARN: Cannot add a disk redirect record: HOME is missing or unsafe, or no free share name is left\n";
+        }
         $$self{cfg} = _parseOptionsToCfg($opt_hash);
         $$self{cfg_array} = $self->get_cfg_array();
         local $$self{_suppressRedirDefault} = 1;

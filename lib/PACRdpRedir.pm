@@ -26,7 +26,7 @@ use utf8;
 
 # Module's functions/variables to export
 use Exporter 'import';
-our @EXPORT_OK = qw(default_redir add_default next_share share_base ensure_dir);
+our @EXPORT_OK = qw(default_redir add_default next_share share_base safe_home ensure_dir);
 
 =head1 NAME
 
@@ -70,17 +70,32 @@ default predictably.
 
 =cut
 sub default_redir {
-    my $home = $ENV{'HOME'};
+    my $home = safe_home();
     my $user = $ENV{'USER'};
-    return () unless defined $home && $home ne '' && defined $user && $user ne '';
-    # Strict whitelists: see the POD above for why arbitrary characters are
-    # rejected instead of escaped.
-    return () unless $home =~ m{\A/[A-Za-z0-9._/+@\-]+\z};
-    $home =~ s{/+$}{};
-    return () if $home eq '';
-    return () unless $user =~ m{\A[A-Za-z0-9._\-]+\z};
+    return () unless defined $home;
+    return () unless defined $user && $user =~ m{\A[A-Za-z0-9._\-]+\z};
     # FreeRDP/RDP share names are limited to 8 characters.
     return (substr($user, 0, 8), "$home/RDP");
+}
+
+=head2 safe_home()
+
+Returns C<$ENV{HOME}> with trailing slashes stripped when it passes the same
+whitelist L</default_redir> applies, or undef when HOME is missing or unsafe.
+The editors' '+' button uses it so a manually added record never carries an
+empty or unsafe path (which would be dropped on save and, for xfreerdp paths
+containing spaces, break option parsing).
+
+=cut
+sub safe_home {
+    my $home = $ENV{'HOME'};
+    return undef unless defined $home && $home ne '';
+    # Strict whitelist: see L</default_redir> for why arbitrary characters
+    # are rejected instead of escaped.
+    return undef unless $home =~ m{\A/[A-Za-z0-9._/+@\-]+\z};
+    $home =~ s{/+$}{};
+    return undef if $home eq '';
+    return $home;
 }
 
 =head2 add_default($options_hashref, $cfg_string)
@@ -176,11 +191,16 @@ sub ensure_dir {
     my ($path) = @_;
     return 0 unless defined $path && $path ne '';
     return 1 if -d $path;
-    return 1 if mkdir $path, 0700;
+    my $ok = mkdir $path, 0700;
+    # Capture errno now: the -d re-check below may overwrite $! (ENOENT on a
+    # path that still does not exist) and hide the real reason (EACCES,
+    # ENOTDIR, ...).
+    my $err = $!;
+    return 1 if $ok;
     # Another process may have created it between the check and the mkdir:
     # that is success, not a warning.
     return 1 if -d $path;
-    print STDERR "WARN: Cannot create RDP share directory '$path': $!\n";
+    print STDERR "WARN: Cannot create RDP share directory '$path': $err\n";
     return 0;
 }
 

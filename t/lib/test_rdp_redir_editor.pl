@@ -160,4 +160,23 @@ for my $mod ('PACMethod_xfreerdp', 'PACMethod_rdesktop') {
         "$mod: '+' falls back to the 'share' base name");
 }
 
+# Missing HOME: no default record, and the '+' button must not create a
+# broken record either (an empty path would be dropped on save). The click
+# is reported on STDERR instead of dying or emitting warnings.
+for my $mod ('PACMethod_xfreerdp', 'PACMethod_rdesktop') {
+    local $ENV{HOME};
+    local $ENV{USER} = 'redir';
+    my $obj = $mod->new(Gtk3::VBox->new(0, 0));
+    $obj->update('');
+    is(scalar @{ $obj->{listRedir} }, 0, "$mod: missing HOME shows no default record");
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "reopen STDERR: $!";
+        $obj->{gui}{btnadd}->signal_emit('clicked');
+    }
+    is(scalar @{ $obj->{listRedir} }, 0, "$mod: '+' does not add a record without HOME");
+    like($stderr, qr/WARN: Cannot add a disk redirect record/, "$mod: '+' warns instead of failing silently");
+}
+
 done_testing();

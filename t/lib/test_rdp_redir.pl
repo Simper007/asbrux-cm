@@ -36,6 +36,17 @@ use PACRdpRedir;
     is($path, '/home/alice/RDP', 'trailing slash in HOME is normalized');
 }
 
+# Positive whitelist cases: dots, dashes, @ and + are legal in home paths
+# and must not disable the default record.
+for my $good_home ('/home/user.name', '/home/user-1', '/home/user@domain',
+                   '/home/user+1', '/home/a_b') {
+    local $ENV{HOME} = $good_home;
+    local $ENV{USER} = 'alice';
+    my ($share, $path) = PACRdpRedir::default_redir();
+    is($share, 'alice', "valid HOME '$good_home' accepted");
+    is($path, "$good_home/RDP", "default path built from valid HOME '$good_home'");
+}
+
 for my $bad_home ('home/alice', '/home/a lis', '/home/a,b', '/home/a"b',
                   "/home/a'b", '/home/a=b', '/home/a\\b', '/', '') {
     local $ENV{HOME} = $bad_home;
@@ -213,6 +224,39 @@ for my $bad_user ('a lis', 'a"b', 'a$b', 'a;b', 'a,b', 'a\\b', 'a%b') {
 }
 
 ###############################################################################
+# safe_home()
+###############################################################################
+
+{
+    local $ENV{HOME} = '/home/alice';
+    is(PACRdpRedir::safe_home(), '/home/alice', 'safe_home returns a valid HOME');
+}
+{
+    local $ENV{HOME} = '/home/alice///';
+    is(PACRdpRedir::safe_home(), '/home/alice', 'safe_home strips trailing slashes');
+}
+{
+    local $ENV{HOME};
+    is(PACRdpRedir::safe_home(), undef, 'missing HOME returns undef');
+}
+{
+    local $ENV{HOME} = '';
+    is(PACRdpRedir::safe_home(), undef, 'empty HOME returns undef');
+}
+{
+    # '/' alone fails the whitelist (it needs at least one character after
+    # the leading slash), so it can never become the path of a record.
+    local $ENV{HOME} = '/';
+    is(PACRdpRedir::safe_home(), undef, 'filesystem root rejected');
+}
+for my $bad_home ('/home/a b', '/home/a"b', "/home/a'b", '/home/a=b',
+                  '/home/a,b', '/home/a\\b', '/home/a$b', '/home/a;b',
+                  '/home/a&b', '/home/a|b', 'relative/home') {
+    local $ENV{HOME} = $bad_home;
+    is(PACRdpRedir::safe_home(), undef, "unsafe HOME '$bad_home' returns undef");
+}
+
+###############################################################################
 # ensure_dir()
 ###############################################################################
 
@@ -238,6 +282,9 @@ for my $bad_user ('a lis', 'a"b', 'a$b', 'a;b', 'a,b', 'a\\b', 'a%b') {
     }
     is($rc, 0, 'ensure_dir returns 0 when creation fails');
     like($stderr, qr/WARN: Cannot create RDP share directory/, 'WARN printed on failure');
+    # The real mkdir errno must survive the -d re-check (which would
+    # otherwise overwrite $! with ENOENT).
+    like($stderr, qr/Not a directory/, 'WARN reports the mkdir errno, not ENOENT');
 
     is(PACRdpRedir::ensure_dir(undef), 0, 'undef path rejected');
     is(PACRdpRedir::ensure_dir(''), 0, 'empty path rejected');
