@@ -1,0 +1,172 @@
+#!/usr/bin/perl
+#
+# Unit tests for PACRdpRedir (default RDP disk redirect helpers).
+#
+# Pure module: no Gtk3 and no DISPLAY required.
+#
+# Usage:
+#   prove -Ilib t/lib/test_rdp_redir.pl
+#
+
+use strict;
+use warnings;
+use Test::More;
+use FindBin qw($Bin);
+use File::Temp qw(tempdir);
+use lib "$Bin/../../lib";
+
+use PACRdpRedir;
+
+###############################################################################
+# default_redir()
+###############################################################################
+
+{
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER} = 'alice';
+    my ($share, $path) = PACRdpRedir::default_redir();
+    is($share, 'alice', 'default share is USER');
+    is($path, '/home/alice/RDP', 'default path is HOME/RDP');
+}
+
+{
+    local $ENV{HOME} = '/home/alice/';
+    local $ENV{USER} = 'alice';
+    my ($share, $path) = PACRdpRedir::default_redir();
+    is($path, '/home/alice/RDP', 'trailing slash in HOME is normalized');
+}
+
+for my $bad_home ('home/alice', '/home/a lis', '/home/a,b', '/home/a"b',
+                  "/home/a'b", '/home/a=b', '/home/a\\b', '/', '') {
+    local $ENV{HOME} = $bad_home;
+    local $ENV{USER} = 'alice';
+    my @r = PACRdpRedir::default_redir();
+    is(scalar @r, 0, "unsafe/invalid HOME '$bad_home' rejected");
+}
+
+for my $bad_user ('', 'a lis', 'a/b', 'a=b', 'a"b', "a'b", 'a,b', 'a\\b') {
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER} = $bad_user;
+    my @r = PACRdpRedir::default_redir();
+    is(scalar @r, 0, "unsafe/invalid USER '$bad_user' rejected");
+}
+
+{
+    local $ENV{HOME};
+    local $ENV{USER} = 'alice';
+    my @r = PACRdpRedir::default_redir();
+    is(scalar @r, 0, 'missing HOME rejected');
+}
+{
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER};
+    my @r = PACRdpRedir::default_redir();
+    is(scalar @r, 0, 'missing USER rejected');
+}
+
+###############################################################################
+# add_default()
+###############################################################################
+
+{
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER} = 'alice';
+
+    my $options = { bpp => 24 };
+    is(PACRdpRedir::add_default($options, ''), 1, 'injects into empty options');
+    is(scalar @{ $options->{redirDisk} }, 1, 'one record added');
+    is($options->{redirDisk}[0]{redirDiskShare}, 'alice', 'record share is USER');
+    is($options->{redirDisk}[0]{redirDiskPath}, '/home/alice/RDP', 'record path is HOME/RDP');
+
+    # An existing explicit record wins; the list stays untouched.
+    my $existing = { redirDisk => [ { redirDiskShare => 'other', redirDiskPath => '/srv/data' } ] };
+    is(PACRdpRedir::add_default($existing, ''), 0, 'no injection over existing record');
+    is(scalar @{ $existing->{redirDisk} }, 1, 'existing list untouched');
+    is($existing->{redirDisk}[0]{redirDiskShare}, 'other', 'existing record not modified');
+
+    # Raw cfg disk tokens block injection even when the hash looks empty
+    # (protects redirects the parser could not map).
+    is(PACRdpRedir::add_default({ bpp => 24 }, ' /drive:other,/srv/data'), 0,
+        'cfg with /drive: blocks injection');
+    is(PACRdpRedir::add_default({ bpp => 24 }, ' -r disk:other="/srv/data"'), 0,
+        'cfg with -r disk: blocks injection');
+    is(PACRdpRedir::add_default({ bpp => 24 }, ' /drives:other,/srv/data'), 0,
+        'cfg with /drives: blocks injection');
+    is(PACRdpRedir::add_default({ bpp => 24 }, '/drive:other,/srv/data'), 0,
+        'leading /drive: without space blocks injection');
+
+    # Unrelated options do not block injection.
+    my $unrelated = { bpp => 24 };
+    is(PACRdpRedir::add_default($unrelated, ' /foo:bar -x y'), 1,
+        'unrelated cfg does not block injection');
+
+    # undef cfg still injects (new connection).
+    my $undef_cfg = { bpp => 24 };
+    is(PACRdpRedir::add_default($undef_cfg, undef), 1, 'undef cfg still injects');
+
+    # Non-hashref inputs.
+    is(PACRdpRedir::add_default(undef, ''), 0, 'undef options rejected');
+    is(PACRdpRedir::add_default([], ''), 0, 'arrayref options rejected');
+    is(PACRdpRedir::add_default('str', ''), 0, 'string options rejected');
+}
+
+{
+    local $ENV{HOME} = '/home/alice';
+    local $ENV{USER};
+    my $options = { bpp => 24 };
+    is(PACRdpRedir::add_default($options, ''), 0, 'no injection without USER');
+    is($options->{redirDisk}, undef, 'no record created without USER');
+}
+
+###############################################################################
+# next_share()
+###############################################################################
+
+is(PACRdpRedir::next_share('alice', []), 'alice', 'free base returned as is');
+is(PACRdpRedir::next_share('alice', ['bob']), 'alice', 'base returned when only others taken');
+is(PACRdpRedir::next_share('alice', ['alice']), 'alice2', 'suffix 2 when base taken');
+is(PACRdpRedir::next_share('alice', ['alice', 'alice2']), 'alice3', 'suffix 3 when base+2 taken');
+is(PACRdpRedir::next_share('alice', ['Alice']), 'alice2', 'taken comparison is case-insensitive');
+is(PACRdpRedir::next_share('alice', ['ALICE2']), 'alice', 'taken comparison ignores base case');
+is(PACRdpRedir::next_share('abcdefgh', ['abcdefgh']), 'abcdefg2', '8-char base truncated for suffix');
+is(PACRdpRedir::next_share('abcdefgh', ['abcdefgh', 'abcdefg2']), 'abcdefg3', 'truncated suffix increments');
+is(PACRdpRedir::next_share('abcdefgh',
+        ['abcdefgh', (map { 'abcdefg' . $_ } 2 .. 9), (map { 'abcdef' . $_ } 2 .. 9)]),
+    'abcdef10', 'two-digit suffix truncates to 6 chars');
+is(PACRdpRedir::next_share('', ['alice']), undef, 'empty base returns undef');
+is(PACRdpRedir::next_share(undef, []), undef, 'undef base returns undef');
+is(PACRdpRedir::next_share('alice', undef), 'alice', 'undef taken list treated as empty');
+is(PACRdpRedir::next_share('alice', [undef, '']), 'alice', 'undef/empty taken entries ignored');
+
+###############################################################################
+# ensure_dir()
+###############################################################################
+
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    my $path = "$tmp/RDP";
+    ok(!-d $path, 'path missing before ensure_dir');
+    is(PACRdpRedir::ensure_dir($path), 1, 'ensure_dir creates the directory');
+    ok(-d $path, 'directory exists after ensure_dir');
+    is((stat $path)[2] & 0777, 0700, 'directory mode is 0700');
+    is(PACRdpRedir::ensure_dir($path), 1, 'ensure_dir is idempotent');
+
+    # Failure path: the parent is a regular file, so mkdir cannot succeed.
+    my $file = "$tmp/notadir";
+    open(my $fh, '>', $file) or die "open $file: $!";
+    close $fh;
+    my $stderr = '';
+    my $rc;
+    {
+        local *STDERR;
+        open STDERR, '>', \$stderr or die "reopen STDERR: $!";
+        $rc = PACRdpRedir::ensure_dir("$file/sub");
+    }
+    is($rc, 0, 'ensure_dir returns 0 when creation fails');
+    like($stderr, qr/WARN: Cannot create RDP share directory/, 'WARN printed on failure');
+
+    is(PACRdpRedir::ensure_dir(undef), 0, 'undef path rejected');
+    is(PACRdpRedir::ensure_dir(''), 0, 'empty path rejected');
+}
+
+done_testing();
