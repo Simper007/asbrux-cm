@@ -111,6 +111,8 @@ my $mirror_pos = index($body, 'refaddr($cfg) == refaddr($$self{_CFG})');
 my $local_ns_pos = index($body, 'PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE)');
 ok($mirror_pos >= 0 && $local_ns_pos >= 0 && $mirror_pos > $local_ns_pos,
     "live-config screenshot mirror runs only after the local save committed");
+ok($mirror_pos > $first_ret,
+    "mirror sits after the failure early-return, not between save and its guard");
 like($body, qr/grep\s*\{\s*-f \$_\s*\}/,
     "mirror keeps only screenshot files that still exist");
 

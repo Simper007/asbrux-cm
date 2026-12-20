@@ -194,6 +194,20 @@ is(PACSafe::sh_quote("a\nb"), "'a\nb'", 'newline stays literal (still one argume
             is($ok, 1, 'a dying fsync does not abort the save (best effort)') or diag $err;
         }
         like($warn2, qr/fsync died/, 'a dying fsync reports the die itself');
+
+        # A stale $@ inherited from the caller must NOT be mistaken for a
+        # dying sync(): eval BLOCK leaves $@ set on success, so the branch has
+        # to key off the eval result, not off $@.
+        my $warn3 = '';
+        {
+            local *IO::Handle::sync = sub { return '0 but true' };
+            local *STDERR;
+            open(STDERR, '>', \$warn3) or die "cannot redirect STDERR: $!";
+            eval { die "stale caller error\n" };    # leave $@ set on purpose
+            ($ok, $err) = PACSafe::atomic_nstore($data, File::Spec->catfile($dir, 'fsync_stale.nfreeze'));
+            is($ok, 1, 'save with a stale $@ and a healthy fsync succeeds') or diag $err;
+        }
+        unlike($warn3, qr/fsync died/, 'a stale $@ is not reported as a dying fsync');
     }
 }
 

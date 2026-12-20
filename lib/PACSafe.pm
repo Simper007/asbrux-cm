@@ -203,8 +203,12 @@ sub atomic_nstore {
     # method is used rather than POSIX::fsync(), which some Perl builds do not
     # implement; it returns a defined value on success and undef on failure.
     if (open(my $sfh, '+<', $tmp)) {
-        my $synced = eval { $sfh->sync };
-        if ($@) {
+        # Branch on the eval result, not on $@: an eval BLOCK leaves a stale
+        # $@ from the caller untouched on success, which would otherwise be
+        # misreported as a dying fsync().
+        my $synced;
+        my $sync_died = !eval { $synced = $sfh->sync; 1 };
+        if ($sync_died) {
             my $e = $@; chomp $e;
             print STDERR "WARN: PACSafe: fsync died for '$tmp': $e\n";
         } elsif (!defined $synced) {
