@@ -177,6 +177,11 @@ redirection is the most reliable method on any FreeRDP version: add a share in
 the connection editor (*RDP (xfreerdp)* method tab → *Disk redirects*) and use
 `\\tsclient\<share>` on the remote side.
 
+New RDP connections come with a default redirect out of the box: the editor
+shows your `~/RDP` folder (created on demand, mode 0700) shared under your
+user name. Point it at another folder or remove the record if you don't need
+it — the default reappears the next time the connection editor is opened.
+
 ## Environment variables
 
 ```bash

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- RDP method tabs (xfreerdp and rdesktop) now pre-fill a default disk
+  redirect in the editor: the `~/RDP` folder, shared under the current user
+  name. The folder is created on first open (mode 0700); an explicit redirect
+  saved in the connection always takes precedence, and the default record can
+  be deleted per connection (it reappears the next time the editor opens).
+- Fixed the rdesktop option parser dropping `-r disk:` records whose quoted
+  path contains a dash (e.g. `/home/john-doe/RDP`): such tokens are now
+  extracted before the generic tokenizer splits them.
 - `asbru_conn` now sets `NO_AT_BRIDGE=1` before GTK initialises, so a broken
   session accessibility bus no longer prints `dbind-WARNING ... Couldn't
   connect to accessibility bus` into the terminal on every connection. An
