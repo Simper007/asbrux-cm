@@ -14,6 +14,7 @@ use File::Path qw(make_path);
 use Digest::SHA qw(sha256_hex);
 use MIME::Base64;
 use Carp;
+use PACConfigDir;
 
 # Optional modules
 my $HAS_CRYPT_X509 = eval { require Crypt::X509; 1 };
@@ -32,8 +33,8 @@ our @EXPORT_OK = qw(
     get_cipher_info
 );
 
-# Configuration
-my $CERT_DIR = "$ENV{HOME}/.config/asbru/certificates";
+# Configuration (honors ASBRU_CFG; fork default since 1.0.1)
+my $CERT_DIR = PACConfigDir::config_dir() . '/certificates';
 my $TRUSTED_CERTS_FILE = "$CERT_DIR/trusted.pem";
 my $REJECTED_CERTS_FILE = "$CERT_DIR/rejected.pem";
 
@@ -485,8 +486,8 @@ This module implements modern SSL/TLS security practices:
 
 The module provides a simple certificate trust store:
 
-- Trusted certificates: ~/.config/asbru/certificates/trusted.pem
-- Rejected certificates: ~/.config/asbru/certificates/rejected.pem
+- Trusted certificates: ~/.config/asbrux-cm/certificates/trusted.pem
+- Rejected certificates: ~/.config/asbrux-cm/certificates/rejected.pem
 
 This allows users to make trust decisions for self-signed or problematic certificates.
 

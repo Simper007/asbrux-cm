@@ -66,4 +66,36 @@ subtest 'PACSecurityConfig honors ASBRU_CFG and the fork default' => sub {
        'default: shared ~/.config/asbru not created');
 };
 
+subtest 'PACTLS honors ASBRU_CFG and the fork default' => sub {
+    # PACTLS resolves the certificate dir at load time; store_certificate()
+    # with a stub cert object (no Crypt::X509 needed) proves where the PEM
+    # actually lands.
+    my $snippet = q{
+        { package StubCert; sub new { bless {}, shift } sub as_string { "stub-cert" } }
+        use PACTLS;
+        my $ok = PACTLS::store_certificate(StubCert->new, 1);
+        print $ok ? "stored" : "failed";
+    };
+
+    my $home = tempdir(CLEANUP => 1);
+    my $cfg  = tempdir(CLEANUP => 1);
+    my ($out, $err, $status) = run_perl($snippet, HOME => $home, ASBRU_CFG => $cfg);
+    is($status, 0, 'explicit: subprocess exits cleanly') or diag($err);
+    is($out, 'stored', 'explicit: store_certificate returned true');
+    ok(-f File::Spec->catfile($cfg, 'certificates', 'trusted.pem'),
+       'explicit: trusted.pem written under ASBRU_CFG');
+    ok(!-e File::Spec->catdir($home, '.config', 'asbru'),
+       'explicit: shared ~/.config/asbru untouched');
+    ok(!-e File::Spec->catdir($home, '.config', 'asbrux-cm'),
+       'explicit: fork default not created when ASBRU_CFG is set');
+
+    my $home2 = tempdir(CLEANUP => 1);
+    my ($out2, $err2, $status2) = run_perl($snippet, HOME => $home2);
+    is($status2, 0, 'default: subprocess exits cleanly') or diag($err2);
+    ok(-f File::Spec->catfile($home2, '.config', 'asbrux-cm', 'certificates', 'trusted.pem'),
+       'default: trusted.pem written under ~/.config/asbrux-cm');
+    ok(!-e File::Spec->catdir($home2, '.config', 'asbru'),
+       'default: shared ~/.config/asbru not created');
+};
+
 done_testing();
