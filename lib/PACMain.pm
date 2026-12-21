@@ -1447,6 +1447,10 @@ sub _initGUI {
     $$self{_GUI}{saveBtn}->set_tooltip_text(_t('Save the latest configuration changes, see also the "Automatically save every configuration change" field under "Preferences"->"Main Options"'));
     $$self{_GUI}{hbuttonbox1}->pack_start($$self{_GUI}{saveBtn}, 1, 1, 0);
 
+    # Sync the button with the startup state (READ ONLY / auto save / manual)
+    # so it no longer shows a plain "Save" until the first user action.
+    $self->_syncSaveButtonState();
+
     # Create "Lock/Unlock" button
     $$self{_GUI}{lockApplicationBtn} = Gtk3::ToggleButton->new();
     # Clear icon cache for fresh lock icons
@@ -6544,9 +6548,15 @@ sub _bulkListTouchesSecrets {
     return 0;
 }
 
-sub _setCFGChanged {
+# Set the Save button label / tooltip / sensitivity to match the current
+# instance state.  Side-effect-free by contract: it never saves and never
+# writes tmp.changed - the actual save stays in _setCFGChanged() and in the
+# button click handler.  Shared by the creation site in _initGUI() (so the
+# button reflects READ ONLY / auto-save / manual from the first frame,
+# instead of a hardcoded "Save" until the first user action) and by
+# _setCFGChanged().
+sub _syncSaveButtonState {
     my $self = shift;
-    my $stat = shift;
 
     if ($$self{_READONLY}) {
         $$self{_GUI}{saveBtn}->set_label(_t('READ ONLY INSTANCE'));
@@ -6555,13 +6565,28 @@ sub _setCFGChanged {
         $$self{_GUI}{saveBtn}->set_label(_t('Auto saving ACTIVE'));
         $$self{_GUI}{saveBtn}->set_tooltip_text(_t('Every configuration change will be saved automatically.  You can disable this feature in Preferences > Main Options.'));
         $$self{_GUI}{saveBtn}->set_sensitive(0);
-        $self->_saveConfiguration(undef, 0);
     } else {
-        $$self{_CFG}{tmp}{changed} = $stat;
-        $$self{_GUI}{saveBtn}->set_sensitive($stat);
+        $$self{_GUI}{saveBtn}->set_sensitive($$self{_CFG}{tmp}{changed} ? 1 : 0);
         $$self{_GUI}{saveBtn}->set_label(_t('_Save'));
-        $$self{_GUI}{saveBtn}->set_tooltip_text(_t('Save your configuration'));
+        $$self{_GUI}{saveBtn}->set_tooltip_text(_t('Save the latest configuration changes, see also the "Automatically save every configuration change" field under "Preferences"->"Main Options"'));
     }
+    return 1;
+}
+
+sub _setCFGChanged {
+    my $self = shift;
+    my $stat = shift;
+
+    # Flag handling unchanged: READ ONLY and auto-save never write the live
+    # flag; manual mode mirrors $stat.  The visible button state now lives in
+    # _syncSaveButtonState() so the creation site in _initGUI() agrees with
+    # it from the first frame.
+    if (!$$self{_READONLY} && !$$self{_CFG}{defaults}{'auto save'}) {
+        $$self{_CFG}{tmp}{changed} = $stat;
+    }
+    $self->_syncSaveButtonState();
+    $self->_saveConfiguration(undef, 0)
+        if !$$self{_READONLY} && $$self{_CFG}{defaults}{'auto save'};
     return 1;
 }
 

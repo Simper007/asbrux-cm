@@ -82,4 +82,55 @@ unlike($mig, qr/_saveConfiguration\(undef, 0\) if/,
 like($src, qr/defaults\}\{layout\}\s*=\s*'Traditional'/,
        'layout re-add untouched');
 
+##############################################################################
+# Part 2: Save-button startup state sync (_syncSaveButtonState)
+##############################################################################
+
+# (3a) The shared helper exists.
+like($src, qr/sub _syncSaveButtonState/,
+       '_syncSaveButtonState helper defined');
+
+# Extract the helper body (up to its closing brace at column 0).
+my ($sync_body) = $src =~ /sub _syncSaveButtonState\s*\{(.*?)\n\}/s;
+ok(defined $sync_body, '_syncSaveButtonState body extracted')
+    or BAIL_OUT('helper body not found');
+
+# (3b) The helper is side-effect-free: no save, no tmp.changed write.
+unlike($sync_body, qr/_saveConfiguration/,
+       'helper never saves');
+unlike($sync_body, qr/tmp\}\{changed\}\s*=/,
+       'helper never writes the dirty flag');
+
+# (3c) The helper covers all three states.
+like($sync_body, qr/set_label\(_t\('READ ONLY INSTANCE'\)\)/,
+       'helper sets READ ONLY label');
+like($sync_body, qr/set_label\(_t\('Auto saving ACTIVE'\)\)/,
+       'helper sets auto-save label');
+like($sync_body, qr/set_label\(_t\('_Save'\)\)/,
+       'helper sets manual _Save label');
+like($sync_body, qr/tmp\}\{changed\}\s*\?\s*1\s*:\s*0/,
+       'helper derives manual sensitivity from the dirty flag');
+
+# (3d) The creation site in _initGUI syncs the button at startup.
+my $btn_start = index($src, '# Create "Save" button');
+my $btn_end   = index($src, '# Create "Lock/Unlock" button', $btn_start);
+ok($btn_start >= 0 && $btn_end > $btn_start, 'Save button creation located')
+    or BAIL_OUT('button creation anchors missing');
+my $btn = substr($src, $btn_start, $btn_end - $btn_start);
+like($btn, qr/_syncSaveButtonState\(\)/,
+       'Save button synced at creation (startup state)');
+
+# (3e) _setCFGChanged delegates to the helper but keeps its save + flag
+#      semantics: the save stays (auto-save branch), the flag write stays
+#      (manual branch).
+my ($set_body) = $src =~ /sub _setCFGChanged\s*\{(.*?)\n\}/s;
+ok(defined $set_body, '_setCFGChanged body extracted')
+    or BAIL_OUT('_setCFGChanged body not found');
+like($set_body, qr/_syncSaveButtonState/,
+       '_setCFGChanged delegates the visible state to the helper');
+like($set_body, qr/_saveConfiguration\(undef, 0\)/,
+       '_setCFGChanged keeps the auto-save save');
+like($set_body, qr/tmp\}\{changed\}\s*=\s*\$stat/,
+       '_setCFGChanged keeps the manual flag write');
+
 done_testing();
