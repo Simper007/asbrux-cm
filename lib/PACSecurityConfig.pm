@@ -11,6 +11,7 @@ use File::Spec;
 use File::Path qw(make_path);
 use YAML::XS qw(LoadFile DumpFile);
 use Carp;
+use PACConfigDir;
 
 # Export functions
 use Exporter 'import';
@@ -25,8 +26,8 @@ our @EXPORT_OK = qw(
     get_cipher_preferences
 );
 
-# Configuration file location
-my $CONFIG_DIR = "$ENV{HOME}/.config/asbru";
+# Configuration file location (honors ASBRU_CFG; fork default since 1.0.1)
+my $CONFIG_DIR = PACConfigDir::config_dir();
 my $SECURITY_CONFIG_FILE = "$CONFIG_DIR/security.yml";
 
 # Default security configuration
@@ -407,7 +408,7 @@ The module provides three built-in security profiles:
 
 =head1 CONFIGURATION FILE
 
-The security configuration is stored in ~/.config/asbru/security.yml
+The security configuration is stored in ~/.config/asbrux-cm/security.yml
 and includes settings for:
 
 - Security profiles

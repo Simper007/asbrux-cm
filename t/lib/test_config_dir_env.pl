@@ -1,0 +1,69 @@
+#!/usr/bin/env perl
+# Modules that resolve config paths must honor $ENV{ASBRU_CFG} (set by the
+# environment or --config-dir) and otherwise fall back to the fork default
+# ~/.config/asbrux-cm - never the old shared ~/.config/asbru.  Several
+# modules evaluate the config dir at load time, so every check runs in a
+# subprocess with a controlled environment and a private HOME.
+
+use strict; use warnings; use utf8;
+use FindBin qw($RealBin);
+use lib "$RealBin/../../lib";
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Spec;
+use IPC::Open3;
+use Symbol qw(gensym);
+
+my $root = File::Spec->rel2abs(File::Spec->catdir($RealBin, '..', '..'));
+my $lib  = File::Spec->catdir($root, 'lib');
+
+# Run a perl snippet with HOME/ASBRU_CFG controlled; returns (stdout, stderr, $?);
+sub run_perl {
+    my ($snippet, %env) = @_;
+    my %run = %ENV;
+    delete $run{ASBRU_CFG};
+    delete $run{HOME};
+    @run{keys %env} = values %env;
+    local %ENV = %run;
+    my $errfh = gensym;
+    my $pid = open3(undef, my $outfh, $errfh, $^X, "-I$lib", '-e', $snippet);
+    my $stdout = do { local $/; <$outfh> };
+    my $stderr = do { local $/; <$errfh> };
+    close $outfh;
+    close $errfh;
+    waitpid($pid, 0);
+    return ($stdout // '', $stderr // '', $?);
+}
+
+subtest 'PACSecurityConfig honors ASBRU_CFG and the fork default' => sub {
+    # PACSecurityConfig resolves $CONFIG_DIR at load time and its default
+    # config calls _t() (resolved through main:: in the real launcher), so
+    # stub the helper inside the child before loading the module.
+    my $snippet = q{
+        BEGIN { *PACSecurityConfig::_t = sub { return $_[0] } }
+        use PACSecurityConfig;
+        PACSecurityConfig::load_security_config();
+        print "loaded";
+    };
+
+    my $home = tempdir(CLEANUP => 1);
+    my $cfg  = tempdir(CLEANUP => 1);
+    my ($out, $err, $status) = run_perl($snippet, HOME => $home, ASBRU_CFG => $cfg);
+    is($status, 0, 'explicit: subprocess exits cleanly') or diag($err);
+    ok(-f File::Spec->catfile($cfg, 'security.yml'),
+       'explicit: security.yml written under ASBRU_CFG');
+    ok(!-e File::Spec->catdir($home, '.config', 'asbru'),
+       'explicit: shared ~/.config/asbru untouched');
+    ok(!-e File::Spec->catdir($home, '.config', 'asbrux-cm'),
+       'explicit: fork default not created when ASBRU_CFG is set');
+
+    my $home2 = tempdir(CLEANUP => 1);
+    my ($out2, $err2, $status2) = run_perl($snippet, HOME => $home2);
+    is($status2, 0, 'default: subprocess exits cleanly') or diag($err2);
+    ok(-f File::Spec->catfile($home2, '.config', 'asbrux-cm', 'security.yml'),
+       'default: security.yml written under ~/.config/asbrux-cm');
+    ok(!-e File::Spec->catdir($home2, '.config', 'asbru'),
+       'default: shared ~/.config/asbru not created');
+};
+
+done_testing();
