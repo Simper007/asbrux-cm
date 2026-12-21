@@ -3798,6 +3798,20 @@ sub _subst {
     my @LOCAL_VARS = ('UUID','SOCKS5_PORT','TIMESTAMP','DATE_Y','DATE_M','DATE_D','TIME_H','TIME_M','TIME_S','NAME','TITLE','IP','PORT','USER','PASS');
     my $parent;
 
+    # Lazy-crypt store: decipher the secret fields this substitution can
+    # insert, on demand and only when the matching token is actually present.
+    # <PASS> and <V:#> read the connection's pass/passphrase/variables; <GV:>
+    # reads the hidden global variables.  <USER> maps to the (unencrypted)
+    # user / passphrase user, so it needs no decipher.  These calls are no-ops
+    # on an already plaintext (eager) configuration and clear the markers of
+    # the fields they decrypt, so repeat calls stay cheap.
+    if (defined $uuid && $string =~ /<PASS>|<V:/) {
+        PACCryptStore::decrypt_env($CFG, $uuid);
+    }
+    if ($string =~ /<GV:/) {
+        PACCryptStore::decrypt_global_variables($CFG);
+    }
+
     if ($uuid) {
         if (defined $PACMain::RUNNING{$uuid}{_PARENTWINDOW}) {
             $parent = $PACMain::RUNNING{$uuid}{_PARENTWINDOW};
@@ -5076,6 +5090,11 @@ sub _copyPass {
     my $uuid = shift;
     my $cfg = $PACMain::FUNCS{_MAIN}{_CFG};
     my $clip;
+
+    # Lazy-crypt store: the password may still be ciphertext, so decipher the
+    # connection before putting it on the clipboard.  No-op on an eager
+    # configuration; the field is re-encrypted on the next save.
+    PACCryptStore::decrypt_env($cfg, $uuid);
 
     my $clipboard = Gtk3::Clipboard::get(Gtk3::Gdk::Atom::intern('PRIMARY', 0));
     if ($$cfg{environments}{$uuid}{'passphrase'} ne '') {

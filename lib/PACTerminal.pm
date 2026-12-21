@@ -59,6 +59,7 @@ my $SOURCEVIEW = ! $@;
 
 # AsbruX utilities
 use PACUtils;
+use PACCryptStore;
 use PACCompat;  # AI-assisted modernization: GTK3/GTK4 compatibility layer
 
 # VteTerminal (terminal widget) - AI-assisted modernization: Updated VTE binding
@@ -572,6 +573,15 @@ sub start {
         }
     }
     
+    # Lazy-crypt store: the live configuration keeps its secret fields
+    # encrypted (and marked), but asbru_conn uses the passwords in the clear.
+    # Decipher the snapshot here - it is already a dclone, so the live
+    # configuration stays lazy - and strip() so no '_crypt' marker ever
+    # reaches the temporal file.  decrypt_all() is a no-op on an already
+    # plaintext (eager) configuration, so this is safe either way.
+    PACCryptStore::decrypt_all(\%new_cfg);
+    PACCryptStore::strip(\%new_cfg);
+
     nstore(\%new_cfg, $$self{_TMPCFG}) or die"ERROR: Could not save AsbruX config file '$$self{_TMPCFG}': $!";
     
     # Debug: Final config saved to asbru_conn
