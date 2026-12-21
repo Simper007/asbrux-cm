@@ -119,7 +119,9 @@ sudo apt install -y perl libgtk3-perl libvte-2.91-0 gir1.2-vte-2.91 \
 - KeePassXC database (.kdbx) integration for credentials.
 - Local and global variables with substitution in connection data and macros.
 - Themes, including a full-window `asbru-dark` theme; the `default` theme
-  follows the system light/dark palette.
+  follows the system palette and goes dark only when the active GTK theme
+  provides a dark variant (gtk-dark.css), staying consistently light
+  otherwise.
 - Interface language selection with Russian and Italian translations.
 - Tray icon with quick launch, statistics and screenshots panes.
 - Keybinding editor for GUI and terminal actions.
@@ -193,7 +195,11 @@ ASBRU_DEBUG=1                 # debug output
 ASBRU_FORCE_ICON_RESCAN=1     # force internal icon theme directory rescan
 ASBRU_ICON_THEME=Adwaita      # override the system GTK icon theme
 ASBRU_UI_LANG=ru              # interface language override
-ASBRU_FORCE_DARK=1            # force dark palette detection on/off
+ASBRU_FORCE_DARK=1            # debug override for the connection-tree palette only
+                              # (1 = dark, 0 = light); follow-system mode ignores it
+GTK_THEME=Adwaita:dark        # GTK theme override; a ":dark"/":light" variant or
+                              # dark/light in the name forces the palette, otherwise
+                              # the theme's own files decide whether dark is possible
 ASBRU_DISABLE_COSMIC=1        # disable the optional Cosmic desktop integration
 NO_AT_BRIDGE=0                # asbru_conn sets NO_AT_BRIDGE=1 unless already set; spawned commands get the original value
 ```

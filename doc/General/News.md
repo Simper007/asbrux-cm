@@ -14,7 +14,8 @@ GTK 3 based (VTE 2.91) and runs through XWayland on Wayland sessions.
 Highlights, documented against the pre-fork upstream baseline 6.4.1:
 
 - Russian and Italian interface translations with a language selector
-- Full-window `asbru-dark` theme; the default theme follows the system palette
+- Full-window `asbru-dark` theme; the default theme follows the system palette,
+  going dark only when the active GTK theme provides a dark variant
 - Fixed RDP embedding under X11 and Wayland/XWayland, FreeRDP 2/3 option
   mapping, TigerVNC option mapping
 - Terminal encoding fixes (UTF-8 double-encoding, CP866/CP1251 support)

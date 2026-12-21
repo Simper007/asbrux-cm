@@ -34,7 +34,8 @@ terminal sessions and automating repetitive tasks.
     - password vault
     - reusing connection strings
 - Themes including a full-window dark theme; the default theme follows the
-  system light/dark palette
+  system palette and goes dark only when the active GTK theme provides a
+  dark variant, staying consistently light otherwise
 - Interface language selection with Russian and Italian translations
 - Tray icon for 'right button' quick launching of managed connections. Screenshots and statistics.
 - DEB, RPM and AppImage packages available
