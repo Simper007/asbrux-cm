@@ -70,9 +70,9 @@ jobs:
         run: |
           # rpm 6 on the runner defaults to a zstd payload and a new header
           # layout that rpm 4.13 on ALT p10/p11 cannot read; the specs pin
-          # gzip here and the legacy header in the next step. Enforce both so
-          # runner or toolchain drift cannot silently ship an uninstallable
-          # package again.
+          # gzip (checked here) and the legacy header (checked in the next
+          # step). Enforce both so runner or toolchain drift cannot silently
+          # ship an uninstallable package again.
           rpm --version
           fail=0
           checked=0
@@ -101,15 +101,22 @@ jobs:
         run: |
           # rpm 6 defaults to a new header layout (_rpmformat 6) that rpm 4.13
           # on ALT p10/p11 cannot read; the specs pin the legacy fmt4 header.
-          # Build a tiny fmt4 reference package with the same rpm and require
-          # every shipped RPM to carry the same signature-header fingerprint
-          # (the 16 bytes right after the 96-byte lead; content-independent),
-          # so a dropped or mis-parsed _rpmformat pin fails the build loudly
-          # instead of shipping a package old rpm cannot open.
+          # Build a tiny fmt4 reference package with the same rpmbuild and
+          # require every shipped RPM to carry the same signature-header
+          # fingerprint (the 16 bytes right after the 96-byte lead; stable for
+          # unsigned packages of one toolchain), so a dropped or mis-parsed
+          # _rpmformat pin fails the build loudly instead of shipping a
+          # package old rpm cannot open. The comparison only has teeth on
+          # rpmbuild >= 6, where the fmt6 default is the regression to catch;
+          # older rpm builds fmt4 regardless and still matches the reference.
           fail=0
           checked=0
           refdir=$(mktemp -d)
+          # Clean up on every exit path, including the error exits below.
+          trap 'rm -rf "$refdir"' EXIT
           mkdir -p "$refdir"/{BUILD,RPMS,SOURCES,SPECS,BUILDROOT}
+          # The EOF terminator must stay flush with the spec body after YAML
+          # dedents this block; stray indentation silently breaks the heredoc.
           cat > "$refdir/SPECS/ref.spec" <<'EOF'
           Name:           hdr-ref
           Version:        1.0
@@ -131,15 +138,25 @@ jobs:
             exit 1
           fi
           ref=$(ls "$refdir"/RPMS/*/*.rpm | head -1)
-          ref_fp=$(od -A n -t x1 -j 96 -N 16 "$ref" | tr -d ' \n')
-          rm -rf "$refdir"
+          if [ -z "$ref" ]; then
+            echo "::error::header reference build produced no RPM"
+            exit 1
+          fi
+          # The step shell is bash -e without pipefail, so guard every read:
+          # a failing od would otherwise leave an empty fingerprint and the
+          # comparison below could pass silently.
+          ref_fp=$(od -A n -t x1 -j 96 -N 16 "$ref" | tr -d ' \n') || ref_fp=""
+          if [ -z "$ref_fp" ]; then
+            echo "::error::cannot read the reference signature header: $ref"
+            exit 1
+          fi
           echo "fmt4 reference fingerprint: $ref_fp"
           for r in dist/rpm/build/RPMS/*/*.rpm dist/alt/build/RPMS/*/*.rpm; do
             [ -e "$r" ] || continue
             checked=$((checked + 1))
             fp=$(od -A n -t x1 -j 96 -N 16 "$r" | tr -d ' \n') || fp=""
             echo "$r: sig-header fingerprint ${fp:-READ_FAILED}"
-            if [ "$fp" != "$ref_fp" ]; then
+            if [ -z "$fp" ] || [ "$fp" != "$ref_fp" ]; then
               echo "::error::header format contract violated for $r (need the fmt4 fingerprint $ref_fp, got ${fp:-unreadable})"
               fail=1
             fi
