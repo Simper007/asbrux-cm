@@ -36,7 +36,7 @@ This options offers 2 export options
 
 Will let you create a copy of all your configurations, so it can be backed up or used in another computer.
 
-To use, copy the file to your config directory, located by default at: `/home/user/.config/asbru`
+To use, copy the file to your config directory, located by default at: `/home/user/.config/asbrux-cm`
 
 ### Anonymized data for DEBUG
 

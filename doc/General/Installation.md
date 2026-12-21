@@ -34,8 +34,10 @@ Download the build for your distribution from the
   ```
 
 The installed command is `asbrux-cm`. Configuration is read from
-`~/.config/asbru`, which is unchanged from the original project, so existing
-profiles continue to work.
+`~/.config/asbrux-cm` (since 1.0.1 the fork no longer shares
+`~/.config/asbru` with the original project). On first start with a
+pre-split profile the app offers to copy it into the new directory; the
+old directory is never moved, modified or deleted.
 
 ### Run or build from source
 

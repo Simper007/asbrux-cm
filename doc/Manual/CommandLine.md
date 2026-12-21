@@ -55,9 +55,9 @@ Example usage:
 
 Start asbrux-cm with test connections
 
-`perl asbrux-cm --config-dir=asbru.test`
+`perl asbrux-cm --config-dir=asbrux.test`
 
-Will open or create a complete config directory in : `/home/user/.config/asbru.test`
+Will open or create a complete config directory in : `/home/user/.config/asbrux.test`
 
 Start asbrux-cm with a set of completely new settings
 
@@ -86,8 +86,8 @@ perl asbrux-cm
 
 INFO: AsbruX Connection Manager 1.0.0 (asbrux-cm) started with PID 2247
 INFO: Desktop environment detected : cinnamon
-INFO: Config directory is '/home/xxxx/.config/asbru'
-INFO: Used config file '/home/xxxx/.config/asbru/asbru.nfreeze'
+INFO: Config directory is '/home/xxxx/.config/asbrux-cm'
+INFO: Used config file '/home/xxxx/.config/asbrux-cm/asbru.nfreeze'
 INFO: Virtual terminal emulator (VTE) version is 0.52
 INFO: Theme directory is '/home/xxxx/asbrux-cm/res/themes/default'
 INFO: Using Gnome tray icon
@@ -96,12 +96,12 @@ INFO: Using Gnome tray icon
 __Use test configuration__
 
 ```
-perl asbrux-cm --verbose --config-dir=asbru.test
+perl asbrux-cm --verbose --config-dir=asbrux.test
 
 INFO: AsbruX Connection Manager 1.0.0 (asbrux-cm) started with PID 4522
 INFO: Desktop environment detected : cinnamon
-INFO: Config directory is '/home/xxxx/.config/asbru.test'
-INFO: Used config file '/home/xxxx/.config/asbru.test/asbru.nfreeze'
+INFO: Config directory is '/home/xxxx/.config/asbrux.test'
+INFO: Used config file '/home/xxxx/.config/asbrux.test/asbru.nfreeze'
 INFO: Virtual terminal emulator (VTE) version is 0.52
        - has_bright = 1
        - major_version = 0

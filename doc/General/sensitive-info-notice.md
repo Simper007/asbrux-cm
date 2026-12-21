@@ -2,7 +2,7 @@
 
 ### Using 'hidden' flag in GUI
 
-When a user sets a string as 'hidden' in 'EXPECT', then in config or in backups of config (i.e. $HOME/.config/asbru/bak/asbru.yml.0) there're strings like '53616c7-omited-848993645' inplace. These strings represent user input encoded, not encrypted.
+When a user sets a string as 'hidden' in 'EXPECT', then in config or in backups of config (i.e. $HOME/.config/asbrux-cm/bak/asbru.yml.0) there're strings like '53616c7-omited-848993645' inplace. These strings represent user input encoded, not encrypted.
 
 ### GUI password
 

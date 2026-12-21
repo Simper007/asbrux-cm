@@ -34,8 +34,11 @@ that helps organize remote terminal sessions and automate repetitive tasks.
 > Note: 1.0.0 is the first release of this fork. The application is based on the
 > upstream Ásbrú Connection Manager 6.4.1 codebase; everything the fork adds on
 > top of it is listed in [CHANGELOG.md](CHANGELOG.md). Internal identifiers
-> (`~/.config/asbru`, `ASBRU_*` variables, `PAC*` modules, `/usr/share/asbru`)
-> are unchanged from upstream, so existing profiles keep working.
+> (`ASBRU_*` variables, `PAC*` modules, `/usr/share/asbru`) are unchanged from
+> upstream. Since 1.0.1 the default configuration directory is
+> `~/.config/asbrux-cm`, so the fork no longer shares `~/.config/asbru` with
+> upstream asbru-cm; on first start with a pre-split profile the app offers to
+> copy it into the new directory (`--fresh-profile` skips that prompt).
 
 ## Screenshots
 
@@ -189,7 +192,7 @@ connection editor is opened.
 ## Environment variables
 
 ```bash
-ASBRU_CFG=/path/to/config     # configuration directory (default ~/.config/asbru)
+ASBRU_CFG=/path/to/config     # configuration directory (default ~/.config/asbrux-cm)
 ASBRU_TMP=/path/to/tmp        # directory for temporary socket files
 ASBRU_DEBUG=1                 # debug output
 ASBRU_FORCE_ICON_RESCAN=1     # force internal icon theme directory rescan
