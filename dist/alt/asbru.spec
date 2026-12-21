@@ -1,12 +1,12 @@
 # AsbruX Connection Manager — ALT Linux (p10/p11) package spec.
 #
-# STATUS: not tested on an ALT Linux system yet (no ALT build environment
-# was available while preparing 1.0.0). All dependency package names below
+# STATUS: not tested on a real ALT installation yet (no ALT build environment
+# was available while preparing 1.0.0; the package was validated in rpm
+# 4.11/4.13/4.14 containers instead). All dependency package names below
 # were verified against the p10 and p11 branch package listings on
 # ftp.altlinux.org (x86_64 + noarch) on 2026-12-21; pure-Perl modules live
 # in the noarch repository, XS/compiled ones in x86_64, and both are pulled
-# in by name. The payload is forced to gzip below: rpm 4.13 on p10/p11
-# cannot read the zstd payload that modern rpmbuild enables by default.
+# in by name. The output format is pinned to a legacy header + gzip below.
 #
 # Build a smoke package with dist/alt/build_alt.sh (plain rpmbuild) or feed
 # this spec through the regular ALT gear/hasher workflow.
@@ -14,12 +14,14 @@
 %{!?_version:%global _version 1.0.0}
 %{!?_release:%global _release alt3}
 # Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
-# 6 — a new header layout plus a zstd payload. rpm 4.11/4.13 on ALT p10/p11
-# cannot read that header: rpm 4.11.3 fails with "cpio: Bad magic" and the ALT
-# 4.13.0.1 build segfaults, while libarchive-based file managers report the
-# package as corrupt. Pin the pre-6 header (_rpmformat 4) and the gzip codec
-# so one package installs on ALT 10 and 11 and opens everywhere. Both defines
-# are ignored by rpm versions that do not know the macro.
+# 6 — a new header layout plus a zstd payload. rpm 4.13 on ALT p10/p11 (and
+# rpm 4.11 on el7) cannot read that header: 4.11.3 fails to unpack it with
+# "cpio: Bad magic", ALT's 4.13.0.1 segfaults, and libarchive-based file
+# managers report the package as corrupt. Pin the pre-6 header (_rpmformat 4)
+# and the gzip codec so one package installs on ALT 10 and 11; the fmt4
+# header is the layout rpm 4.x and libarchive have read for years. Older rpm
+# simply ignores the _rpmformat macro; _binary_payload re-asserts the gzip
+# default that every rpm 4.x knows.
 # Warning: keep macro-definition tokens out of comments and the changelog;
 # rpm 6 re-reads a definition found in either place and mis-parses it.
 %define _binary_payload w9.gzdio
@@ -200,10 +202,11 @@ fi
 %changelog
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt3
 - Легаси-формат заголовка пакета (_rpmformat 4): rpmbuild 6.x по умолчанию
-  пишет новый формат заголовка, который rpm 4.13 в ALT p10/p11 не читает —
-  установка падает с ошибкой сегментирования, а файловые менеджеры на
-  libarchive считают пакет битым. Теперь один пакет ставится и на ALT 10,
-  и на ALT 11, и открывается любым архиватором.
+  пишет новый формат заголовка, который старый rpm не читает — на ALT
+  4.13.0.1 установка падает с ошибкой сегментирования, а файловые менеджеры
+  на libarchive считают пакет битым. Заголовок теперь в классическом
+  формате: пакет ставится на ALT 10 и 11 и читается rpm 4.11 и более
+  новыми версиями.
 - gzip-payload сохранён (как в alt2).
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt2
 - Принудительный gzip-payload: rpm 4.13 в ALT p10/p11 не читает zstd,
