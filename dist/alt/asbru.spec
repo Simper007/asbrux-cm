@@ -17,8 +17,9 @@
 # (6.x) enables by default; pin the conservative gzip codec so one package
 # installs on both ALT 10 and 11. Verified: rpm 4.13.0.2 rejects the zstd
 # build with "cpio: Bad magic" and installs this gzip build cleanly.
-# Do not repeat this directive inside %changelog: rpm 6 re-reads a %define
-# found there and overwrites the macro with the rest of that line.
+# Warning: do not repeat the _binary_payload directive inside the changelog
+# section, and keep macro-definition tokens out of comments as well; rpm 6
+# re-reads a macro definition found in either place and mis-parses it.
 %define _binary_payload w9.gzdio
 
 Name:       asbrux-cm
