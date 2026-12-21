@@ -17,6 +17,8 @@
 # (6.x) enables by default; pin the conservative gzip codec so one package
 # installs on both ALT 10 and 11. Verified: rpm 4.13.0.2 rejects the zstd
 # build with "cpio: Bad magic" and installs this gzip build cleanly.
+# Do not repeat this directive inside %changelog: rpm 6 re-reads a %define
+# found there and overwrites the macro with the rest of that line.
 %define _binary_payload w9.gzdio
 
 Name:       asbrux-cm
@@ -193,9 +195,9 @@ fi
 
 %changelog
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt2
-- Принудительный gzip-payload (%define _binary_payload w9.gzdio): rpm 4.13
-  в ALT p10/p11 не читает zstd, который современный rpmbuild включает по
-  умолчанию, — один пакет теперь устанавливается и на ALT 10, и на ALT 11.
+- Принудительный gzip-payload: rpm 4.13 в ALT p10/p11 не читает zstd,
+  который современный rpmbuild включает по умолчанию, — один пакет теперь
+  устанавливается и на ALT 10, и на ALT 11.
 - Зависимости сверены по листингам p10 и p11 (x86_64 + noarch) 2026-12-21.
 - Скриптлеты приведены к POSIX-sh (>/dev/null 2>&1 вместо &>).
 * Fri Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt1
