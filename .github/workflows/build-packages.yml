@@ -74,15 +74,25 @@ jobs:
           # cannot silently ship an uninstallable package again.
           rpm --version
           fail=0
+          checked=0
           for r in dist/rpm/build/RPMS/*/*.rpm dist/alt/build/RPMS/*/*.rpm; do
             [ -e "$r" ] || continue
-            comp=$(rpm -qp --qf '%{PAYLOADCOMPRESSOR}' "$r")
-            flags=$(rpm -qp --qf '%{PAYLOADFLAGS}' "$r")
-            echo "$r: compressor=$comp flags=$flags"
-            if [ "$comp" != gzip ] || [ "$flags" != 9 ]; then fail=1; fi
+            checked=$((checked + 1))
+            # Capture query failures instead of letting set -e abort the step,
+            # so the offending file is named in the log before we go red.
+            comp=$(rpm -qp --qf '%{PAYLOADCOMPRESSOR}' "$r") || comp=""
+            flags=$(rpm -qp --qf '%{PAYLOADFLAGS}' "$r") || flags=""
+            echo "$r: compressor=${comp:-QUERY_FAILED} flags=${flags:-QUERY_FAILED}"
+            if [ "$comp" != gzip ] || [ "$flags" != 9 ]; then
+              echo "::error::payload contract violated for $r (need gzip 9)"
+              fail=1
+            fi
           done
+          if [ "$checked" -eq 0 ]; then
+            echo "::error::no RPM files found to verify (build outputs missing?)"
+            exit 1
+          fi
           if [ "$fail" -ne 0 ]; then
-            echo "::error::RPM payload is not gzip 9"
             exit 1
           fi
 
