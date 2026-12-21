@@ -842,6 +842,28 @@ sub start {
 ###################################################################
 # START: Define PRIVATE CLASS functions
 
+# Purge the five legacy Compact-layout keys written by _ApplyLayout() in
+# the compact-mode era (commit 30c7ecc "compact mode round 2"):
+# 'lt tabs in main window', 'lt start iconified', 'lt close to tray',
+# 'lt auto save' and 'layout traditional settings'.  Pure function: no
+# $self, no config writes beyond the passed defaults hash; returns the
+# number of removed keys (0..5).
+# NOTE: the list MUST stay explicit - qw// splits on whitespace, so the
+# old qw// form also purged the live single-word 'layout' key on every
+# start (regression: the config was re-marked dirty each start, and the
+# user got a "Configuration has changed. Save changes?" prompt on every
+# exit even with auto-save enabled).
+sub _purgeLegacyCompactKeys {
+    my ($defaults) = @_;
+    return 0 unless ref $defaults eq 'HASH';
+    my $removed = 0;
+    foreach my $k ('lt tabs in main window', 'lt start iconified',
+                   'lt close to tray', 'lt auto save', 'layout traditional settings') {
+        if (exists $defaults->{$k}) { delete $defaults->{$k}; $removed++; }
+    }
+    return $removed;
+}
+
 sub _initGUI {
     my $self = shift;
 
@@ -879,10 +901,9 @@ sub _initGUI {
             (exists $d->{'lt tabs in main window'} || (($d->{'layout previous'} // '') eq 'Compact'))) {
             $d->{'tabs in main window'} = 1; $changed = 1;
         }
-        # Purge legacy Compact-related keys
-        foreach my $k (qw/lt tabs in main window lt start iconified lt close to tray lt auto save layout traditional settings/) {
-            if (exists $d->{$k}) { delete $d->{$k}; $changed = 1; }
-        }
+        # Purge legacy Compact-related keys (exact multi-word list; the
+        # qw// form would also purge the live 'layout' key)
+        $changed = 1 if _purgeLegacyCompactKeys($d);
         if (defined $d->{'layout previous'} && $d->{'layout previous'} eq 'Compact') { delete $d->{'layout previous'}; $changed = 1; }
         if ($changed) {
             $d->{'migrated from compact'} = 1;
