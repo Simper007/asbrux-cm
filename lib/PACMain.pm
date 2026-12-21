@@ -60,6 +60,7 @@ use POSIX qw (strftime);
 use Scalar::Util qw(blessed refaddr);
 use Time::HiRes ();  # ms-precision stamps for the DIAG startup/save profile
 use PACCryptoCompat;
+use PACCryptStore;
 use SortedTreeStore;
 use PACVte;  # Modern VTE compatibility layer
 my $HAVE_VTE = $PACVte::HAVE_VTE;
@@ -4720,7 +4721,17 @@ sub _readConfiguration {
     }
     print STDERR "DEBUG: Loaded system icon theme override='" . (defined $$self{_CFG}{'defaults'}{'system icon theme override'} ? $$self{_CFG}{'defaults'}{'system icon theme override'} : '') . "' theme='" . ($$self{_CFG}{'defaults'}{'theme'} // '') . "'\n" if $ENV{ASBRU_DEBUG};
     my $rc_t2 = Time::HiRes::time();
-    _decipherCFG($$self{_CFG});
+    # Lazy-crypt store (stage K2): tag every ciphertext field WITHOUT any
+    # crypto, so loading a large profile no longer pays one PBKDF2 call per
+    # secret field (~0.15s each).  Secrets are deciphered on demand by the
+    # code that actually uses them (PACCryptStore::decrypt_env() /
+    # decrypt_defaults() / decrypt_global_variables()).  Setting
+    # ASBRU_LAZY_DECRYPT=0 restores the classic eager behaviour (decipher the
+    # whole profile at load) as a rollback / debugging escape hatch.
+    PACCryptStore::mark_all($$self{_CFG});
+    if (($ENV{ASBRU_LAZY_DECRYPT} // 1) eq '0') {
+        PACCryptStore::decrypt_all($$self{_CFG});
+    }
     my $rc_t3 = Time::HiRes::time();
     print STDERR sprintf(
         "DIAG: config load internals: load=%.3fs sanity=%.3fs cipher=%.3fs\n",
