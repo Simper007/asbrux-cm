@@ -66,6 +66,26 @@ jobs:
           bash dist/alt/build_alt.sh
           ls -1 dist/alt/build/RPMS/*/*.rpm || true
 
+      - name: Verify RPM payload compressor
+        run: |
+          # rpm 6 on the runner defaults to a zstd payload (and a header
+          # format) that rpm 4.13 on ALT p10/p11 cannot read; the specs pin
+          # gzip. Enforce the output contract so runner or toolchain drift
+          # cannot silently ship an uninstallable package again.
+          rpm --version
+          fail=0
+          for r in dist/rpm/build/RPMS/*/*.rpm dist/alt/build/RPMS/*/*.rpm; do
+            [ -e "$r" ] || continue
+            comp=$(rpm -qp --qf '%{PAYLOADCOMPRESSOR}' "$r")
+            flags=$(rpm -qp --qf '%{PAYLOADFLAGS}' "$r")
+            echo "$r: compressor=$comp flags=$flags"
+            if [ "$comp" != gzip ] || [ "$flags" != 9 ]; then fail=1; fi
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::RPM payload is not gzip 9"
+            exit 1
+          fi
+
       - name: Build AppImage (containerized)
         env:
           # Pin the engine per matrix leg: docker is preinstalled on the runners,
