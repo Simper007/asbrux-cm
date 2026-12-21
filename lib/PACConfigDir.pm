@@ -95,9 +95,15 @@ sub profile_migration_choice {
 # Recursively copy a profile directory.  $src is only ever read: it is never
 # moved, modified or deleted.  Symlinks, sockets, FIFOs and devices are
 # skipped; regular files keep their permission bits (& 0777); directories are
-# created 0700.  On any error the freshly created $dst tree is removed and
-# die() is raised, so callers can fall back to a clean start.
-# Returns the number of regular files copied.
+# created 0700.  Relative $src/$dst resolve against the cwd on entry; both
+# are absolutised before the copy, because File::Find chdirs during the
+# traversal and a relative destination would otherwise resolve against the
+# changed cwd (it could even write inside $src).  Any warning raised while
+# walking or copying counts as a failure - File::Find warns and skips
+# subtrees it cannot read, which would otherwise mean a silent partial
+# migration.  On any error the freshly created $dst tree is removed and
+# die() is raised with the reason and the cleanup status, so callers can
+# fall back to a clean start.  Returns the number of regular files copied.
 sub copy_profile_dir {
     my ($src, $dst) = @_;
 
@@ -110,14 +116,20 @@ sub copy_profile_dir {
     croak "copy_profile_dir: source and destination must differ"
         if File::Spec->rel2abs($src) eq File::Spec->rel2abs($dst);
 
-    # Walk the absolute path: File::Find chdirs during the traversal, so a
-    # relative $src would break the relative-path mapping below.
+    # Walk absolute paths only (see the comment above).
     my $src_abs = File::Spec->rel2abs($src);
+    my $dst_abs = File::Spec->rel2abs($dst);
     my $copied  = 0;
     my $cwd     = Cwd::getcwd();
 
+    my @walk_warns;
     my $ok = eval {
-        _make_dir_priv($dst, 0700);
+        # Only die-worthy operations run inside the block; anything that
+        # warns (e.g. File::Find's "Can't cd to" on an unreadable subtree)
+        # means the copy may be incomplete, so fail instead of silently
+        # migrating half a profile.
+        local $SIG{__WARN__} = sub { push @walk_warns, $_[0] };
+        _make_dir_priv($dst_abs, 0700);
         find(
             {
                 follow => 0,    # never follow symlinks out of the profile
@@ -125,12 +137,12 @@ sub copy_profile_dir {
                     my $path = $File::Find::name;
                     return if -l $path;    # symlinks: skip entirely
                     if (-d _) {           # directories
-                        my $target = _target_path($path, $src_abs, $dst);
+                        my $target = _target_path($path, $src_abs, $dst_abs);
                         _make_dir_priv($target, 0700) if !-d $target;
                         return;
                     }
                     return unless -f _;    # sockets/FIFOs/devices: skip
-                    my $target = _target_path($path, $src_abs, $dst);
+                    my $target = _target_path($path, $src_abs, $dst_abs);
                     File::Copy::copy($path, $target)
                         or die "copy_profile_dir: copy '$path' -> '$target' failed: $!";
                     my @st = stat($path)
@@ -147,10 +159,33 @@ sub copy_profile_dir {
     # File::Find chdirs during the traversal and may leave the process inside
     # the walked tree when it dies; restore the caller's directory.
     chdir($cwd) if defined $cwd && -d $cwd;
-    if (!$ok) {
-        my $err = $@ || 'unknown error';
+    if (!$ok || @walk_warns) {
+        my $err = $@ || '';
+        if (@walk_warns) {
+            my $detail = join("\n  ", @walk_warns);
+            $err = "copy_profile_dir: traversal warned, copy incomplete:\n  $detail"
+                 . ($err ne '' ? "\n  $err" : '');
+        }
+        $err = 'copy_profile_dir: unknown error' if $err eq '';
         # Remove only the tree this call created; $src was never modified.
-        remove_tree($dst) if -d $dst && !-l $dst;
+        # $dst_abs, because cwd may have been left inside the walked tree.
+        if (-d $dst_abs && !-l $dst_abs) {
+            my $rm_errors;
+            my $rm_died = !eval { remove_tree($dst_abs, { error => \$rm_errors }); 1 };
+            my $rm_err  = $@;    # capture now, before anything can clobber it
+            my @rm = ref $rm_errors eq 'ARRAY' ? @$rm_errors : ();
+            # The -d post-check is the version-independent authority: it also
+            # catches a fatal die inside remove_tree (the error option does
+            # not trap those) and a File::Path that would only carp.
+            if ($rm_died || @rm || -d $dst_abs) {
+                my $why = @rm
+                    ? join('; ',
+                           map { my ($f, $m) = %$_; ($f ne '' ? "$f: $m" : $m) } @rm)
+                    : ($rm_err || 'unknown error');
+                $err .= "\nCleanup of the partial destination failed: $why;"
+                      . " partial profile left at '$dst_abs'";
+            }
+        }
         die $err;
     }
 
@@ -227,9 +262,15 @@ C<legacy-profile-found>.
 
 Recursively copies a profile directory.  C<$src> is only read; symlinks,
 sockets, FIFOs and devices are skipped; regular files keep their mode
-(C<& 0777>); directories are created 0700.  On error the freshly created
-C<$dst> tree is removed and C<die> is raised.  Returns the number of
-regular files copied.
+(C<& 0777>); directories are created 0700.  Relative C<$src>/C<$dst>
+resolve against the cwd on entry and are absolutised before the copy, so
+the destination can never resolve against File::Find's changed cwd.  Any
+warning raised while walking the source counts as a failure (a skipped
+subtree would otherwise mean a silent partial migration).  On error the
+freshly created C<$dst> tree is removed and C<die> is raised with the
+reason and the cleanup status; if the cleanup itself fails, the message
+says so and names the leftover directory.  Returns the number of regular
+files copied.
 
 =head1 AUTHOR
 

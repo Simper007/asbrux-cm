@@ -184,6 +184,99 @@ subtest 'copy_profile_dir removes partial dst on failure' => sub {
     chmod 0644, "$src/zzz-locked.yml" if -e "$src/zzz-locked.yml";
 };
 
+subtest 'copy_profile_dir resolves a relative dst safely' => sub {
+    plan skip_all => 'POSIX cwd semantics only' if $^O eq 'MSWin32';
+    my $parent = tempdir(CLEANUP => 1);
+    my $src    = "$parent/src";
+    mkdir $src, 0700;
+    mkdir "$src/sub", 0700;
+    write_file("$src/a.yml",     "a\n");
+    write_file("$src/sub/b.yml", "b\n");
+
+    # Relative source AND destination, called from a foreign cwd: the copy
+    # must land under <cwd>/dst-rel, never inside the source tree.
+    my $saved = Cwd::getcwd();
+    chdir $parent or die "cannot chdir to $parent: $!";
+    my $n   = eval { copy_profile_dir('src', 'dst-rel') };
+    my $err = $@;
+    chdir $saved or die "cannot restore cwd: $!";
+
+    ok(!$err, 'relative dst copy succeeds') or diag $err;
+    is($n, 2, 'both files copied');
+    ok(-f "$parent/dst-rel/a.yml", 'top-level file landed in <cwd>/dst-rel');
+    ok(-d "$parent/dst-rel/sub",   'subdir created under relative dst');
+    is(slurp("$parent/dst-rel/a.yml"), "a\n", 'contents match')
+        if -f "$parent/dst-rel/a.yml";
+    ok(!-e "$src/dst-rel",     'src not polluted at top level');
+    ok(!-e "$src/sub/dst-rel", 'src not polluted inside subdir (old bug wrote here)');
+    is(slurp("$src/a.yml"), "a\n", 'src untouched');
+    is(Cwd::getcwd(), $saved, 'cwd restored after call');
+};
+
+subtest 'copy_profile_dir fails on an unreadable subdirectory' => sub {
+    plan skip_all => 'running as root; chmod 000 would not block reads'
+        if $< == 0;
+    plan skip_all => 'POSIX permissions only' if $^O eq 'MSWin32';
+    my $home = tempdir(CLEANUP => 1);
+    my $src  = "$home/src";
+    my $dst  = "$home/dst";
+    mkdir $src, 0700;
+    mkdir "$src/locked", 0700;
+    write_file("$src/a.yml",             "a\n");
+    write_file("$src/locked/hidden.yml", "secret\n");
+    chmod 0000, "$src/locked";
+
+    # File::Find warns and skips unreadable subtrees; that must surface as a
+    # failure with a rollback, not as a silent partial migration.
+    my $ok = eval { copy_profile_dir($src, $dst); 1 };
+    # Restore before asserting: stat() inside a 0000 dir needs x permission.
+    chmod 0700, "$src/locked" if -d "$src/locked";
+    ok(!$ok, 'copy dies instead of silently skipping the subtree');
+    like($@, qr/copy_profile_dir/, 'error mentions copy_profile_dir');
+    like($@, qr/traversal warned|Permission denied/,
+         'error carries the warning reason');
+    ok(!-d $dst, 'partial dst tree removed');
+    ok(-f "$src/locked/hidden.yml", 'src intact');
+};
+
+subtest 'copy_profile_dir reports a failed cleanup' => sub {
+    plan skip_all => 'running as root; chmod 000 would not block reads'
+        if $< == 0;
+    plan skip_all => 'POSIX permissions only' if $^O eq 'MSWin32';
+    my $home = tempdir(CLEANUP => 1);
+    my $src  = "$home/src";
+    my $dst  = "$home/dst";
+    mkdir $src, 0700;
+    write_file("$src/aaa.yml",        "ok\n");
+    write_file("$src/zzz-locked.yml", "secret\n");
+    chmod 0000, "$src/zzz-locked.yml";    # force a copy failure
+
+    my @seen;
+    local *PACConfigDir::remove_tree = sub {
+        my ($path, $opts) = @_;
+        push @seen, $path;
+        my $slot = ref $opts eq 'HASH' ? $opts->{error} : undef;
+        if (defined $slot && ref $slot) {
+            # File::Path rebinds the scalar to an array ref; mimic that.
+            $$slot = [] if !ref $$slot;
+            push @{$$slot}, { $path => 'stubbed cleanup failure' };
+        }
+        return 0;    # nothing removed: simulate a failed cleanup
+    };
+
+    my $ok = eval { copy_profile_dir($src, $dst); 1 };
+    ok(!$ok, 'copy still dies on the copy failure');
+    like($@, qr/copy_profile_dir/, 'error mentions copy_profile_dir');
+    like($@, qr/Cleanup of the partial destination failed/,
+         'error reports the cleanup failure');
+    like($@, qr/partial profile left at '\Q$dst\E'/,
+         'error names the leftover partial tree');
+    is_deeply(\@seen, [$dst], 'cleanup called once with the dst path');
+    ok(-d $dst, 'dst intentionally left behind by the stub');
+
+    chmod 0644, "$src/zzz-locked.yml" if -e "$src/zzz-locked.yml";
+};
+
 subtest 'launcher default stays in sync with PACConfigDir' => sub {
     # brittle by design: the launcher needs the default inside BEGIN before
     # 'use lib', so it duplicates default_dir() as an inline string; this
