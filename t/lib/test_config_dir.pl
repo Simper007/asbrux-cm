@@ -210,4 +210,18 @@ subtest 'launcher wires --fresh-profile / ASBRU_MIGRATE' => sub {
     like($code, qr/ASBRU_MIGRATE/,   'launcher honors ASBRU_MIGRATE');
 };
 
+subtest 'launcher migration block wiring' => sub {
+    # brittle by design: the migration dialog/copy live in the launcher.
+    my $launcher = File::Spec->catfile($RealBin, '..', '..', 'asbrux-cm');
+    open my $fh, '<', $launcher or die "cannot open $launcher: $!";
+    local $/; my $code = <$fh>;
+    close $fh;
+    like($code, qr/profile_migration_choice/, 'launcher consults profile_migration_choice');
+    like($code, qr/copy_profile_dir/,         'launcher uses copy_profile_dir');
+    like($code, qr/_wConfirm\(undef,/,        'migration dialog is standalone (undef parent)');
+    like($code, qr/ASBRU_CFG_EXPLICIT/,       'launcher passes the explicit-dir flag');
+    like($code, qr/eq PACConfigDir::default_dir\(\)/,
+         'pac auto-migration gated on the fork default dir');
+};
+
 done_testing();

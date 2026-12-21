@@ -225,9 +225,10 @@ use FindBin qw ($RealBin $Bin $Script);
 use lib "$RealBin/lib", "$RealBin/lib/ex", "$RealBin/lib/edit";
 use File::Copy;
 use PACConfigData qw(load_yaml_config);
+use PACConfigDir;
 use YAML::XS;
 use PACMain;
-use PACUtils qw (_appName);
+use PACUtils qw (_appName _t _wConfirm);
 use File::Temp qw (tempdir);
 
 # Standard
@@ -321,8 +322,57 @@ if (!-d "$ENV{'HOME'}/.config") {
     mkdir( "$ENV{'HOME'}/.config", 0700 );
 }
 
+###################################################################
+# One-time profile migration from the pre-split shared directory
+# (1.0.1 config-dir split).  ~/.config/asbru belongs to upstream
+# asbru-cm / pre-split installs and is only ever READ here: with
+# explicit user consent its contents are copied into the new config
+# dir.  It is never moved, modified or deleted.
+#
+# Known limit: the interface language is chosen in the BEGIN block
+# above, before this migration runs, so the very first start after
+# migrating uses the system locale; from the second start on, the
+# migrated profile's saved language applies.
+my ($migrate_ask, $migrate_why) = PACConfigDir::profile_migration_choice(
+    cfg_dir      => $CFG_DIR,
+    cfg_explicit => $ASBRU_CFG_EXPLICIT,
+    skip         => ((defined $ENV{'ASBRU_MIGRATE'} && $ENV{'ASBRU_MIGRATE'} eq '0') ? 1 : 0),
+    legacy_dir   => PACConfigDir::legacy_profile_dir(),
+    interactive  => (($display_server ne 'unknown') ? 1 : 0),
+);
+if ($migrate_ask) {
+    my $legacy = PACConfigDir::legacy_profile_dir();
+    my $copy   = 0;
+    my $ok     = eval {
+        # Standalone dialog (PACMain does not exist yet).  The message is
+        # static text via _t() - no paths, no user data - so set_markup()
+        # inside _wConfirm has nothing to inject; paths only go to the log.
+        $copy = _wConfirm(undef,
+                          _t("A configuration profile from a previous version of AsbruX Connection Manager was found.\n\nCopy it into the new configuration directory? The old directory will not be modified or deleted."),
+                          'yes');
+        1;
+    };
+    if (!$ok) {
+        print STDERR "WARN: Could not ask about profile migration, starting with a clean profile: $@\n";
+    } elsif ($copy) {
+        my $n = eval { PACConfigDir::copy_profile_dir($legacy, $CFG_DIR) };
+        if (!defined $n) {
+            my $err = $@ || 'unknown error';
+            print STDERR "WARN: Profile migration copy failed, starting with a clean profile: $err\n";
+        } else {
+            print "INFO: Profile migration copied $n file(s) from $legacy to $CFG_DIR\n";
+        }
+    } else {
+        print "INFO: Profile migration declined, starting with a clean profile ($legacy left untouched)\n";
+    }
+} elsif ($VERBOSE) {
+    print "INFO: Profile migration skipped ($migrate_why)\n";
+}
+
 # Code for future configuration migrations when needed
-if ($CFG_DIR ne $CFG_DIR_OLD && -e $CFG_DIR_OLD && !-e $CFG_DIR && $CFG_DIR =~ /\/asbru$/) {
+# Since the 1.0.1 split the pac auto-migration only runs for the fork
+# default dir; an explicit ASBRU_CFG keeps the manual pac2asbru.pl route.
+if ($CFG_DIR ne $CFG_DIR_OLD && -e $CFG_DIR_OLD && !-e $CFG_DIR && $CFG_DIR eq PACConfigDir::default_dir()) {
     # Production user data
     if ($VERBOSE) {
         print "INFO: Migration of default directory\n";
