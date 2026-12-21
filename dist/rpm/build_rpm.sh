@@ -2,7 +2,7 @@
 set -euo pipefail
 # Derive version from lib/PACUtils.pm (APPVERSION)
 VERSION=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/\1/")
-RELEASE=1
+RELEASE=${RELEASE:-2}
 SPEC=dist/rpm/asbru.spec
 WORK=dist/rpm
 TARBALL=$WORK/asbrux-cm-${VERSION}.tar.gz
