@@ -37,6 +37,7 @@ use strict;
 use warnings;
 use Exporter 'import';
 use PACCompat;
+use PACConfigDir;
 
 # Export functions
 our @EXPORT = qw(
@@ -258,9 +259,9 @@ sub save_compatibility_config {
     return 1;
 }
 
-# Get compatibility config file path
+# Get compatibility config file path (honors ASBRU_CFG; fork default since 1.0.1)
 sub get_compatibility_config_file {
-    my $cfg_dir = $ENV{ASBRU_CFG} || "$ENV{HOME}/.config/asbru";
+    my $cfg_dir = PACConfigDir::config_dir();
     return "$cfg_dir/compatibility.yml";
 }
 
@@ -435,7 +436,7 @@ Saves the compatibility configuration to file.
 
 =head1 CONFIGURATION FILE
 
-The configuration is stored in ~/.config/asbru/compatibility.yml and includes:
+The configuration is stored in ~/.config/asbrux-cm/compatibility.yml and includes:
 
 - Display server preferences
 - Desktop environment settings

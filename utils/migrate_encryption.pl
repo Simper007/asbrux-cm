@@ -13,6 +13,7 @@ use lib "$RealBin/../lib";
 
 use PACCrypto qw(migrate_from_blowfish encrypt_password decrypt_password);
 use PACCryptoCompat;
+use PACConfigDir;
 use YAML::XS qw(LoadFile DumpFile);
 use Storable qw(nstore retrieve);
 use File::Copy qw(copy);
@@ -21,8 +22,9 @@ use File::Path qw(make_path);
 use Getopt::Long;
 use Pod::Usage;
 
-# Configuration
-my $CONFIG_DIR = "$ENV{HOME}/.config/asbru";
+# Configuration (honors ASBRU_CFG; fork default since 1.0.1;
+# --config-file below overrides these)
+my $CONFIG_DIR = PACConfigDir::config_dir();
 my $CONFIG_FILE = "$CONFIG_DIR/asbru.yml";
 my $NFREEZE_FILE = "$CONFIG_DIR/asbru.nfreeze";
 my $BACKUP_SUFFIX = ".pre-migration-" . time();

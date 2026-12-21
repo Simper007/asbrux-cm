@@ -35,6 +35,26 @@ sub run_perl {
     return ($stdout // '', $stderr // '', $?);
 }
 
+# Run a utility script itself (not -e) with HOME/ASBRU_CFG controlled;
+# returns (stdout, stderr, $?); $args is an optional arrayref.
+sub run_script {
+    my ($script, $args, %env) = @_;
+    $args ||= [];
+    my %run = %ENV;
+    delete $run{ASBRU_CFG};
+    delete $run{HOME};
+    @run{keys %env} = values %env;
+    local %ENV = %run;
+    my $errfh = gensym;
+    my $pid = open3(undef, my $outfh, $errfh, $^X, $script, @$args);
+    my $stdout = do { local $/; <$outfh> };
+    my $stderr = do { local $/; <$errfh> };
+    close $outfh;
+    close $errfh;
+    waitpid($pid, 0);
+    return ($stdout // '', $stderr // '', $?);
+}
+
 subtest 'PACSecurityConfig honors ASBRU_CFG and the fork default' => sub {
     # PACSecurityConfig resolves $CONFIG_DIR at load time and its default
     # config calls _t() (resolved through main:: in the real launcher), so
@@ -96,6 +116,59 @@ subtest 'PACTLS honors ASBRU_CFG and the fork default' => sub {
        'default: trusted.pem written under ~/.config/asbrux-cm');
     ok(!-e File::Spec->catdir($home2, '.config', 'asbru'),
        'default: shared ~/.config/asbru not created');
+};
+
+subtest 'PACCompatConfig honors ASBRU_CFG and the fork default' => sub {
+    # get_compatibility_config_file() resolves the dir at call time.
+    my $snippet = q{
+        use PACCompatConfig;
+        print PACCompatConfig::get_compatibility_config_file();
+    };
+
+    my $home = tempdir(CLEANUP => 1);
+    my $cfg  = tempdir(CLEANUP => 1);
+    my ($out, $err, $status) = run_perl($snippet, HOME => $home, ASBRU_CFG => $cfg);
+    is($status, 0, 'explicit: subprocess exits cleanly') or diag($err);
+    is($out, File::Spec->catfile($cfg, 'compatibility.yml'),
+       'explicit: path points under ASBRU_CFG');
+
+    my $home2 = tempdir(CLEANUP => 1);
+    my ($out2, $err2, $status2) = run_perl($snippet, HOME => $home2);
+    is($status2, 0, 'default: subprocess exits cleanly') or diag($err2);
+    is($out2, File::Spec->catfile($home2, '.config', 'asbrux-cm', 'compatibility.yml'),
+       'default: path points under ~/.config/asbrux-cm');
+    unlike($out2, qr{/\.config/asbru/}, 'default: path never uses the shared dir');
+};
+
+subtest 'utils/migrate_encryption.pl honors ASBRU_CFG and the fork default' => sub {
+    # With no profile present the utility dies with the resolved paths in
+    # the error message, which proves which directory it inspected.
+    my $script = File::Spec->catfile($root, 'utils', 'migrate_encryption.pl');
+
+    my $home = tempdir(CLEANUP => 1);
+    my $cfg  = tempdir(CLEANUP => 1);
+    my ($out, $err, $status) = run_script($script, undef, HOME => $home, ASBRU_CFG => $cfg);
+    isnt($status, 0, 'explicit: exits non-zero when no profile exists');
+    like($err, qr/\Q$cfg\E/, 'explicit: error mentions the ASBRU_CFG directory');
+    unlike($err, qr/\Q$home\E/, 'explicit: error never mentions the private HOME');
+
+    my $home2 = tempdir(CLEANUP => 1);
+    my ($out2, $err2, $status2) = run_script($script, undef, HOME => $home2);
+    isnt($status2, 0, 'default: exits non-zero when no profile exists');
+    like($err2, qr/\Q$home2\E\/\.config\/asbrux-cm/,
+         'default: error mentions ~/.config/asbrux-cm');
+    unlike($err2, qr/\Q$home2\E\/\.config\/asbru\//,
+           'default: error never mentions the shared dir');
+
+    # --config-file override must keep working after the change.
+    my $home3  = tempdir(CLEANUP => 1);
+    my $cfg3   = tempdir(CLEANUP => 1);
+    my $custom = File::Spec->catfile($cfg3, 'custom.yml');
+    my ($out3, $err3, $status3) =
+        run_script($script, ['--config-file', $custom], HOME => $home3);
+    isnt($status3, 0, 'override: exits non-zero when the custom profile is missing');
+    like($err3, qr/\Q$custom\E/, 'override: error mentions the --config-file path');
+    unlike($err3, qr/\Q$home3\E/, 'override: error never mentions the private HOME');
 };
 
 done_testing();
