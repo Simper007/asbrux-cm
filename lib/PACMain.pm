@@ -907,8 +907,23 @@ sub _initGUI {
         if (defined $d->{'layout previous'} && $d->{'layout previous'} eq 'Compact') { delete $d->{'layout previous'}; $changed = 1; }
         if ($changed) {
             $d->{'migrated from compact'} = 1;
-            $$self{_CFG}{tmp}{changed} = 1; # mark dirty (if auto-save disabled user can save manually)
-            $self->_saveConfiguration(undef, 0) if $d->{'auto save'};
+            if ($d->{'auto save'}) {
+                # Persist the migration right away and keep the session CLEAN:
+                # the save runs with $normal=0, which never clears the live
+                # tmp.changed flag (_saveConfiguration only clears it when
+                # $normal), so leaving it at 1 would make _quitProgram() prompt
+                # "Configuration has changed. Save changes?" on every exit even
+                # though the migration was already written to disk.  If this
+                # save fails, _saveConfiguration() shows its own error dialog
+                # and the legacy keys stay on disk, so the migration simply
+                # runs again on the next start (no silent loss).
+                $self->_saveConfiguration(undef, 0);
+                $$self{_CFG}{tmp}{changed} = 0;
+            } else {
+                # Manual save mode: keep the dirty flag so the user can save
+                # manually (or is prompted on exit) - unchanged semantics.
+                $$self{_CFG}{tmp}{changed} = 1;
+            }
         }
     }
 
