@@ -474,6 +474,10 @@ sub start {
     }
 
     # If this terminal requires a KeePass database file and that we don't have a connection to a KeePass file yet; ask for the database password now
+    # Lazy-crypt: defaults/keepass/password may still be ciphertext in lazy
+    # mode; decrypt the defaults secrets before handing the master password
+    # to KeePass (idempotent; re-encrypted on save).
+    PACCryptStore::decrypt_defaults($$self{_CFG});
     if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG}, $$self{_UUID})) {
         if ($$self{_CFG}{defaults}{keepass}{password}) {
             $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});

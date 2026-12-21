@@ -2714,6 +2714,22 @@ sub _setupCallbacks {
             if (!defined $list) {
                 return 1;
             }
+            # Lazy-crypt: _substCFG() works on raw field values, so when the
+            # list touches encrypted fields (pass, passphrase, expect/send,
+            # hidden-field deletion) the affected environments must be
+            # decrypted first.  Idempotent; the save path re-encrypts the
+            # unmarked plaintext via cipher_pending().
+            if (_bulkListTouchesSecrets($list)) {
+                my %affected;
+                foreach my $parent_uuid (@sel) {
+                    if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
+                        $affected{$_} = 1 for $$self{_GUI}{treeConnections}->_getChildren($parent_uuid, 0, $all);
+                    } else {
+                        $affected{$parent_uuid} = 1;
+                    }
+                }
+                PACCryptStore::decrypt_env($$self{_CFG}, $_) for keys %affected;
+            }
             foreach my $parent_uuid (@sel) {
                 if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
                     foreach my $uuid ($$self{_GUI}{treeConnections}->_getChildren($parent_uuid, 0, $all)) {
@@ -5896,8 +5912,28 @@ sub __exportNodes {
     my $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t('Please, wait while file <b>%s</b> is being exported...'), $file), 0);
     Gtk3::main_iteration() while Gtk3::events_pending();
 
-    # Make a backup of the original CFG
-    my $backup_cfg = dclone($$self{_CFG}{'environments'});
+    # Make a backup of the original CFG (the whole cfg, not just the
+    # environments, so that every mutation below is fully undone)
+    my $backup = dclone($$self{_CFG});
+
+    # Lazy-crypt: _substCFG() needs plaintext when the list touches secret
+    # fields, and the exported file must hold plaintext when the cipher box
+    # is unchecked (legacy parity).  Decrypt the selected nodes and their
+    # children in place first; the backup restore below puts the original
+    # lazy state (ciphertext + _crypt markers) back after the dump.
+    if ((!$cipher) || _bulkListTouchesSecrets($list)) {
+        my %affected;
+        my $collect;
+        $collect = sub {
+            my ($uuid) = @_;
+            return if $affected{$uuid}++;
+            my $env = $$self{_CFG}{'environments'}{$uuid};
+            return unless ref $env eq 'HASH';
+            $collect->($_) for keys %{ $env->{'children'} // {} };
+        };
+        $collect->($_) for @$sel;
+        PACCryptStore::decrypt_env($$self{_CFG}, $_) for keys %affected;
+    }
 
     # Modify the config (_substCFG) based on the provided list (_bulkEdit)
     foreach my $uuid (keys %{ $$self{_CFG}{'environments'} }) {
@@ -5912,8 +5948,15 @@ sub __exportNodes {
     my $cfg = dclone($$self{_COPY}{'data'});
     delete $$self{_COPY}{'data'}{'children'};
 
-    # Restore the original configuration
-    $$self{_CFG}{'environments'} = $backup_cfg;
+    # Lazy-crypt: the exported file must not carry the in-memory _crypt
+    # markers; on import the pasted nodes are re-marked from their content
+    # (mark_all), so stripped ciphertext still round-trips safely.
+    PACCryptStore::strip($cfg);
+
+    # Restore the original configuration (in place: the top-level cfg
+    # hashref keeps its identity; the backup carries the original lazy
+    # state - secret ciphertext plus _crypt markers - back into the cfg)
+    %{ $$self{_CFG} } = %{ $backup };
 
     require YAML;
     if (YAML::DumpFile($file, $cfg)) {
@@ -6021,7 +6064,11 @@ sub __importNodes {
             ++$i;
         }
         $$self{_COPY}{'data'} = {};
-        _decipherCFG($$self{_CFG});
+        # Lazy-crypt: the pasted nodes arrive without _crypt markers (the
+        # export stripped them); re-mark them from their content so a later
+        # save re-encrypts ciphertext instead of double-encrypting it.  No
+        # crypto here - the fields stay encrypted until a consumer needs them.
+        PACCryptStore::mark_all($$self{_CFG});
         $w->destroy();
         _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("File <b>%s</b> succesfully imported:\n<b>%d</b> element(s) added"), $file, $i));
         delete $$self{_CFG}{'__PAC__EXPORTED__'};
@@ -6157,6 +6204,9 @@ sub _bulkEdit {
             my @menu_items;
 
             # Populate with global defined variables
+            # Lazy-crypt: GV values may still be ciphertext in lazy mode;
+            # decrypt them in place (shared cfg) so the menu shows clear text.
+            PACCryptStore::decrypt_global_variables($$self{_CFG});
             my @global_variables_menu;
             foreach my $var (sort { $a cmp $b } keys %{ $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'} }) {
                 my $val = $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}{$var}{'value'};
@@ -6281,6 +6331,9 @@ sub _bulkEdit {
             my @menu_items;
 
             # Populate with global defined variables
+            # Lazy-crypt: GV values may still be ciphertext in lazy mode;
+            # decrypt them in place (shared cfg) so the menu shows clear text.
+            PACCryptStore::decrypt_global_variables($$self{_CFG});
             my @global_variables_menu;
             foreach my $var (sort { $a cmp $b } keys %{ $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'} }) {
                 my $val = $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}{$var}{'value'};
@@ -6384,6 +6437,21 @@ sub _bulkEdit {
 
     $w{data}->destroy();
     return \%list, $w{gui}{rballlevel}->get_active(), $cipher ? $w{gui}{cbCipher}->get_active() : undef;
+}
+
+# Lazy-crypt helper: does a _bulkEdit() list carry a change that touches
+# encrypted fields?  Those are 'pass', 'passphrase', 'EXPECT:expect' and
+# 'EXPECT:send' (hash entries with 'change' set) plus the scalar
+# '__delete_hidden_fields__' flag.  _substCFG() works on raw field values,
+# so the affected environments must be decrypted before substitution.
+sub _bulkListTouchesSecrets {
+    my ($list) = @_;
+    return 0 unless ref $list eq 'HASH';
+    foreach my $key ('pass', 'passphrase', 'EXPECT:expect', 'EXPECT:send') {
+        return 1 if $$list{$key}{'change'};
+    }
+    return 1 if $$list{'__delete_hidden_fields__'};
+    return 0;
 }
 
 sub _setCFGChanged {
