@@ -41,6 +41,7 @@ use POSIX qw (strftime setlocale LC_ALL EINTR WNOHANG);
 use PACConfigData qw(clone_data serialize_data deserialize_data);
 use Storable qw (freeze thaw dclone);
 use PACCryptoCompat;
+use PACCryptStore;
 use PACCompat;
 use PACSafe qw(log_relpath_clean);
 use Socket qw(:all);
@@ -765,6 +766,7 @@ require Exporter;
     _updateSSHToIPv6
     _cipherCFG
     _decipherCFG
+    _decipherDefaults
     _substCFG
     _subst
     _wakeOnLan
@@ -3665,43 +3667,31 @@ sub _updateSSHToIPv6 {
 sub _cipherCFG {
     my $cfg = shift;
 
-    if (!$CIPHER->salt()) {
-        $CIPHER->salt(pack('Q',$SALT));
-    }
-    foreach my $var (keys %{$$cfg{'defaults'}{'global variables'}}) {
-        if ($$cfg{'defaults'}{'global variables'}{$var}{'hidden'} eq '1') {
-            $$cfg{'defaults'}{'global variables'}{$var}{'value'} = $CIPHER->encrypt_hex(encode('UTF-8',$$cfg{'defaults'}{'global variables'}{$var}{'value'}));
-        }
-    }
-    if (defined $$cfg{'defaults'}{'keepass'}) {
-        $$cfg{'defaults'}{'keepass'}{'password'} = $CIPHER->encrypt_hex(encode('UTF-8',$$cfg{'defaults'}{'keepass'}{'password'}));
-    }
-    $$cfg{'defaults'}{'sudo password'} = $CIPHER->encrypt_hex(encode('UTF-8',$$cfg{'defaults'}{'sudo password'}));
+    # Lazy-crypt store (PACCryptStore): encrypt only the secret fields that
+    # are not ciphertext yet.  In the classic eager world the configuration
+    # arrives here fully plaintext, so this encrypts everything - byte for
+    # byte what the old unconditional _cipherCFG did (empty values stay
+    # empty).  In lazy mode the marked ciphertext fields are preserved as-is
+    # and only the fields the user actually touched are re-encrypted, which
+    # is what makes saving a large profile cheap.  Any in-memory '_crypt'
+    # markers are stripped so that none ever reaches disk.
+    PACCryptStore::cipher_pending($cfg);
+    PACCryptStore::strip($cfg);
 
-    foreach my $uuid (keys %{$$cfg{'environments'}}) {
-        if ($uuid =~ /^HASH/go) {
-            delete $$cfg{'environments'}{$uuid};
-            next
-        }
-        elsif ($$cfg{'environments'}{$uuid}{'_is_group'}) {
-            delete $$cfg{'environments'}{$uuid}{'pass'};
-            next;
-        }
-        $$cfg{'environments'}{$uuid}{'pass'} = $CIPHER->encrypt_hex(encode('UTF-8',$$cfg{'environments'}{$uuid}{'pass'}));
-        $$cfg{'environments'}{$uuid}{'passphrase'} = $CIPHER->encrypt_hex(encode('UTF-8',$$cfg{'environments'}{$uuid}{'passphrase'}));
+    return 1;
+}
 
-        foreach my $hash (@{$$cfg{'environments'}{$uuid}{'expect'}}) {
-            if ($$hash{'hidden'} eq '1') {
-                $$hash{'send'} = $CIPHER->encrypt_hex(encode('UTF-8',$$hash{'send'}));
-            }
-        }
+sub _decipherDefaults {
+    my $cfg = shift;
 
-        foreach my $hash (@{$$cfg{'environments'}{$uuid}{'variables'}}) {
-            if ($$hash{'hide'} eq '1') {
-                $$hash{'txt'} = $CIPHER->encrypt_hex(encode('UTF-8',$$hash{'txt'}));
-            }
-        }
-    }
+    # Decrypt just the defaults secrets (sudo password + keepass password),
+    # without the global variables and without the environments.  This is the
+    # defaults half of the _decipherCFG($cfg, $uuid) single-uuid contract,
+    # exposed on its own for callers that only need the defaults.  mark_all()
+    # first so the marker-aware decryption also works on a configuration that
+    # arrived without markers (e.g. straight from disk or after _cipherCFG).
+    PACCryptStore::mark_all($cfg);
+    PACCryptStore::decrypt_defaults($cfg);
 
     return 1;
 }
@@ -3710,53 +3700,30 @@ sub _decipherCFG {
     my $cfg = shift;
     my $single_uuid = shift // 0;
 
-    if (!$CIPHER->salt()) {
-        $CIPHER->salt(pack('Q',$SALT));
-    }
-    if (! $single_uuid) {
-        foreach my $var (keys %{$$cfg{'defaults'}{'global variables'}}) {
-            if ($$cfg{'defaults'}{'global variables'}{$var}{'hidden'} eq '1') {
-                eval {
-                    $$cfg{'defaults'}{'global variables'}{$var}{'value'} = decode('UTF-8',$CIPHER->decrypt_hex($$cfg{'defaults'}{'global variables'}{$var}{'value'}));
-                };
-            }
-        }
-    }
+    # Lazy-crypt store (PACCryptStore).  mark_all() tags every ciphertext
+    # field (content-driven, no crypto) so the marker-aware decryption below
+    # also works on a configuration that arrived without markers - e.g. a
+    # config loaded straight from disk, or one that _cipherCFG just stripped.
+    # Decryption then happens per field; a field that fails to decrypt keeps
+    # its ciphertext (and an ERROR is logged) instead of being silently wiped
+    # to '' the way the old eval-based code did.
+    PACCryptStore::mark_all($cfg);
 
-    if (defined $$cfg{'defaults'}{'keepass'}) {
-        eval {
-            $$cfg{'defaults'}{'keepass'}{'password'} = decode('UTF-8',$CIPHER->decrypt_hex($$cfg{'defaults'}{'keepass'}{'password'}));
-        };
-    }
-    eval {
-        $$cfg{'defaults'}{'sudo password'} = decode('UTF-8',$CIPHER->decrypt_hex($$cfg{'defaults'}{'sudo password'}));
-    };
+    # Defaults: sudo + keepass passwords.  The single-uuid contract always
+    # decrypts these, so this runs regardless of $single_uuid.
+    PACCryptStore::decrypt_defaults($cfg);
 
-    foreach my $uuid (keys %{$$cfg{'environments'}}) {
-        if (($single_uuid) && ($single_uuid ne $uuid)) {
-            next;
-        }
+    # Global variables are only decrypted on a full decipher (legacy contract:
+    # the single-uuid path leaves them encrypted).
+    PACCryptStore::decrypt_global_variables($cfg) unless $single_uuid;
 
-        if ($$cfg{'environments'}{$uuid}{'_is_group'}) {
-            delete $$cfg{'environments'}{$uuid}{'pass'};
-            next;
-        }
-        eval {$$cfg{'environments'}{$uuid}{'pass'} = decode('UTF-8',$CIPHER->decrypt_hex($$cfg{'environments'}{$uuid}{'pass'}));};
-        eval {$$cfg{'environments'}{$uuid}{'passphrase'} = decode('UTF-8',$CIPHER->decrypt_hex($$cfg{'environments'}{$uuid}{'passphrase'}));};
-
-        foreach my $hash (@{$$cfg{'environments'}{$uuid}{'expect'}}) {
-            if ($$hash{'hidden'} eq '1') {
-                eval {
-                    $$hash{'send'} = $CIPHER->decrypt_hex(encode('UTF-8',$$hash{'send'}));
-                };
-            }
-        }
-
-        foreach my $hash (@{$$cfg{'environments'}{$uuid}{'variables'}}) {
-            if ($$hash{'hide'} eq '1') {
-                eval {
-                    $$hash{'txt'} = $CIPHER->decrypt_hex(encode('UTF-8',$$hash{'txt'}));
-                };
+    if ($single_uuid) {
+        PACCryptStore::decrypt_env($cfg, $single_uuid);
+    } else {
+        my $envs = $cfg->{'environments'};
+        if (ref $envs eq 'HASH') {
+            foreach my $uuid (keys %$envs) {
+                PACCryptStore::decrypt_env($cfg, $uuid);
             }
         }
     }
@@ -5318,11 +5285,28 @@ Pending
 
 =head2 sub _cipherCFG
 
-Pending
+Encrypt the secret fields of a configuration before it is written to disk.
+Delegates to L<PACCryptStore/CIPHER_PENDING>: only fields that are not
+ciphertext yet are encrypted, and any in-memory C<_crypt> markers are
+stripped so none reach disk.  On a fully plaintext configuration (the
+classic eager path) this is equivalent to the old unconditional ciphering.
+
+=head2 sub _decipherDefaults
+
+Decrypt only the defaults secrets (sudo password and keepass password),
+without the global variables or the environments.  The defaults half of the
+single-uuid L</_decipherCFG> contract, exposed for callers that need just
+the defaults.
 
 =head2 sub _decipherCFG
 
-Pending
+Decrypt the secret fields of a configuration after it is read.  Delegates to
+L<PACCryptStore>: C<mark_all> tags the ciphertext fields first, then the
+requested scope is decrypted on demand.  With a C<$single_uuid> argument only
+that connection's secrets (plus the defaults sudo/keepass passwords) are
+decrypted; global variables are only decrypted on a full decipher.  A field
+that fails to decrypt keeps its ciphertext and logs an ERROR instead of being
+wiped to an empty string.
 
 =head2 sub _substCFG
 
