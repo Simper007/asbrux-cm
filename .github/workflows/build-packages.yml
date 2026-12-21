@@ -68,10 +68,11 @@ jobs:
 
       - name: Verify RPM payload compressor
         run: |
-          # rpm 6 on the runner defaults to a zstd payload (and a header
-          # format) that rpm 4.13 on ALT p10/p11 cannot read; the specs pin
-          # gzip. Enforce the output contract so runner or toolchain drift
-          # cannot silently ship an uninstallable package again.
+          # rpm 6 on the runner defaults to a zstd payload and a new header
+          # layout that rpm 4.13 on ALT p10/p11 cannot read; the specs pin
+          # gzip here and the legacy header in the next step. Enforce both so
+          # runner or toolchain drift cannot silently ship an uninstallable
+          # package again.
           rpm --version
           fail=0
           checked=0
@@ -85,6 +86,61 @@ jobs:
             echo "$r: compressor=${comp:-QUERY_FAILED} flags=${flags:-QUERY_FAILED}"
             if [ "$comp" != gzip ] || [ "$flags" != 9 ]; then
               echo "::error::payload contract violated for $r (need gzip 9)"
+              fail=1
+            fi
+          done
+          if [ "$checked" -eq 0 ]; then
+            echo "::error::no RPM files found to verify (build outputs missing?)"
+            exit 1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Verify RPM header format
+        run: |
+          # rpm 6 defaults to a new header layout (_rpmformat 6) that rpm 4.13
+          # on ALT p10/p11 cannot read; the specs pin the legacy fmt4 header.
+          # Build a tiny fmt4 reference package with the same rpm and require
+          # every shipped RPM to carry the same signature-header fingerprint
+          # (the 16 bytes right after the 96-byte lead; content-independent),
+          # so a dropped or mis-parsed _rpmformat pin fails the build loudly
+          # instead of shipping a package old rpm cannot open.
+          fail=0
+          checked=0
+          refdir=$(mktemp -d)
+          mkdir -p "$refdir"/{BUILD,RPMS,SOURCES,SPECS,BUILDROOT}
+          cat > "$refdir/SPECS/ref.spec" <<'EOF'
+          Name:           hdr-ref
+          Version:        1.0
+          Release:        1
+          Summary:        Header format reference
+          License:        GPL
+          %description
+          Reference package for the CI header-format check.
+          %install
+          mkdir -p %{buildroot}%{_bindir}
+          echo ref > %{buildroot}%{_bindir}/ref
+          %files
+          %{_bindir}/ref
+          EOF
+          if ! rpmbuild --quiet --define "_topdir $refdir" --define '_rpmformat 4' \
+            -bb "$refdir/SPECS/ref.spec" >"$refdir/build.log" 2>&1; then
+            echo "::error::header reference build failed"
+            tail -20 "$refdir/build.log"
+            exit 1
+          fi
+          ref=$(ls "$refdir"/RPMS/*/*.rpm | head -1)
+          ref_fp=$(od -A n -t x1 -j 96 -N 16 "$ref" | tr -d ' \n')
+          rm -rf "$refdir"
+          echo "fmt4 reference fingerprint: $ref_fp"
+          for r in dist/rpm/build/RPMS/*/*.rpm dist/alt/build/RPMS/*/*.rpm; do
+            [ -e "$r" ] || continue
+            checked=$((checked + 1))
+            fp=$(od -A n -t x1 -j 96 -N 16 "$r" | tr -d ' \n') || fp=""
+            echo "$r: sig-header fingerprint ${fp:-READ_FAILED}"
+            if [ "$fp" != "$ref_fp" ]; then
+              echo "::error::header format contract violated for $r (need the fmt4 fingerprint $ref_fp, got ${fp:-unreadable})"
               fail=1
             fi
           done
