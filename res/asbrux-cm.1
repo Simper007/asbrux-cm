@@ -75,6 +75,8 @@ AsbruX Connection Manager is licensed under the GNU General Public License versi
  display the application version and exit
 .IP --config-dir=path
  absolute '/path' or relative 'path' to ~/.config for AsbruX configuration files
+.IP --fresh-profile
+ start with a clean profile; skip the one-time copy from the old ~/.config/asbru
 .IP --temp-dir=path
  path to store temporary socket files (default is the system temporary directory)
 .IP --no-backup
@@ -108,14 +110,18 @@ AsbruX Connection Manager is licensed under the GNU General Public License versi
 .IP --verbose
  display more debugging information
 .SH FILES
-.I ~/.config/asbru/
+.I ~/.config/asbrux-cm/
 .RS
-Per user configuration directory, shared with the original project: the
-configuration is stored in
+Per user configuration directory (default since 1.0.1; the fork no longer
+shares the original project's directory). The configuration is stored in
 .I asbru.yml
 and the frozen copy
 .IR asbru.nfreeze ,
 with subdirectories for backups, scripts, screenshots and session logs.
+On first start with a pre-split profile the application offers to copy it
+into the new directory; the old directory (~/.config/asbru) is never moved,
+modified or deleted. Pass --fresh-profile (or set ASBRU_MIGRATE=0) to skip
+that prompt.
 .SH "ENVIRONMENT"
 Uses next Gnome's configuration paths:
 .IP
