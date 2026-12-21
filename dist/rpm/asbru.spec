@@ -3,7 +3,9 @@
 %{!?_release:%global _release 2}
 # Legacy-compatible output format: rpm 6 defaults to a zstd payload plus a
 # header format that rpm 4.11 (el7) and rpm 4.13 (ALT p10/p11) cannot read.
-# Pin gzip and the pre-6 header format; on rpm < 6 both defines are no-ops.
+# _binary_payload forces gzip on every rpmbuild (older rpmbuild already
+# defaulted to gzip); _rpmformat 4 selects the pre-6 header format and is
+# ignored by rpm versions that do not know the macro.
 %define _binary_payload w9.gzdio
 %define _rpmformat 4
 
