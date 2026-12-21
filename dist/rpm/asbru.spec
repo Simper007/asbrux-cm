@@ -1,6 +1,11 @@
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
 %{!?_version:%global _version 1.0.0}
-%{!?_release:%global _release 1}
+%{!?_release:%global _release 2}
+# Legacy-compatible output format: rpm 6 defaults to a zstd payload plus a
+# header format that rpm 4.11 (el7) and rpm 4.13 (ALT p10/p11) cannot read.
+# Pin gzip and the pre-6 header format; on rpm < 6 both defines are no-ops.
+%define _binary_payload w9.gzdio
+%define _rpmformat 4
 
 Name:       asbrux-cm
 Version:    %{_version}
@@ -185,6 +190,11 @@ fi
 
 
 %changelog
+* Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-2
+- Force gzip payload and legacy header format (rpmformat 4) so the package
+  installs on el7-era rpm readers (4.11) as well as rpm 4.13/4.14 and 6.x;
+  modern rpmbuild defaults to a zstd payload that these older readers reject
+- Scriptlets made POSIX-sh safe (>/dev/null 2>&1 instead of &>)
 * Fri Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0
 - First release of AsbruX Connection Manager, a fork of Asbru CM 6.4.1
   targeting Alt Linux 11.4 KDE Plasma (GTK 3, VTE 2.91, XWayland)
