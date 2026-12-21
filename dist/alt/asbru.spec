@@ -1,16 +1,23 @@
-# AsbruX Connection Manager — ALT Linux (p11) package spec.
+# AsbruX Connection Manager — ALT Linux (p10/p11) package spec.
 #
 # STATUS: not tested on an ALT Linux system yet (no ALT build environment
 # was available while preparing 1.0.0). All dependency package names below
-# were verified against the p11/branch package listings on ftp.altlinux.org
-# on 2026-12-18; pure-Perl modules live in the noarch repository, XS/compiled
-# ones in x86_64, and both are pulled in by name.
+# were verified against the p10 and p11 branch package listings on
+# ftp.altlinux.org (x86_64 + noarch) on 2026-12-21; pure-Perl modules live
+# in the noarch repository, XS/compiled ones in x86_64, and both are pulled
+# in by name. The payload is forced to gzip below: rpm 4.13 on p10/p11
+# cannot read the zstd payload that modern rpmbuild enables by default.
 #
 # Build a smoke package with dist/alt/build_alt.sh (plain rpmbuild) or feed
 # this spec through the regular ALT gear/hasher workflow.
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
 %{!?_version:%global _version 1.0.0}
-%{!?_release:%global _release alt1}
+%{!?_release:%global _release alt2}
+# rpm 4.13 (ALT p10/p11) cannot read a zstd payload, which modern rpmbuild
+# (6.x) enables by default; pin the conservative gzip codec so one package
+# installs on both ALT 10 and 11. Verified: rpm 4.13.0.2 rejects the zstd
+# build with "cpio: Bad magic" and installs this gzip build cleanly.
+%define _binary_payload w9.gzdio
 
 Name:       asbrux-cm
 Version:    %{_version}
@@ -21,7 +28,7 @@ URL:        https://github.com/Simper007/asbrux-cm
 Source0:    asbrux-cm-%{_version}.tar.gz
 BuildArch:  noarch
 # ALT's rpm does not resolve perl(...) virtual provides for us, so the
-# dependencies below are real ALT package names (verified in p11/branch).
+# dependencies below are real ALT package names (verified in p10 and p11).
 Autoreq:    no
 
 # --- Perl runtime -----------------------------------------------------------
@@ -185,6 +192,12 @@ fi
 
 
 %changelog
+* Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt2
+- Принудительный gzip-payload (%define _binary_payload w9.gzdio): rpm 4.13
+  в ALT p10/p11 не читает zstd, который современный rpmbuild включает по
+  умолчанию, — один пакет теперь устанавливается и на ALT 10, и на ALT 11.
+- Зависимости сверены по листингам p10 и p11 (x86_64 + noarch) 2026-12-21.
+- Скриптлеты приведены к POSIX-sh (>/dev/null 2>&1 вместо &>).
 * Fri Dec 18 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt1
 - Первая версия AsbruX Connection Manager 1.0.0: независимое ответвление
   Asbru CM 6.4.1 с целевой платформой ALT Linux 11.4 (KDE Plasma,
