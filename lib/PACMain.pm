@@ -4536,7 +4536,38 @@ sub _saveConfiguration {
     }
     my $sc_t1 = Time::HiRes::time();
     # Do not keep passwords in plain text in the configuration
-    _cipherCFG($save_cfg);
+    # Lazy-crypt: encrypting a large profile field by field (PBKDF2 per
+    # field) can take a noticeable while - e.g. right after a bulk edit
+    # decrypted hundreds of secrets, or on the eager ASBRU_LAZY_DECRYPT=0
+    # path.  Show the shared progress dialog when more than a couple of
+    # dozen fields are still pending, so the save reads as visible work
+    # instead of a hung window.  The dialog is best effort: any failure
+    # (missing Gtk3 bindings, user dismissing it) falls back to the plain
+    # ciphering below, which is idempotent - already encrypted fields keep
+    # their marker and are skipped, so the saved copy always ends up fully
+    # encrypted.  Dismissing the dialog only stops the GUI updates; the
+    # encryption still runs to completion to keep the save consistent.
+    my $sc_pending = PACCryptStore::pending_count($save_cfg);
+    my $sc_dialoged = 0;
+    if ($sc_pending > 20) {
+        my $sc_title = sprintf(_t('%s (v%s) : Saving configuration'), $APPNAME, $APPVERSION);
+        my $sc_msg = _t('Encrypting connection secrets...');
+        my $sc_dismissed = 0;
+        $sc_dialoged = eval {
+            $sc_dismissed = 1
+                unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, '0/' . $sc_pending);
+            _cipherCFG($save_cfg, progress => sub {
+                my ($done, $total) = @_;
+                return if $sc_dismissed;
+                $sc_dismissed = 1
+                    unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, "$done/$total");
+            }, chunk => 5);
+            _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg) unless $sc_dismissed;
+            1;
+        };
+        warn "WARN: save progress dialog failed: $@" if $@;
+    }
+    _cipherCFG($save_cfg) unless $sc_dialoged;
     my $sc_t2 = Time::HiRes::time();
     # Store the configuration on disk atomically (temp file + fsync + 0600 +
     # rename), so a failure cannot truncate the working file. After the

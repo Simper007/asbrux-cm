@@ -3666,6 +3666,7 @@ sub _updateSSHToIPv6 {
 
 sub _cipherCFG {
     my $cfg = shift;
+    my %opt = @_;
 
     # Lazy-crypt store (PACCryptStore): encrypt only the secret fields that
     # are not ciphertext yet.  In the classic eager world the configuration
@@ -3675,7 +3676,10 @@ sub _cipherCFG {
     # and only the fields the user actually touched are re-encrypted, which
     # is what makes saving a large profile cheap.  Any in-memory '_crypt'
     # markers are stripped so that none ever reaches disk.
-    PACCryptStore::cipher_pending($cfg);
+    # Optional 'progress'/'chunk' options are passed through to
+    # cipher_pending() so callers can drive a progress dialog for large
+    # profiles (see PACMain::_saveConfiguration).
+    PACCryptStore::cipher_pending($cfg, %opt);
     PACCryptStore::strip($cfg);
 
     return 1;
@@ -5309,6 +5313,9 @@ Delegates to L<PACCryptStore/CIPHER_PENDING>: only fields that are not
 ciphertext yet are encrypted, and any in-memory C<_crypt> markers are
 stripped so none reach disk.  On a fully plaintext configuration (the
 classic eager path) this is equivalent to the old unconditional ciphering.
+Accepts optional C<progress> (callback) and C<chunk> options, passed
+through to CIPHER_PENDING, so callers can drive a progress dialog for
+large profiles.
 
 =head2 sub _decipherDefaults
 
