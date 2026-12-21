@@ -62,7 +62,7 @@ t/protocols/test_all_methods_e2e.sh vnc rdesktop
 WAIT=15 t/protocols/test_all_methods_e2e.sh    # slower machines
 ```
 
-`test_all_methods_e2e.sh` copies `~/.config/asbru` to a temporary directory, so
+`test_all_methods_e2e.sh` copies `~/.config/asbrux-cm` to a temporary directory, so
 the real configuration is not modified. It needs a display (X11 or Xwayland),
 `python3` and `dbus-launch`; each run uses its own D-Bus session, so an already
 running AsbruX instance does not block the test. Use

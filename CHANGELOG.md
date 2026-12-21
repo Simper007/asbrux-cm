@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Default configuration directory is now `~/.config/asbrux-cm`, so the fork no
+  longer shares `~/.config/asbru` with upstream asbru-cm. On first start with a
+  pre-split profile the app offers to copy it into the new directory (the old
+  directory is never moved, modified or deleted); `--fresh-profile` (or
+  `ASBRU_MIGRATE=0`) skips the prompt. `ASBRU_CFG`, `--config-dir`, the `PAC*`
+  names and the gettext domain `asbru-cm` are unchanged.
 - RDP method tabs (xfreerdp and rdesktop) now pre-fill a default disk
   redirect in the editor: the `~/RDP` folder, shared under the current user
   name (truncated to 8 characters, the RDP share-name limit). The folder is

@@ -16,7 +16,7 @@
 #   t/protocols/test_all_methods_e2e.sh [method ...]
 #
 # Environment:
-#   ASBRU_SOURCE_CONFIG   config dir to copy (default: ~/.config/asbru)
+#   ASBRU_SOURCE_CONFIG   config dir to copy (default: ~/.config/asbrux-cm)
 #   WAIT                  seconds to wait for each connection (default: 12)
 #   ASBRU_TEST_DIR        keep the work directory at this path
 #   KEEP=1                do not delete the work directory on exit
@@ -25,7 +25,7 @@
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-SOURCE_CONFIG=${ASBRU_SOURCE_CONFIG:-$HOME/.config/asbru}
+SOURCE_CONFIG=${ASBRU_SOURCE_CONFIG:-$HOME/.config/asbrux-cm}
 WAIT=${WAIT:-12}
 REQUESTED="$*"
 
