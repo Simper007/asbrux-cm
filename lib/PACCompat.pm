@@ -166,6 +166,7 @@ our @EXPORT = qw(
     load_and_apply_css_file
     get_theme_info
     prefers_dark_theme
+    theme_supports_dark_variant
     monitor_theme_changes
     set_widget_css_class
     remove_widget_css_class
@@ -863,6 +864,131 @@ sub get_theme_preference {
     my $prefer_dark = $settings->get_property('gtk-application-prefer-dark-theme') || 0;
     
     return ($theme_name, $prefer_dark);
+}
+
+###################################################################
+# Dark variant capability of a GTK theme
+###################################################################
+
+# Strict whitelist validation of a theme name before it is used to build a
+# filesystem path: no separators, no parent traversal, no hidden names, no
+# NUL bytes, max 128 chars.  Returns 1/0.
+sub _themeNameIsSafe {
+    my ($name) = @_;
+
+    return 0 unless defined $name;
+    return 0 if $name eq '';
+    return 0 if length($name) > 128;
+    return 0 if $name =~ m{[/\\\0]};
+    return 0 if $name =~ /\.\./;
+    return 0 if $name =~ /^\./;
+    return 0 unless $name =~ /^[A-Za-z0-9][A-Za-z0-9 ._+-]*$/;
+    return 1;
+}
+
+# Standard GTK3 theme search directories in priority order (user dirs first,
+# then the bundle prefix, then the system data dirs).
+sub _systemThemeSearchDirs {
+    my @dirs;
+
+    my $xdg_data_home = $ENV{XDG_DATA_HOME};
+    if (!defined $xdg_data_home || $xdg_data_home eq '') {
+        $xdg_data_home = (defined $ENV{HOME} && $ENV{HOME} ne '')
+            ? "$ENV{HOME}/.local/share" : '';
+    }
+    push @dirs, "$xdg_data_home/themes" if $xdg_data_home ne '';
+
+    push @dirs, "$ENV{HOME}/.themes"
+        if defined $ENV{HOME} && $ENV{HOME} ne '';
+
+    push @dirs, "$ENV{GTK_DATA_PREFIX}/share/themes"
+        if defined $ENV{GTK_DATA_PREFIX} && $ENV{GTK_DATA_PREFIX} ne '';
+
+    my $xdg_data_dirs = $ENV{XDG_DATA_DIRS};
+    $xdg_data_dirs = '/usr/local/share:/usr/share'
+        if !defined $xdg_data_dirs || $xdg_data_dirs eq '';
+    for my $base (split /:/, $xdg_data_dirs) {
+        next if $base eq '';
+        push @dirs, "$base/themes";
+    }
+
+    return @dirs;
+}
+
+# Can the active GTK theme actually render a dark variant?
+#
+# GTK3 only honours gtk-application-prefer-dark-theme when the active theme
+# ships a gtk-dark.css next to gtk.css; without that file the theme stays
+# light no matter what the desktop prefers.  This is the difference between
+# "the system wants dark" and "the theme can draw dark" - follow-system mode
+# needs the second one to keep window chrome, tree and icons consistent.
+#
+# Arguments:
+#   name    - active theme name (e.g. from GtkSettings / gsettings)
+#   gtk_env - $ENV{GTK_THEME}; overrides name when set
+#   dirs    - optional arrayref of theme root directories (unit tests);
+#             defaults to the standard GTK3 search path
+#
+# Returns 1/0 in scalar context; in list context ($capable, $reason) where
+# $reason is one of: variant-dark, variant-light, name-dark, name-light,
+# gtk-dark.css, no-gtk-dark.css, theme-not-found, invalid-name.
+# Pure: only -d/-f checks, no GTK and no external commands.
+sub theme_supports_dark_variant {
+    my (%args) = @_;
+    my $list = wantarray;
+
+    my $raw = (defined $args{gtk_env} && $args{gtk_env} ne '')
+        ? $args{gtk_env}
+        : $args{name};
+
+    my $reject = sub {
+        my ($reason) = @_;
+        warn "WARN: PACCompat: invalid theme name '$raw' ($reason)\n"
+            if $ENV{ASBRU_DEBUG} && $reason eq 'invalid-name';
+        return $list ? (0, $reason) : 0;
+    };
+
+    return $reject->('invalid-name') unless defined $raw && $raw ne '';
+
+    # "Theme" or "Theme:variant" - more than one colon is not a theme spec.
+    my @parts = split /:/, $raw, -1;
+    return $reject->('invalid-name') if @parts > 2;
+    my ($base, $variant) = @parts;
+
+    # Validate before any path is built from the name.
+    return $reject->('invalid-name') unless _themeNameIsSafe($base);
+    return $reject->('invalid-name')
+        if defined $variant && $variant ne '' && !_themeNameIsSafe($variant);
+
+    # Explicit variant wins over everything else.
+    if (defined $variant && $variant ne '') {
+        return $list ? (1, 'variant-dark') : 1 if lc($variant) eq 'dark';
+        return $list ? (0, 'variant-light') : 0 if lc($variant) eq 'light';
+    }
+
+    # Theme name carries dark/light.
+    return $list ? (1, 'name-dark') : 1 if $base =~ /dark/i;
+    return $list ? (0, 'name-light') : 0 if $base =~ /light/i;
+
+    # File check: the first version directory (newest first) that ships
+    # gtk.css decides; a dark file from an older version directory does not
+    # count, mirroring how GTK resolves the theme's own CSS.
+    my @dirs = $args{dirs} ? @{ $args{dirs} } : _systemThemeSearchDirs();
+    for my $dir (@dirs) {
+        next unless defined $dir && $dir ne '';
+        my $theme_dir = "$dir/$base";
+        next unless -d $theme_dir;
+        for my $ver (qw(gtk-3.24 gtk-3.22 gtk-3.20 gtk-3.0)) {
+            my $ver_dir = "$theme_dir/$ver";
+            next unless -d $ver_dir;
+            next unless -f "$ver_dir/gtk.css";
+            return $list ? (1, 'gtk-dark.css') : 1 if -f "$ver_dir/gtk-dark.css";
+            return $list ? (0, 'no-gtk-dark.css') : 0;
+        }
+    }
+
+    # Theme or its gtk.css not found anywhere: conservatively light.
+    return $list ? (0, 'theme-not-found') : 0;
 }
 
 # Enhanced theme detection function for task 3.2
