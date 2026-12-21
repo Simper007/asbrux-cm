@@ -12,15 +12,18 @@
 # this spec through the regular ALT gear/hasher workflow.
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
 %{!?_version:%global _version 1.0.0}
-%{!?_release:%global _release alt2}
-# rpm 4.13 (ALT p10/p11) cannot read a zstd payload, which modern rpmbuild
-# (6.x) enables by default; pin the conservative gzip codec so one package
-# installs on both ALT 10 and 11. Verified: rpm 4.13.0.2 rejects the zstd
-# build with "cpio: Bad magic" and installs this gzip build cleanly.
-# Warning: do not repeat the _binary_payload directive inside the changelog
-# section, and keep macro-definition tokens out of comments as well; rpm 6
-# re-reads a macro definition found in either place and mis-parses it.
+%{!?_release:%global _release alt3}
+# Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
+# 6 — a new header layout plus a zstd payload. rpm 4.11/4.13 on ALT p10/p11
+# cannot read that header: rpm 4.11.3 fails with "cpio: Bad magic" and the ALT
+# 4.13.0.1 build segfaults, while libarchive-based file managers report the
+# package as corrupt. Pin the pre-6 header (_rpmformat 4) and the gzip codec
+# so one package installs on ALT 10 and 11 and opens everywhere. Both defines
+# are ignored by rpm versions that do not know the macro.
+# Warning: keep macro-definition tokens out of comments and the changelog;
+# rpm 6 re-reads a definition found in either place and mis-parses it.
 %define _binary_payload w9.gzdio
+%define _rpmformat 4
 
 Name:       asbrux-cm
 Version:    %{_version}
@@ -195,6 +198,13 @@ fi
 
 
 %changelog
+* Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt3
+- Легаси-формат заголовка пакета (_rpmformat 4): rpmbuild 6.x по умолчанию
+  пишет новый формат заголовка, который rpm 4.13 в ALT p10/p11 не читает —
+  установка падает с ошибкой сегментирования, а файловые менеджеры на
+  libarchive считают пакет битым. Теперь один пакет ставится и на ALT 10,
+  и на ALT 11, и открывается любым архиватором.
+- gzip-payload сохранён (как в alt2).
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt2
 - Принудительный gzip-payload: rpm 4.13 в ALT p10/p11 не читает zstd,
   который современный rpmbuild включает по умолчанию, — один пакет теперь
