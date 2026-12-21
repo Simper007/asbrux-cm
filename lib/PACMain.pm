@@ -58,6 +58,7 @@ use Data::UUID;
 use POSIX ":sys_wait_h";
 use POSIX qw (strftime);
 use Scalar::Util qw(blessed refaddr);
+use Time::HiRes ();  # ms-precision stamps for the DIAG startup/save profile
 use PACCryptoCompat;
 use SortedTreeStore;
 use PACVte;  # Modern VTE compatibility layer
@@ -323,7 +324,7 @@ sub new {
 
     # Show splash-screen while loading
     PACUtils::_splash(1, PACUtils::emoji('🚀 ') . sprintf(_t('Starting %s (v%s)...'), $PACUtils::APPNAME, $PACUtils::APPVERSION) . PACUtils::emoji(' ✨'), ++$PAC_START_PROGRESS, $PAC_START_TOTAL);
-    $self->{_START_TS} = time;
+    $self->{_START_TS} = Time::HiRes::time();
     $self->{_PROFILE} = [];
     push @{$self->{_PROFILE}}, sprintf('[%0.3f] start:new()', 0.0);
 
@@ -354,13 +355,13 @@ sub new {
 
     # Read the config/connections file...
     PACUtils::_splash(1, PACUtils::emoji('📖 ') . _t('Reading config...'), ++$PAC_START_PROGRESS, $PAC_START_TOTAL);
-    my $t0 = time; _readConfiguration($self); my $dt = time - $t0; push @{$self->{_PROFILE}}, sprintf('[%0.3f] config loaded', $dt);
+    my $t0 = Time::HiRes::time(); _readConfiguration($self); my $dt = Time::HiRes::time() - $t0; push @{$self->{_PROFILE}}, sprintf('[%0.3f] config loaded', $dt);
 
     # Set conflictive layout options as early as possible
-    my $t1=time; _setSafeLayoutOptions($self,$$self{_CFG}{'defaults'}{'layout'}); push @{$self->{_PROFILE}}, sprintf('[%0.3f] safe layout options', time-$t1);
+    my $t1 = Time::HiRes::time(); _setSafeLayoutOptions($self,$$self{_CFG}{'defaults'}{'layout'}); push @{$self->{_PROFILE}}, sprintf('[%0.3f] safe layout options', Time::HiRes::time() - $t1);
 
     # Test Vte Capabilities
-    my $t2=time; _setVteCapabilities($self); push @{$self->{_PROFILE}}, sprintf('[%0.3f] vte capabilities', time-$t2);
+    my $t2 = Time::HiRes::time(); _setVteCapabilities($self); push @{$self->{_PROFILE}}, sprintf('[%0.3f] vte capabilities', Time::HiRes::time() - $t2);
 
     # If VTE missing, enforce safe transparency defaults to avoid UI glitches
     if (!$$self{_Vte}) {
@@ -688,7 +689,7 @@ sub new {
     bless($self, $class);
 
     if ($$self{_VERBOSE} && $self->{_START_TS}) {
-        my $elapsed = time - $self->{_START_TS};
+        my $elapsed = Time::HiRes::time() - $self->{_START_TS};
         push @{$self->{_PROFILE}}, sprintf('[%0.3f] total initialization', $elapsed);
         print STDERR "DIAG: Startup profile summary -> " . join(' | ', @{$self->{_PROFILE}}) . "\n";
     }
@@ -4496,6 +4497,7 @@ sub _saveConfiguration {
     # ciphered form must exist only in what goes to disk: with the live
     # configuration untouched, a failure anywhere below can never leave
     # $$self{_CFG} ciphered or half-normalised - the copy is simply dropped.
+    my $sc_t0 = Time::HiRes::time();
     my $save_cfg = dclone($cfg);
 
     # Preserve new custom keys that _cfgSanityCheck does not yet whitelist
@@ -4515,13 +4517,20 @@ sub _saveConfiguration {
         $save_cfg->{'defaults'}{'system icon theme override'} = $pre_override_save;
         print STDERR "DEBUG: Re-added system icon theme override during save: $pre_override_save\n" if $ENV{ASBRU_DEBUG};
     }
+    my $sc_t1 = Time::HiRes::time();
     # Do not keep passwords in plain text in the configuration
     _cipherCFG($save_cfg);
+    my $sc_t2 = Time::HiRes::time();
     # Store the configuration on disk atomically (temp file + fsync + 0600 +
     # rename), so a failure cannot truncate the working file. After the
     # primitive returns (0, $err) the $! is not a reliable diagnosis, so the
     # error string is reported instead.
     my ($saved, $save_err) = PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE);
+    my $sc_t3 = Time::HiRes::time();
+    print STDERR sprintf(
+        "DIAG: save internals: copy+sanity=%.3fs cipher=%.3fs nstore=%.3fs\n",
+        $sc_t1 - $sc_t0, $sc_t2 - $sc_t1, $sc_t3 - $sc_t2
+    ) if $$self{_VERBOSE} || $ENV{ASBRU_CRYPT_PROFILE};
     unless ($saved) {
         _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s"), $CFG_FILE_NFREEZE, $save_err));
         # The changed flag stays set: the user is prompted again on exit
@@ -4571,6 +4580,11 @@ sub _saveConfiguration {
 sub _readConfiguration {
     my $self = shift;
     my $splash = shift // 1;
+
+    # Stage stamps for the DIAG profile (ms precision), printed at the end of
+    # the sub under --verbose or ASBRU_CRYPT_PROFILE.  Numbers only, never
+    # values, so no secret can leak through them.
+    my $rc_t0 = Time::HiRes::time();
 
     my $continue = 1;
 
@@ -4697,6 +4711,7 @@ sub _readConfiguration {
     # Make some sanity checks
     $splash and PACUtils::_splash(1, PACUtils::emoji('🔍 ') . sprintf(_t('%s (v%s): Checking config...'), $APPNAME, $APPVERSION), 4, 5);
     my $pre_override = $$self{_CFG}{'defaults'}{'system icon theme override'};
+    my $rc_t1 = Time::HiRes::time();
     _cfgSanityCheck($$self{_CFG});
     # Restore system icon theme override if sanity check discarded it (allow new key persistence)
     if (defined $pre_override && !defined $$self{_CFG}{'defaults'}{'system icon theme override'}) {
@@ -4704,7 +4719,13 @@ sub _readConfiguration {
         print STDERR "DEBUG: Restored system icon theme override after sanity check: $pre_override\n" if $ENV{ASBRU_DEBUG};
     }
     print STDERR "DEBUG: Loaded system icon theme override='" . (defined $$self{_CFG}{'defaults'}{'system icon theme override'} ? $$self{_CFG}{'defaults'}{'system icon theme override'} : '') . "' theme='" . ($$self{_CFG}{'defaults'}{'theme'} // '') . "'\n" if $ENV{ASBRU_DEBUG};
+    my $rc_t2 = Time::HiRes::time();
     _decipherCFG($$self{_CFG});
+    my $rc_t3 = Time::HiRes::time();
+    print STDERR sprintf(
+        "DIAG: config load internals: load=%.3fs sanity=%.3fs cipher=%.3fs\n",
+        $rc_t1 - $rc_t0, $rc_t2 - $rc_t1, $rc_t3 - $rc_t2
+    ) if $$self{_VERBOSE} || $ENV{ASBRU_CRYPT_PROFILE};
 
     $$self{_CFG}{'defaults'}{'layout'} = defined $$self{_CFG}{'defaults'}{'layout'} ? $$self{_CFG}{'defaults'}{'layout'} : 'Traditional';
     return 1;

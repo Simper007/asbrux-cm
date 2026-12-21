@@ -41,6 +41,7 @@ use YAML::XS;  # Modern YAML processor
 use Storable;
 # use Glib::IO; # GSettings - commented out as not available on all systems
 use PACCryptoCompat;
+use Time::HiRes ();  # ms-precision stamps for the exporter DIAG
 
 # GTK
 use Gtk3 '-init';
@@ -783,8 +784,10 @@ sub _exporter {
         }
     }
 
+    my $ex_t0 = Time::HiRes::time();
     _cfgSanityCheck($$self{_CFG});
     _cipherCFG($$self{_CFG});
+    my $ex_t1 = Time::HiRes::time();
 
     $$self{_CFG}{'__PAC__EXPORTED__FULL__'} = 1;
     eval "$func";
@@ -802,6 +805,11 @@ sub _exporter {
     delete $$self{_CFG}{'__PAC__EXPORTED__FULL__'};
 
     _decipherCFG($$self{_CFG});
+    my $ex_t2 = Time::HiRes::time();
+    print STDERR sprintf(
+        "DIAG: exporter internals: sanity+cipher=%.3fs decipher=%.3fs\n",
+        $ex_t1 - $ex_t0, $ex_t2 - $ex_t1
+    ) if $ENV{ASBRU_CRYPT_PROFILE};
     if (defined $$self{_WINDOWCONFIG}->get_window()) {
         $$self{_WINDOWCONFIG}->get_window()->set_cursor(Gtk3::Gdk::Cursor->new('left-ptr'));
     }
