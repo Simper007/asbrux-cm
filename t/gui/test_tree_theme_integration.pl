@@ -93,7 +93,7 @@ print "Light theme CSS length: " . length($light_css) . " characters\n";
 print "Dark theme CSS length: " . length($dark_css) . " characters\n";
 
 # Verify CSS contains expected elements
-my $light_has_colors = ($light_css =~ /color:\s*#000000/ && $light_css =~ /background-color:\s*#ffffff/);
+my $light_has_colors = ($light_css =~ /color:\s*#1a1a1a/ && $light_css =~ /background-color:\s*#ffffff/);
 my $dark_has_colors = ($dark_css =~ /color:\s*#ffffff/ && $dark_css =~ /background-color:\s*#2d2d2d/);
 
 print "Light CSS has correct colors: " . ($light_has_colors ? "YES" : "NO") . "\n";

@@ -39,7 +39,7 @@ ok(defined $is_dark, "Dark theme preference detected: " . ($is_dark ? "dark" : "
 
 # Test 6: Test CSS generation for light theme
 my $light_css = PACCompat::_generateTreeCSS(0);
-ok($light_css =~ /color:\s*#000000/, "Light theme CSS contains black text color");
+ok($light_css =~ /color:\s*#1a1a1a/, "Light theme CSS contains near-black text color");
 ok($light_css =~ /background-color:\s*#ffffff/, "Light theme CSS contains white background");
 
 # Test 7: Test CSS generation for dark theme
