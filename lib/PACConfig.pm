@@ -38,9 +38,10 @@ use warnings;
 use FindBin qw ($RealBin $Bin $Script);
 use PACConfigData qw(load_yaml_config save_yaml_config clone_data validate_config_structure);
 use YAML::XS;  # Modern YAML processor
-use Storable;
+use Storable qw(dclone);
 # use Glib::IO; # GSettings - commented out as not available on all systems
 use PACCryptoCompat;
+use PACCryptStore;  # Lazy-crypt store: mark/decrypt/cipher secret fields on demand
 use Time::HiRes ();  # ms-precision stamps for the exporter DIAG
 
 # GTK
@@ -293,6 +294,10 @@ sub _initGUI {
     _($self, 'alignGlobalVar')->add(($$self{_VARIABLES} = PACGlobalVarEntry->new())->{container});
     _($self, 'alignCmdRemote')->add(($$self{_CMD_REMOTE} = PACExecEntry->new(undef, undef, 'remote'))->{container});
     _($self, 'alignCmdLocal')->add(($$self{_CMD_LOCAL} = PACExecEntry->new(undef, undef, 'local'))->{container});
+    # Lazy-crypt: PACKeePass->new() seeds the global $KPXC_MP (and the widget)
+    # from defaults/keepass/password; in lazy mode that value is still
+    # ciphertext, so decrypt the defaults secrets first.
+    PACCryptStore::decrypt_defaults($$self{_CFG});
     _($self, 'alignKeePass')->add(($$self{_KEEPASS} = PACKeePass->new(1, $$self{_CFG}{defaults}{keepass}))->{container});
     _($self, 'alignKeyBindings')->add(($$self{_KEYBINDS} = PACKeyBindings->new($$self{_CFG}{defaults}{keybindings}, $$self{_WINDOWCONFIG}))->{container});
     _($self, 'nbPreferences')->show_all();
@@ -786,11 +791,25 @@ sub _exporter {
 
     my $ex_t0 = Time::HiRes::time();
     _cfgSanityCheck($$self{_CFG});
-    _cipherCFG($$self{_CFG});
+    # Lazy-crypt: dump a private, fully ciphered copy instead of ciphering the
+    # live cfg in place.  cipher_pending() encrypts only the fields that are
+    # not ciphertext yet (marked ones are preserved as-is); strip() removes the
+    # in-memory _crypt markers so no service key reaches the exported file.
+    # The live cfg keeps its lazy state: no crypto on load, no decipher
+    # round-trip after the dump, and no marker loss.
+    my $dumpcfg = dclone($$self{_CFG});
+    PACCryptStore::cipher_pending($dumpcfg);
+    PACCryptStore::strip($dumpcfg);
+    $$dumpcfg{'__PAC__EXPORTED__FULL__'} = 1;
     my $ex_t1 = Time::HiRes::time();
 
-    $$self{_CFG}{'__PAC__EXPORTED__FULL__'} = 1;
-    eval "$func";
+    {
+        # $func dumps $$self{_CFG}; temporarily point the slot at the copy so
+        # the live configuration is never ciphered nor touched by the export.
+        # (Localise the slot itself - $self->{_CFG} - not its dereference.)
+        local $self->{_CFG} = $dumpcfg;
+        eval "$func";
+    }
     if ((!$@) && (defined $w)) {
         if ($format eq 'debug') {
             $file = cleanUpPersonalData($file);
@@ -801,13 +820,9 @@ sub _exporter {
         $w->destroy();
         _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), $file, $@));
     }
-    delete $$self{_CFG}{'__PAC__EXPORTED__'};
-    delete $$self{_CFG}{'__PAC__EXPORTED__FULL__'};
-
-    _decipherCFG($$self{_CFG});
     my $ex_t2 = Time::HiRes::time();
     print STDERR sprintf(
-        "DIAG: exporter internals: sanity+cipher=%.3fs decipher=%.3fs\n",
+        "DIAG: exporter internals: sanity+cipher(copy)=%.3fs dump=%.3fs\n",
         $ex_t1 - $ex_t0, $ex_t2 - $ex_t1
     ) if $ENV{ASBRU_CRYPT_PROFILE};
     if (defined $$self{_WINDOWCONFIG}->get_window()) {
@@ -935,6 +950,16 @@ sub _updateGUIPreferences {
     # Prevent recursion
     return if $self->{_updating_gui_preferences};
     local $self->{_updating_gui_preferences} = 1;
+
+    # Lazy-crypt: the preferences window shows the sudo password, the KeePass
+    # master password and the global variable values in clear text; decrypt
+    # them in place (idempotent - fields without a _crypt marker are left
+    # untouched, and the save path re-encrypts via cipher_pending()).  Target
+    # $$self{_CFG} rather than $cfg: this method is also called with a
+    # temporary defaults-only cfg (see checkCFG), and the KeePass/GV widgets
+    # below are fed from $$self{_CFG} anyway.
+    PACCryptStore::decrypt_defaults($$self{_CFG});
+    PACCryptStore::decrypt_global_variables($$self{_CFG});
     
     my %layout = ('Traditional', 0, 'Compact', 1);
     # NOTE: Theme order in Glade must match this list. To avoid mismatch issues when
