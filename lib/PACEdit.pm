@@ -60,6 +60,7 @@ use PACVarEntry;
 use PACTermOpts;
 use PACKeePass;
 use PACCompat;
+use PACCryptStore;  # Lazy-crypt store: decrypt the editor's secrets on demand
 
 # END: Import Modules
 ###################################################################
@@ -561,6 +562,10 @@ sub _setupCallbacks {
 
     # Capture 'Get Command line' button clicked
     _($self, 'btnEditGetCMD')->signal_connect('clicked' => sub {
+        # Lazy-crypt: defaults/keepass/password may still be ciphertext in lazy
+        # mode; decrypt the defaults secrets before handing the master password
+        # to KeePass (idempotent; re-encrypted on save).
+        PACCryptStore::decrypt_defaults($$self{_CFG});
         # DevNote: please make sure to keep double quotes in "$RealBin/lib/asbru_conn" since it might be replaced by packagers (see RPM spec)
         if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG},$$self{_UUID})) {
             if ($$self{_CFG}{defaults}{keepass}{password}) {
@@ -593,6 +598,9 @@ sub _setupCallbacks {
 
     # Capture 'check keepassx' button clicked
     _($self, 'btnCheckKPX')->signal_connect('clicked' => sub {
+        # Lazy-crypt: decrypt the defaults secrets before using the KeePass
+        # master password (may still be ciphertext in lazy mode).
+        PACCryptStore::decrypt_defaults($$self{_CFG});
         if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $$self{_CFG}{defaults}{keepass}{password}) {
             $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});
         }
@@ -650,6 +658,9 @@ sub _setupCallbacks {
         });
 
         # Populate with global defined variables
+        # Lazy-crypt: GV values may still be ciphertext in lazy mode; decrypt
+        # them in place (shared cfg) so the menu shows clear text.
+        PACCryptStore::decrypt_global_variables($$self{_CFG});
         my @global_variables_menu;
         foreach my $var (sort {$a cmp $b} keys %{$PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}}) {
             my $val = $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}{$var}{'value'};
@@ -753,6 +764,9 @@ sub _setupCallbacks {
             });
 
             # Populate with global defined variables
+            # Lazy-crypt: GV values may still be ciphertext in lazy mode; decrypt
+            # them in place (shared cfg) so the menu shows clear text.
+            PACCryptStore::decrypt_global_variables($$self{_CFG});
             my @global_variables_menu;
             foreach my $var (sort {$a cmp $b} keys %{$PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}}) {
                 my $val = $PACMain::FUNCS{_MAIN}{_CFG}{'defaults'}{'global variables'}{$var}{'value'};
@@ -875,6 +889,12 @@ sub _setupCallbacks {
 sub _updateGUIPreferences {
     my $self = shift;
     my $uuid = $$self{_UUID};
+
+    # Lazy-crypt: this editor shows the connection's password, passphrase,
+    # expect-send and hidden variable values in clear text; decrypt them in
+    # place (idempotent - fields without a _crypt marker are left untouched).
+    # The save path re-encrypts via cipher_pending(), so the live cfg stays lazy.
+    PACCryptStore::decrypt_env($$self{_CFG}, $uuid);
 
     ####################################
     # General options
