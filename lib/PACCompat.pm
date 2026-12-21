@@ -1079,6 +1079,17 @@ sub _detectSystemTheme {
     
     # Add additional theme metadata
     $theme_info{is_dark} = $is_dark;
+    # is_dark above means "the system prefers/wants dark", NOT "the active
+    # theme can render dark": gtk-application-prefer-dark-theme only has an
+    # effect when the theme ships a gtk-dark.css next to gtk.css.
+    # dark_capable answers the second question; follow-system mode must
+    # consult it (via tree_dark_decision) so window, tree and icons stay
+    # consistent on themes without a dark variant.
+    $theme_info{dark_capable} =
+        theme_supports_dark_variant(
+            name    => $theme_info{name},
+            gtk_env => $ENV{GTK_THEME},
+        ) ? 1 : 0;
     $theme_info{desktop_environment} = $desktop_env;
     $theme_info{display_server} = detect_display_server();
     $theme_info{detection_time} = time();
@@ -1240,6 +1251,7 @@ sub get_cached_theme_info {
         name => $theme_name,
         prefer_dark => $prefer_dark,
         is_dark => $theme_info->{is_dark} || 0,
+        dark_capable => $theme_info->{dark_capable} ? 1 : 0,
         icon_theme => $theme_info->{icon_theme} || 'unknown',
         font_name => $theme_info->{font_name} || 'unknown',
         cursor_theme => $theme_info->{cursor_theme} || 'unknown',

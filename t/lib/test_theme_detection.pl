@@ -42,11 +42,22 @@ sub test_theme_detection_basic {
     ok(defined $theme_name, "Theme name is defined");
     ok(defined $prefer_dark, "Dark preference is defined");
     ok(ref($theme_info) eq 'HASH', "Theme info is a hash reference");
-    
+
+    # dark_capable answers "can the active theme render dark?" (as opposed to
+    # is_dark/prefer_dark, which only say "does the system want dark?").
+    # The value depends on the host theme; only the contract is checked.
+    SKIP: {
+        skip 'no GTK settings available', 2 unless %$theme_info;
+        ok(exists $theme_info->{dark_capable}, "Theme info contains dark_capable");
+        ok(defined $theme_info->{dark_capable}
+               && ($theme_info->{dark_capable} == 0 || $theme_info->{dark_capable} == 1),
+           "dark_capable is 0 or 1");
+    }
+
     test_log("Theme name: $theme_name");
     test_log("Prefer dark: $prefer_dark");
     test_log("Theme info keys: " . join(", ", keys %$theme_info)) if $VERBOSE;
-    
+
     $TEST_COUNT += 3;
 }
 
@@ -67,15 +78,17 @@ sub test_theme_caching {
     # Compare cache contents
     is($theme1{name}, $theme2{name}, "Cached theme name matches");
     is($theme1{prefer_dark}, $theme2{prefer_dark}, "Cached dark preference matches");
-    
+    ok(exists $theme1{dark_capable}, "Cached theme info contains dark_capable");
+    is($theme1{dark_capable}, $theme2{dark_capable}, "Cached dark_capable matches");
+
     # Test cache statistics
     my %stats = PACCompat::get_theme_cache_stats();
     ok($stats{hits} >= 1, "Cache has at least one hit");
     ok($stats{misses} >= 1, "Cache has at least one miss");
     ok($stats{hit_ratio} >= 0 && $stats{hit_ratio} <= 1, "Hit ratio is valid");
-    
+
     test_log("Cache stats: hits=$stats{hits}, misses=$stats{misses}, ratio=$stats{hit_ratio}");
-    
+
     $TEST_COUNT += 6;
 }
 
