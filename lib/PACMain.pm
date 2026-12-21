@@ -5416,30 +5416,35 @@ sub _apply_internal_theme {
     return 0 unless -d $dir;
     $$self{_CFG}{'defaults'}{'theme'} = $theme;
     delete $$self{_CFG}{'defaults'}{'system icon theme override'}; # clear system override when switching to internal theme
-    $$self{_THEME} = $dir;
-    eval { require PACIcons; PACIcons::set_theme_dir($dir, force => 1); };
-    _registerPACIcons($dir);
 
     # Keep PACCompat's tree palette in sync with the internal theme choice
-    # (same mapping as the startup theme resolution).  Set this BEFORE the
-    # gtk-application-prefer-dark-theme property below: changing that
+    # (same mapping as the startup theme resolution).  Set this BEFORE any
+    # gtk-application-prefer-dark-theme property write: changing that
     # property synchronously fires the tree-theme monitoring callback, which
     # re-applies _applyTreeTheme() and must already see the new mode.
     eval { PACCompat::set_tree_theme_mode($theme eq 'asbru-dark' ? 'dark' : ($theme eq 'asbru-color' ? 'light' : undef)); 1; };
 
-    # Keep GTK's own palette in sync with the chosen internal theme.
-    my $prefer_dark = $theme eq 'asbru-dark' ? 1 : 0;
     if ($theme eq 'default') {
-        # Clear our own previous override first, otherwise detection would
-        # keep reporting dark after switching away from asbru-dark.
+        # 'default' means "follow the system palette", exactly like at
+        # startup: resolve dark/light through the shared follow-system rule
+        # (tree_dark_decision + dark_capable), so window, tree and icons
+        # stay consistent even on a dark desktop whose GTK theme cannot
+        # render dark.  Clear our own previous override first, otherwise
+        # detection would keep reporting dark after switching away from
+        # asbru-dark.
         eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', 0); 1; };
-        eval { my ($n, $p, $info) = PACCompat::_detectSystemTheme(1); $prefer_dark = ($info && $info->{is_dark}) ? 1 : ($p ? 1 : 0); 1; };
+        my (undef, $resolved_dir) = _apply_follow_system_theme($self, force => 1);
+        $dir = $resolved_dir;
+        $$self{_THEME} = $dir;
+        _registerPACIcons($dir);
+    } else {
+        $$self{_THEME} = $dir;
+        eval { require PACIcons; PACIcons::set_theme_dir($dir, force => 1); };
+        _registerPACIcons($dir);
+        # Keep GTK's own palette in sync with the chosen internal theme.
+        my $prefer_dark = ($theme eq 'asbru-dark') ? 1 : 0;
+        eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark); 1; };
     }
-    if (defined $ENV{GTK_THEME} && $ENV{GTK_THEME} ne '') {
-        if ($ENV{GTK_THEME} =~ /dark/i) { $prefer_dark = 1; }
-        elsif ($ENV{GTK_THEME} =~ /light/i) { $prefer_dark = 0; }
-    }
-    eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; };
 
     my $screen = eval { Gtk3::Gdk::Screen::get_default() };
     # Remove the previously applied theme provider before installing a new one.
@@ -5474,6 +5479,10 @@ sub _apply_internal_theme {
 
     eval { $self->_refresh_all_icons(); };
     eval { $self->_refresh_tree_colors(); };
+    # Re-apply the tree palette explicitly: writing the same prefer-dark
+    # value does not always emit a notify, so the monitor callback may not
+    # have fired; the tree must end up in the resolved palette either way.
+    eval { PACCompat::applyTreeThemeToRegisteredWidgets(); };
     print STDERR "INFO: Applied internal icon theme '$theme'\n" if $ENV{ASBRU_DEBUG};
     return 1;
 }
