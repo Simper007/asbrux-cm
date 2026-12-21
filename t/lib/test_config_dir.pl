@@ -184,4 +184,20 @@ subtest 'copy_profile_dir removes partial dst on failure' => sub {
     chmod 0644, "$src/zzz-locked.yml" if -e "$src/zzz-locked.yml";
 };
 
+subtest 'launcher default stays in sync with PACConfigDir' => sub {
+    # brittle by design: the launcher needs the default inside BEGIN before
+    # 'use lib', so it duplicates default_dir() as an inline string; this
+    # scan keeps the two copies aligned.
+    my $launcher = File::Spec->catfile($RealBin, '..', '..', 'asbrux-cm');
+    open my $fh, '<', $launcher or die "cannot open $launcher: $!";
+    local $/; my $code = <$fh>;
+    close $fh;
+    like($code,
+         qr/\$ENV\{"ASBRU_CFG"\}\s*=\s*"\$ENV\{'HOME'\}\/\.config\/asbrux-cm"/,
+         'launcher inline default points to .config/asbrux-cm');
+    unlike($code,
+           qr/\$ENV\{"ASBRU_CFG"\}\s*=\s*"\$ENV\{'HOME'\}\/\.config\/asbru"/,
+           'old shared default is gone from the launcher');
+};
+
 done_testing();

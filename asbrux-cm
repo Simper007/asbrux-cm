@@ -79,8 +79,12 @@ BEGIN {
     if (!$ENV{"ASBRU_CFG"}) {
         ###################################################################
         # DEFAULT CONFIG DIR SHOULD BE DEFINED HERE
+        # keep in sync with PACConfigDir::default_dir() (lib/PACConfigDir.pm);
+        # this BEGIN block runs before 'use lib', so the default is duplicated
+        # here on purpose.  Since 1.0.1 the fork keeps its own profile and no
+        # longer shares ~/.config/asbru with upstream asbru-cm.
         ###################################################################
-        $ENV{"ASBRU_CFG"} = "$ENV{'HOME'}/.config/asbru";
+        $ENV{"ASBRU_CFG"} = "$ENV{'HOME'}/.config/asbrux-cm";
     }
 
     # Choose the interface language before PACUtils loads gettext.  The saved
@@ -560,6 +564,9 @@ B<Options>
 =head2 Global Variables
 
 I<$ENV{"ASBRU_CFG"}>    Setup your default configuration directory here.
+                        Default: ~/.config/asbrux-cm (since 1.0.1 the fork
+                        no longer shares ~/.config/asbru with upstream
+                        asbru-cm).
 
 You may run different versions of Ásbru and each have different configuration settings and connections.
 
