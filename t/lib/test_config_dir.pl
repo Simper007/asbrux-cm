@@ -200,4 +200,14 @@ subtest 'launcher default stays in sync with PACConfigDir' => sub {
            'old shared default is gone from the launcher');
 };
 
+subtest 'launcher wires --fresh-profile / ASBRU_MIGRATE' => sub {
+    # brittle by design, like the sync scan above: pins the CLI wiring.
+    my $launcher = File::Spec->catfile($RealBin, '..', '..', 'asbrux-cm');
+    open my $fh, '<', $launcher or die "cannot open $launcher: $!";
+    local $/; my $code = <$fh>;
+    close $fh;
+    like($code, qr/--fresh-profile/, 'launcher documents --fresh-profile');
+    like($code, qr/ASBRU_MIGRATE/,   'launcher honors ASBRU_MIGRATE');
+};
+
 done_testing();

@@ -30,12 +30,19 @@ $|++;
 
 # Execute this code before anything else, even loading modules
 BEGIN {
+    # Remember whether the configuration directory was explicitly requested
+    # through the environment; --config-dir sets this as well inside the
+    # option loop below.  The first-start profile migration must never offer
+    # to touch an explicitly selected directory (PACConfigDir gates on this).
+    $main::ASBRU_CFG_EXPLICIT = 1 if $ENV{"ASBRU_CFG"};
+
     if (grep({ /^-{1,2}(help|h)$/gi } @ARGV)) {
         print "\n";
         print "Usage: $0 [options]\n";
         print "Options:\n";
         print "\t--help : show this message\n";
         print "\t--config-dir=path : absolute '/path' or relative 'path' to ~/.config for AsbruX configuration files/\n";
+        print "\t--fresh-profile : start with a clean profile; skip the one-time copy from the old ~/.config/asbru\n";
         print "\t--temp-dir=path : path to store temporary socket files (default is system temporary directory)\n";
         print "\t--no-backup : do no create alternative config files as a backup (faster shutdown)\n";
         print "\t--start-shell : start a local terminal\n";
@@ -62,6 +69,9 @@ BEGIN {
     foreach my $arg (@ARGV) {
         if ($arg =~ /^-{1,2}config-dir=\s*(.+)$/i) {
             my $path = $1;
+            # An explicitly requested config dir disables the first-start
+            # profile migration (see PACConfigDir::profile_migration_choice).
+            $main::ASBRU_CFG_EXPLICIT = 1;
             # Check if configuration directory is an absolute (starts with /) or relative path (does not starts with /)
             if ($path =~ m|^/|) {
                 # Absolute
@@ -72,6 +82,9 @@ BEGIN {
             }
         } elsif ($arg =~ /^-{1,2}temp-dir=\s*(.+)$/i) {
             $ENV{"ASBRU_TMP"} = $1;
+        } elsif ($arg =~ /^-{1,2}fresh-profile$/i) {
+            # Skip the one-time copy of an old ~/.config/asbru profile.
+            $ENV{"ASBRU_MIGRATE"} = 0;
         } elsif ($arg !~ /-{1,2}[\w\-]+/i) {
             print STDERR "INFO: bad start up parameter $arg\n";
         }
@@ -229,6 +242,9 @@ use warnings;
 our $CFG_FILE_NAME  = "asbru.yml";
 our $INIT_CFG_FILE  = "$RealBin/res/$CFG_FILE_NAME";
 our $CFG_DIR        = $ENV{"ASBRU_CFG"};
+# Set in BEGIN when the config dir was explicitly requested (ASBRU_CFG or
+# --config-dir); the first-start profile migration skips such directories.
+our $ASBRU_CFG_EXPLICIT;
 our $CFG_DIR_OLD    = "$ENV{'HOME'}/.config/pac";
 our $CFG_FILE_OLD   = "pac.yml";
 our $CFG_FILE       = "$CFG_DIR/$CFG_FILE_NAME";
@@ -544,6 +560,7 @@ B<Options>
 
     --help                          : show this message
     --config-dir=path               : absolute '/path' or relative 'path' to ~/.config/
+    --fresh-profile                 : start with a clean profile (skip the one-time copy from the old ~/.config/asbru)
     --no-backup                     : do no create alternative config files as a backup (faster shutdown)
     --start-shell                   : start a local terminal
     --password=<pwd>                : automatically logon with given password without prompting user
@@ -567,6 +584,10 @@ I<$ENV{"ASBRU_CFG"}>    Setup your default configuration directory here.
                         Default: ~/.config/asbrux-cm (since 1.0.1 the fork
                         no longer shares ~/.config/asbru with upstream
                         asbru-cm).
+
+I<$ENV{"ASBRU_MIGRATE"}>  Set to 0 (or pass --fresh-profile) to skip the
+                        one-time copy of an old ~/.config/asbru profile on
+                        first start.
 
 You may run different versions of Ásbru and each have different configuration settings and connections.
 
