@@ -199,6 +199,10 @@ subtest 'copy_profile_dir resolves a relative dst safely' => sub {
     chdir $parent or die "cannot chdir to $parent: $!";
     my $n   = eval { copy_profile_dir('src', 'dst-rel') };
     my $err = $@;
+    # Capture cwd BEFORE restoring it ourselves: the module must leave the
+    # process back in the directory it was called from, not wherever
+    # File::Find's traversal stopped.
+    my $cwd_after = Cwd::getcwd();
     chdir $saved or die "cannot restore cwd: $!";
 
     ok(!$err, 'relative dst copy succeeds') or diag $err;
@@ -210,7 +214,7 @@ subtest 'copy_profile_dir resolves a relative dst safely' => sub {
     ok(!-e "$src/dst-rel",     'src not polluted at top level');
     ok(!-e "$src/sub/dst-rel", 'src not polluted inside subdir (old bug wrote here)');
     is(slurp("$src/a.yml"), "a\n", 'src untouched');
-    is(Cwd::getcwd(), $saved, 'cwd restored after call');
+    is($cwd_after, $parent, 'module restored cwd to the entry dir');
 };
 
 subtest 'copy_profile_dir fails on an unreadable subdirectory' => sub {

@@ -182,8 +182,10 @@ sub copy_profile_dir {
                     ? join('; ',
                            map { my ($f, $m) = %$_; ($f ne '' ? "$f: $m" : $m) } @rm)
                     : ($rm_err || 'unknown error');
-                $err .= "\nCleanup of the partial destination failed: $why;"
-                      . " partial profile left at '$dst_abs'";
+                $err .= "\nCleanup of the partial destination failed: $why";
+                # Only claim a leftover tree when one is actually there:
+                # remove_tree can die after having removed everything.
+                $err .= "; partial profile left at '$dst_abs'" if -d $dst_abs;
             }
         }
         die $err;
