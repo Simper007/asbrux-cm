@@ -16,12 +16,12 @@
 # Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
 # 6 — a new header layout plus a zstd payload. rpm 4.13 on ALT p10/p11 (and
 # rpm 4.11 on el7) cannot read that header: 4.11.3 fails to unpack it with
-# "cpio: Bad magic", ALT's 4.13.0.1 segfaults, and libarchive-based file
-# managers report the package as corrupt. Pin the pre-6 header (_rpmformat 4)
-# and the gzip codec so one package installs on ALT 10 and 11; the fmt4
-# header is the layout rpm 4.x and libarchive have read for years. Older rpm
-# simply ignores the _rpmformat macro; _binary_payload re-asserts the gzip
-# default that every rpm 4.x knows.
+# "cpio: Bad magic", a fmt6 install on ALT's 4.13.0.1 segfaults rpm, and file
+# managers on ALT reported the package as corrupt. Pin the pre-6 header
+# (_rpmformat 4) and the gzip codec so one package installs on ALT 10 and 11;
+# the fmt4 header is the layout rpm 4.x and libarchive have read for years.
+# Older rpm simply ignores the _rpmformat macro; _binary_payload explicitly
+# selects gzip, which every rpm 4.x reads (older rpmbuild defaulted to it).
 # Warning: keep macro-definition tokens out of comments and the changelog;
 # rpm 6 re-reads a definition found in either place and mis-parses it.
 %define _binary_payload w9.gzdio
@@ -204,9 +204,9 @@ fi
 - Легаси-формат заголовка пакета (_rpmformat 4): rpmbuild 6.x по умолчанию
   пишет новый формат заголовка, который старый rpm не читает — на ALT
   4.13.0.1 установка падает с ошибкой сегментирования, а файловые менеджеры
-  на libarchive считают пакет битым. Заголовок теперь в классическом
-  формате: пакет ставится на ALT 10 и 11 и читается rpm 4.11 и более
-  новыми версиями.
+  на ALT сообщали о повреждении пакета. Заголовок теперь в классическом
+  формате: пакет должен ставиться на ALT 10 и 11 и читается rpm 4.11 и
+  более новыми версиями.
 - gzip-payload сохранён (как в alt2).
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt2
 - Принудительный gzip-payload: rpm 4.13 в ALT p10/p11 не читает zstd,
