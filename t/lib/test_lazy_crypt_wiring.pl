@@ -1,0 +1,200 @@
+#!/usr/bin/perl
+#
+# Source-inspection guards for the lazy-crypt rewiring (stages K1-K4):
+# every consumer of the secret fields must either work on plaintext (after
+# an on-demand decrypt) or on a copy; the in-memory '_crypt' markers must
+# never reach disk; and the save path must stay idempotent behind a
+# best-effort progress dialog.
+#
+# PACMain/PACConfig/PACEdit/PACTerminal pull Gtk3 and the whole crypto
+# stack at compile time, and a functional test would need a display plus a
+# live configuration; these guards inspect the source text only - same
+# pattern as test_save_config_atomic.pl.  The behavioural side is covered
+# by test_crypt_lazy.pl, test_cipher_cfg.pl, test_cipher_compat.pl and
+# test_lazy_crypt_smoke.pl.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin qw($Bin);
+use File::Spec;
+use Test::More;
+
+my $lib = File::Spec->catdir($Bin, '..', '..', 'lib');
+
+sub slurp {
+    my ($name) = @_;
+    my $path = File::Spec->catfile($lib, $name);
+    ok(-f $path, "$name source found") or BAIL_OUT("missing $path");
+    open my $fh, '<', $path or BAIL_OUT("cannot read $path: $!");
+    my $src = do { local $/; <$fh> };
+    close $fh;
+    return $src;
+}
+
+# The closing brace of a sub sits in column 0 (nested blocks are indented),
+# same extraction as test_save_config_atomic.pl.
+sub extract_sub {
+    my ($src, $name) = @_;
+    my ($body) = $src =~ /sub \Q$name\E\s*\{(.*?)\n\}/s;
+    return $body;
+}
+
+sub count_matches {
+    my ($src, $re) = @_;
+    my @m = $src =~ /$re/g;
+    return scalar @m;
+}
+
+# --- PACMain ----------------------------------------------------------------
+my $main = slurp('PACMain.pm');
+
+like($main, qr/^use PACCryptStore;/m, 'PACMain imports PACCryptStore');
+
+# Load marks every ciphertext field without crypto; the eager full decrypt
+# stays opt-in behind ASBRU_LAZY_DECRYPT=0.
+is(count_matches($main, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/), 2,
+    'load and partial node import re-mark the cfg without crypto');
+like($main, qr/\(\$ENV\{ASBRU_LAZY_DECRYPT\} \/\/ 1\) eq '0'/,
+    'eager decrypt_all is opt-in (ASBRU_LAZY_DECRYPT=0)');
+
+# Bulk edit: the substitution gate decrypts the affected envs only when the
+# list touches encrypted fields.
+like($main, qr/if \(_bulkListTouchesSecrets\(\$list\)\) \{/,
+    'bulk edit gates the decipher on the secret-field list');
+my $helper = extract_sub($main, '_bulkListTouchesSecrets');
+ok(defined $helper, '_bulkListTouchesSecrets helper extracted');
+like($helper, qr/'pass', 'passphrase', 'EXPECT:expect', 'EXPECT:send'/,
+    'the gate covers pass/passphrase/expect/send');
+like($helper, qr/__delete_hidden_fields__/,
+    'the gate covers the hidden-field deletion flag');
+is(count_matches($main,
+        qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$_\) for keys %affected;/),
+    2, 'bulk edit and node export decrypt exactly the affected envs');
+
+# Both global-variables context menus in _bulkEdit() decipher the GV values.
+is(count_matches($main,
+        qr/PACCryptStore::decrypt_global_variables\(\$\$self\{_CFG\}\);/),
+    2, 'both _bulkEdit GV menus decrypt the global variables');
+
+# Node export: whole-cfg backup, gated decipher, marker-free dump copy and
+# an in-place restore that keeps the top-level cfg hashref identity.
+my $export = extract_sub($main, '__exportNodes');
+ok(defined $export, '__exportNodes body extracted');
+like($export, qr/my \$backup = dclone\(\$\$self\{_CFG\}\);/,
+    'the whole cfg (not just environments) is backed up');
+like($export, qr/if \(\(!\$cipher\) \|\| _bulkListTouchesSecrets\(\$list\)\) \{/,
+    'export decrypts when the cipher box is unchecked or the list touches secrets');
+like($export, qr/PACCryptStore::strip\(\$cfg\);/,
+    'the dumped copy is stripped of _crypt markers');
+like($export, qr/\%\{\s*\$\$self\{_CFG\}\s*\}\s*=\s*\%\{\s*\$backup\s*\};/,
+    'the backup is restored in place (cfg hashref identity preserved)');
+unlike($export, qr/\$\$self\{_CFG\}\{'environments'\} = \$backup_cfg;/,
+    'the old environments-only ref-replace restore is gone');
+unlike($main, qr/dclone\(\$\$self\{_CFG\}\{'environments'\}\)/,
+    'no environments-only dclone backup left in PACMain');
+
+# Partial node import re-marks instead of decrypting the whole cfg.
+my $import = extract_sub($main, '__importNodes');
+ok(defined $import, '__importNodes body extracted');
+like($import, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/,
+    'partial import re-marks the pasted nodes');
+unlike($import, qr/_decipherCFG/,
+    'partial import no longer runs the full-cfg _decipherCFG');
+
+# Save: progress dialog for large encryptions, idempotent plain fallback.
+my $save = extract_sub($main, '_saveConfiguration');
+ok(defined $save, '_saveConfiguration body extracted');
+like($save, qr/my \$sc_pending = PACCryptStore::pending_count\(\$save_cfg\);/,
+    'the save counts the pending secret fields');
+like($save, qr/\$sc_pending > 20/,
+    'the progress dialog kicks in above 20 pending fields');
+like($save, qr/_wProgress\(\$\$self\{_GUI\}\{main\}, \$sc_title, \$sc_msg/,
+    'the dialog is the shared _wProgress window');
+like($save, qr/chunk => 5/,
+    'the ciphering reports progress in chunks of 5 fields');
+like($save, qr/_cipherCFG\(\$save_cfg\) unless \$sc_dialoged;/,
+    'a plain _cipherCFG fallback keeps the save complete when the dialog fails');
+
+# --- PACConfig ---------------------------------------------------------------
+my $config = slurp('PACConfig.pm');
+
+like($config, qr/^use PACCryptStore;/m, 'PACConfig imports PACCryptStore');
+
+my $init_gui = extract_sub($config, '_initGUI');
+ok(defined $init_gui, 'PACConfig _initGUI body extracted');
+my $dd_pos = index($init_gui, 'PACCryptStore::decrypt_defaults($$self{_CFG});');
+# The actual constructor call (the explanatory comment above it mentions
+# PACKeePass->new() without arguments, so match the '1' argument form).
+my $kp_pos = index($init_gui, 'PACKeePass->new(1,');
+ok($dd_pos >= 0 && $kp_pos >= 0 && $dd_pos < $kp_pos,
+    'the KeePass master password is read from decrypted defaults');
+
+my $prefs = extract_sub($config, '_updateGUIPreferences');
+ok(defined $prefs, 'PACConfig _updateGUIPreferences body extracted');
+like($prefs, qr/PACCryptStore::decrypt_defaults\(\$\$self\{_CFG\}\);/,
+    'the preferences GUI decrypts the defaults secrets');
+like($prefs, qr/PACCryptStore::decrypt_global_variables\(\$\$self\{_CFG\}\);/,
+    'the preferences GUI decrypts the global variables');
+
+my $exporter = extract_sub($config, '_exporter');
+ok(defined $exporter, 'PACConfig _exporter body extracted');
+like($exporter, qr/my \$dumpcfg = dclone\(\$\$self\{_CFG\}\);/,
+    'the export dumps a dcloned copy of the cfg');
+like($exporter, qr/PACCryptStore::cipher_pending\(\$dumpcfg\);/,
+    'the dump copy is ciphered (pending fields only)');
+like($exporter, qr/PACCryptStore::strip\(\$dumpcfg\);/,
+    'the dump copy is stripped of _crypt markers');
+like($exporter, qr/\$\$dumpcfg\{'__PAC__EXPORTED__FULL__'\} = 1;/,
+    'the full-export flag is present in the dumped copy');
+like($exporter, qr/local \$self->\{_CFG\} = \$dumpcfg;/,
+    'the dumper sees the dump copy, not the live cfg');
+unlike($exporter, qr/_decipherCFG/,
+    'no post-export _decipherCFG on the live cfg (it stays lazy)');
+
+# --- PACEdit -----------------------------------------------------------------
+my $edit = slurp('PACEdit.pm');
+
+like($edit, qr/^use PACCryptStore;/m, 'PACEdit imports PACCryptStore');
+is(count_matches($edit, qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$uuid\);/),
+    1, 'the editor decrypts exactly the connection it displays');
+is(count_matches($edit, qr/PACCryptStore::decrypt_defaults\(\$\$self\{_CFG\}\);/),
+    2, 'both KeePass handlers decrypt the defaults first');
+is(count_matches($edit, qr/PACCryptStore::decrypt_global_variables\(\$\$self\{_CFG\}\);/),
+    2, 'both GV context menus decrypt the global variables');
+my $edit_prefs = extract_sub($edit, '_updateGUIPreferences');
+ok(defined $edit_prefs, 'PACEdit _updateGUIPreferences body extracted');
+like($edit_prefs, qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$uuid\);/,
+    'the editor GUI update decrypts the displayed connection');
+
+# --- PACTerminal --------------------------------------------------------------
+my $term = slurp('PACTerminal.pm');
+
+like($term, qr/^use PACCryptStore;/m, 'PACTerminal imports PACCryptStore');
+like($term,
+    qr/PACCryptStore::decrypt_defaults\(\$\$self\{_CFG\}\);\s*\n\s*if \(!\$PACMain::FUNCS\{_KEEPASS\}->hasMasterPassword\(\)/,
+    'the KeePass master password is read from decrypted defaults');
+like($term,
+    qr/PACCryptStore::decrypt_all\(\\%new_cfg\);\s*\n\s*PACCryptStore::strip\(\\%new_cfg\);/,
+    'the asbru_conn snapshot is deciphered and stripped');
+like($term,
+    qr/PACCryptStore::strip\(\\%new_cfg\);\s*\n\s*nstore\(\\%new_cfg,/,
+    'the snapshot is stored only after decrypt_all + strip');
+
+# --- PACUtils ------------------------------------------------------------------
+my $utils = slurp('PACUtils.pm');
+
+like($utils, qr/sub _cipherCFG \{\s*\n\s*my \$cfg = shift;\s*\n\s*my %opt = \@_;/,
+    '_cipherCFG accepts optional pass-through options');
+like($utils, qr/PACCryptStore::cipher_pending\(\$cfg, %opt\);/,
+    '_cipherCFG passes its options to cipher_pending');
+my $decipher = extract_sub($utils, '_decipherCFG');
+ok(defined $decipher, 'PACUtils _decipherCFG body extracted');
+like($decipher, qr/PACCryptStore::mark_all\(\$cfg\);/,
+    '_decipherCFG marks before decrypting (works marker-less too)');
+like($decipher, qr/PACCryptStore::decrypt_defaults\(\$cfg\);/,
+    '_decipherCFG decrypts the defaults');
+like($decipher, qr/PACCryptStore::decrypt_env\(\$cfg, \$single_uuid\);/,
+    '_decipherCFG honours the single-uuid contract');
+
+done_testing();

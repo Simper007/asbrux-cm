@@ -39,6 +39,18 @@
   informs the user. Loading an unreadable PCC file reports the problem
   instead of starting from an empty buffer, and the language combo is
   checked before its value is read (BUG-08, BUG-10).
+- Startup and saving are much faster on large profiles: configuration
+  secrets are now decrypted on demand - only the connection or preference
+  page a screen actually shows - instead of running one PBKDF2-100k call
+  per field at load time (a 200-connection profile went from tens of
+  seconds of crypto to well under a second). Saving re-encrypts only the
+  fields that changed, and when more than 20 secrets still need
+  encrypting (for example right after a bulk edit) a progress dialog shows
+  the work instead of a hung window. The on-disk format is unchanged -
+  existing configuration files load as-is - and `ASBRU_LAZY_DECRYPT=0`
+  restores the old eager behaviour. A secret that cannot be decrypted is
+  now kept as ciphertext with an `ERROR:` log line instead of being
+  silently wiped to an empty value.
 
 ## 1.0.0 - 2026-12-19
 
