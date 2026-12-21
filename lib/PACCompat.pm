@@ -179,6 +179,7 @@ our @EXPORT = qw(
     applyTreeThemeToWidgets
     registerTreeWidgetForThemeUpdates
     unregisterTreeWidgetFromThemeUpdates
+    applyTreeThemeToRegisteredWidgets
     startTreeThemeMonitoring
     getTreeThemeMonitoringStats
     $GTK_VERSION
@@ -1308,17 +1309,21 @@ sub set_tree_theme_mode {
 #   1. force:   explicit caller argument (already merged with ASBRU_FORCE_DARK)
 #   2. mode:    explicit application theme ('dark'/'light')
 #   3. gtk_env: GTK_THEME environment override
-#   4. KDE rule: without a "dark" theme name, only an explicit dark
-#      preference (prefer_dark) wins; otherwise stay conservative.  Inside
-#      an AppImage (appimage=1) GTK settings can mismatch the KDE color
-#      scheme, so even prefer_dark is ignored there and only an explicit
-#      "dark" theme name counts (previous conservative behaviour).
-#   5. is_dark: auto-detected system theme (undef falls back to the caller)
+#   4. name:    a theme name carrying "dark" is dark by itself
+#   5. dark_capable: when the caller passes it (from _detectSystemTheme),
+#      the decision must agree with what GTK can actually draw: a theme
+#      without a dark variant (no gtk-dark.css) stays light even when the
+#      desktop prefers dark; a capable theme follows prefer_dark/is_dark.
+#      Inside an AppImage (appimage=1) GTK settings can mismatch the KDE
+#      color scheme, so even prefer_dark/is_dark are ignored there and only
+#      an explicit "dark" theme name (rule 4) counts.
+#   6. Legacy (dark_capable not passed): KDE rule - without a "dark" theme
+#      name only an explicit dark preference wins; otherwise is_dark decides.
 sub tree_dark_decision {
     my %args = @_;
 
-    my ($force, $mode, $gtk_env, $name, $de, $is_dark, $prefer_dark, $appimage) =
-        @args{qw/force mode gtk_env name de is_dark prefer_dark appimage/};
+    my ($force, $mode, $gtk_env, $name, $de, $is_dark, $prefer_dark, $appimage, $dark_capable) =
+        @args{qw/force mode gtk_env name de is_dark prefer_dark appimage dark_capable/};
 
     $name //= '';
 
@@ -1337,10 +1342,20 @@ sub tree_dark_decision {
     # auto-detection reports, and what the KDE rule below protects).
     return 1 if $name =~ /dark/i;
 
-    # On KDE, avoid false dark positives unless the theme name explicitly
-    # contains "dark".  Exception: an explicit dark preference (the desktop
-    # or the app itself asked for dark) is honoured, otherwise a dark KDE
-    # with a plain Adwaita/Breeze name would render a light tree.
+    # New contract: dark_capable says whether the active GTK theme can
+    # actually render dark (ships gtk-dark.css).  When provided, the tree
+    # must follow what GTK can draw, not what the desktop merely wants.
+    if (defined $dark_capable) {
+        return 0 unless $dark_capable;
+        return 0 if $appimage;
+        return ((defined $prefer_dark && $prefer_dark) || $is_dark) ? 1 : 0;
+    }
+
+    # Legacy behaviour for callers that do not pass dark_capable: on KDE,
+    # avoid false dark positives unless the theme name explicitly contains
+    # "dark".  Exception: an explicit dark preference (the desktop or the
+    # app itself asked for dark) is honoured, otherwise a dark KDE with a
+    # plain Adwaita/Breeze name would render a light tree.
     if (defined $de && $de eq 'kde' && $name !~ /dark/i) {
         return 0 if $appimage;
         return 1 if defined $prefer_dark && $prefer_dark;
@@ -1368,7 +1383,10 @@ sub _applyTreeTheme {
         unless defined $theme_info{is_dark};
 
     # Single priority chain for every signal (app theme, GTK_THEME env,
-    # KDE heuristic, auto-detection) - see tree_dark_decision().
+    # dark capability, KDE heuristic, auto-detection) - see
+    # tree_dark_decision().  dark_capable comes from the cache and is
+    # refreshed on every theme-change signal, so the tree always agrees
+    # with what GTK can actually draw.
     my $is_dark = tree_dark_decision(
         force              => $force_theme,
         mode               => $TREE_THEME_MODE,
@@ -1378,6 +1396,7 @@ sub _applyTreeTheme {
         is_dark            => $theme_info{is_dark},
         prefer_dark        => $theme_info{prefer_dark},
         appimage           => $ENV{ASBRU_IS_APPIMAGE},
+        dark_capable       => $theme_info{dark_capable},
     );
     
     if ($ENV{ASBRU_DEBUG}) {
@@ -1564,6 +1583,27 @@ sub unregisterTreeWidgetFromThemeUpdates {
     return 1;
 }
 
+# Re-apply the tree theme to every registered tree widget, dropping invalid
+# widgets from the monitoring list.  Used by the theme-change monitor
+# callback and by PACMain after an internal theme switch, so the tree does
+# not depend on a GTK notify firing (writing the same property value does
+# not always emit one).  Returns the number of updated widgets.
+sub applyTreeThemeToRegisteredWidgets {
+    my $updated_count = 0;
+    foreach my $widget (@$monitored_tree_widgets) {
+        # Check if widget is still valid
+        if ($widget && eval { $widget->get_style_context() }) {
+            if (_applyTreeTheme($widget)) {
+                $updated_count++;
+            }
+        } else {
+            # Remove invalid widget from monitoring
+            @$monitored_tree_widgets = grep { $_ != $widget } @$monitored_tree_widgets;
+        }
+    }
+    return $updated_count;
+}
+
 # Enhanced theme monitoring with automatic tree theme updates
 sub startTreeThemeMonitoring {
     my @signal_ids = monitor_theme_changes(sub {
@@ -1573,19 +1613,10 @@ sub startTreeThemeMonitoring {
             print STDERR "PACCompat: Theme change detected ($change_type), updating tree widgets\n";
         }
         
-        # Update all registered tree widgets
-        my $updated_count = 0;
-        foreach my $widget (@$monitored_tree_widgets) {
-            # Check if widget is still valid
-            if ($widget && eval { $widget->get_style_context() }) {
-                if (_applyTreeTheme($widget)) {
-                    $updated_count++;
-                }
-            } else {
-                # Remove invalid widget from monitoring
-                @$monitored_tree_widgets = grep { $_ != $widget } @$monitored_tree_widgets;
-            }
-        }
+        # Update all registered tree widgets.  The signal handler already
+        # ran _detectSystemTheme(1) and cleared the cache, so dark_capable
+        # and the rest are fresh when _applyTreeTheme reads them.
+        my $updated_count = applyTreeThemeToRegisteredWidgets();
         
         if ($ENV{ASBRU_DEBUG}) {
             print STDERR "PACCompat: Updated $updated_count tree widgets for theme change\n";

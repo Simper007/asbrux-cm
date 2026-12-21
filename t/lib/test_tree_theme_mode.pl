@@ -61,4 +61,51 @@ is($decide->(de => 'gnome', name => 'Adwaita', is_dark => 0), 0,
 is($decide->(de => '', name => '', is_dark => 1), 1,
    'no DE info -> auto decision');
 
+# --- dark_capable contract (follow-system theme fix) -----------------------
+# dark_capable says whether the active GTK theme can actually render dark
+# (ships gtk-dark.css).  When the caller passes it, the decision must agree
+# with what GTK can draw, not with what the desktop merely wants.
+
+# Regression case for the reported bug: dark KDE desktop, plain theme name,
+# explicit dark preference, but the GTK theme has NO dark variant -> light.
+is($decide->(de => 'kde', name => 'Adwaita', prefer_dark => 1, dark_capable => 0), 0,
+   'KDE + prefer_dark=1 + theme without dark variant -> light (bug regression)');
+is($decide->(de => 'kde', name => 'Adwaita', prefer_dark => 1, dark_capable => 1), 1,
+   'KDE + prefer_dark=1 + capable theme -> dark');
+is($decide->(de => 'kde', name => 'Adwaita', prefer_dark => 0, dark_capable => 1), 0,
+   'KDE + no preference + capable theme -> light');
+is($decide->(de => 'kde', name => 'Adwaita', is_dark => 1, prefer_dark => 0, dark_capable => 1), 1,
+   'KDE + color-scheme dark (is_dark) + capable theme -> dark');
+
+# Same gate on GNOME: color-scheme dark alone must not darken an incapable theme.
+is($decide->(de => 'gnome', name => 'Adwaita', is_dark => 1, dark_capable => 0), 0,
+   'GNOME + is_dark=1 + theme without dark variant -> light');
+is($decide->(de => 'gnome', name => 'Adwaita', is_dark => 1, dark_capable => 1), 1,
+   'GNOME + is_dark=1 + capable theme -> dark');
+
+# GTK_THEME hint still beats the capability gate in both directions.
+is($decide->(gtk_env => 'gnome-professional-40.1', prefer_dark => 1, dark_capable => 0), 0,
+   'ALT case: plain GTK_THEME + prefer_dark + incapable theme -> light');
+is($decide->(gtk_env => 'Adwaita-dark', dark_capable => 0), 1,
+   'explicit dark GTK_THEME beats dark_capable=0');
+is($decide->(gtk_env => 'Adwaita:light', dark_capable => 1), 0,
+   'explicit light GTK_THEME beats dark_capable=1');
+
+# AppImage rule unchanged inside the dark_capable contract.
+is($decide->(appimage => 1, prefer_dark => 1, is_dark => 1, dark_capable => 1, name => 'Adwaita'), 0,
+   'AppImage + capable theme + preferences -> light (unchanged rule)');
+
+# mode/force still sit above the capability gate.
+is($decide->(mode => 'dark', dark_capable => 0), 1,
+   'mode=dark beats dark_capable=0');
+is($decide->(mode => 'light', dark_capable => 1), 0,
+   'mode=light beats dark_capable=1');
+is($decide->(force => 1, dark_capable => 0), 1,
+   'force=1 beats dark_capable=0');
+
+# Without dark_capable the legacy behaviour is untouched (covered by the
+# cases above); an explicit undef must behave like "not passed".
+is($decide->(de => 'kde', name => 'Adwaita', prefer_dark => 1, dark_capable => undef), 1,
+   'dark_capable=undef falls back to the legacy KDE rule');
+
 done_testing();

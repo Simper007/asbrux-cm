@@ -380,97 +380,15 @@ sub new {
 
     # Unless told otherwise, load our CSS; we'll disable it when following system theme
     $$self{_USE_APP_CSS} = 1;
-    if ($$self{_CFG}{'defaults'}{'theme'}) {
-        my $cfg_theme = $$self{_CFG}{'defaults'}{'theme'} // 'default';
-        if ($cfg_theme eq 'asbru-dark' || $cfg_theme eq 'asbru-color') {
-            $THEME_DIR = "$RES_DIR/themes/$cfg_theme";
-            # If user explicitly chose dark, hint GTK too
-            if ($cfg_theme eq 'asbru-dark') { eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', 1); 1; }; }
-            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
-        } elsif ($cfg_theme eq 'default') {
-            # Treat 'default' as follow-system (don't force our light CSS)
-            my $prefer_dark = 0;
-            eval { my ($n,$p, $info) = PACCompat::_detectSystemTheme(); $prefer_dark = ($info && $info->{is_dark}) ? 1 : ($p ? 1 : 0); 1 } or do { };
-            # Explicit GTK_THEME override wins in both directions
-            if (defined $ENV{GTK_THEME} && $ENV{GTK_THEME} ne '') {
-                my $gtk_env = $ENV{GTK_THEME};
-                if ($gtk_env =~ /dark/i) { $prefer_dark = 1; }
-                elsif ($gtk_env =~ /light/i) { $prefer_dark = 0; }
-            }
-            eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; };
-            # Apply system GTK theme name (if available) when no explicit GTK_THEME override
-            if (!defined $ENV{GTK_THEME} || $ENV{GTK_THEME} eq '') {
-                my ($gtk_sys) = PACUtils::run_cmd({ argv => ['gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme'] });
-                if (defined $gtk_sys && $gtk_sys ne '') {
-                    $gtk_sys =~ s/^\s*'//; $gtk_sys =~ s/'\s*$//; # strip quotes
-                    eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-theme-name', $gtk_sys); 1; } or do { };
-                    print STDERR "INFO: Applied system GTK theme '$gtk_sys'\n" if $$self{_VERBOSE};
-                }
-            }
-            # Use internal assets but skip app CSS so system palette applies
-            $THEME_DIR = $prefer_dark ? "$RES_DIR/themes/asbru-dark" : "$RES_DIR/themes/default";
-            $$self{_USE_APP_CSS} = 0;
-            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
-            print STDERR sprintf("INFO: Following system theme (cfg=default): %s\n", $prefer_dark?'dark':'light') if $$self{_VERBOSE};
-        } elsif ($cfg_theme eq 'system') {
-            # System theme: follow OS dark/light preference for our CSS and hint GTK
-            if (my $sys_theme = $$self{_CFG}{'defaults'}{'system icon theme override'}) {
-                $$self{_DEFER_SYSTEM_ICON_THEME} = $sys_theme; # apply later (realized)
-            }
-            my $prefer_dark = 0;
-            eval { my ($n,$p,$info) = PACCompat::_detectSystemTheme(); $prefer_dark = ($info && $info->{is_dark}) ? 1 : ($p ? 1 : 0); 1 } or do { $prefer_dark = 0; };
-            # Also honor GTK_THEME env as a simple hint
-            if (!$prefer_dark) { my $gtk_env = $ENV{GTK_THEME} || ''; $prefer_dark = 1 if $gtk_env =~ /dark/i; }
-            # Hint GTK so native widgets follow dark on supported themes
-            eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; } or do { };
-            # Apply system GTK theme name (if available) when no explicit GTK_THEME override
-            if (!defined $ENV{GTK_THEME} || $ENV{GTK_THEME} eq '') {
-                my ($gtk_sys) = PACUtils::run_cmd({ argv => ['gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme'] });
-                if (defined $gtk_sys && $gtk_sys ne '') {
-                    $gtk_sys =~ s/^\s*'//; $gtk_sys =~ s/'\s*$//; # strip quotes
-                    eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-theme-name', $gtk_sys); 1; } or do { };
-                    print STDERR "INFO: Applied system GTK theme '$gtk_sys'\n" if $$self{_VERBOSE};
-                }
-            }
-            # Prefer system palette: skip our CSS when following system to avoid forcing light colors
-            $THEME_DIR = $prefer_dark ? "$RES_DIR/themes/asbru-dark" : "$RES_DIR/themes/default";
-            $$self{_USE_APP_CSS} = 0;
-            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
-            print STDERR sprintf("INFO: System theme detected: %s (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
-        } else {
-            # Unknown -> fallback
-            $THEME_DIR = "$RES_DIR/themes/default";
-            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
-        }
-    } else {
-        # No explicit theme configured -> follow system preference as a sensible default
-        my $prefer_dark = 0;
-        eval { my ($n,$p,$info) = PACCompat::_detectSystemTheme(); $prefer_dark = ($info && $info->{is_dark}) ? 1 : ($p ? 1 : 0); 1 } or do { $prefer_dark = 0; };
-        if (defined $ENV{GTK_THEME} && $ENV{GTK_THEME} ne '') {
-            my $gtk_env = $ENV{GTK_THEME};
-            if ($gtk_env =~ /dark/i) { $prefer_dark = 1; }
-            elsif ($gtk_env =~ /light/i) { $prefer_dark = 0; }
-        }
-        eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; } or do { };
-        if (!defined $ENV{GTK_THEME} || $ENV{GTK_THEME} eq '') {
-            my ($gtk_sys) = PACUtils::run_cmd({ argv => ['gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme'] });
-            if (defined $gtk_sys && $gtk_sys ne '') {
-                $gtk_sys =~ s/^\s*'//; $gtk_sys =~ s/'\s*$//; # strip quotes
-                eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-theme-name', $gtk_sys); 1; } or do { };
-                print STDERR "INFO: Applied system GTK theme '$gtk_sys'\n" if $$self{_VERBOSE};
-            }
-        }
-        $THEME_DIR = $prefer_dark ? "$RES_DIR/themes/asbru-dark" : "$RES_DIR/themes/default";
-        $$self{_USE_APP_CSS} = 0; # let system theme drive palette by default
-        eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
-        print STDERR sprintf("INFO: Defaulting to %s theme based on system (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
-    }
-    $$self{_THEME} = $THEME_DIR;
+
     # Tell PACCompat which tree palette the chosen theme implies.  Without
     # this the widget-level tree CSS provider (light variant on KDE with a
     # non-"dark" theme name) overrides the dark app CSS and the connection
     # tree stays white on a dark desktop.  'default'/'system'/unknown keep
     # mode undef so the tree follows live system detection instead.
+    # Set BEFORE any gtk-application-prefer-dark-theme write below: changing
+    # that property fires the tree-theme monitoring callback synchronously,
+    # which must already see the new mode.
     eval {
         my $cfg_theme = $$self{_CFG}{'defaults'}{'theme'} // '';
         PACCompat::set_tree_theme_mode(
@@ -480,6 +398,37 @@ sub new {
         );
         1;
     } or do { };
+
+    if ($$self{_CFG}{'defaults'}{'theme'}) {
+        my $cfg_theme = $$self{_CFG}{'defaults'}{'theme'} // 'default';
+        if ($cfg_theme eq 'asbru-dark' || $cfg_theme eq 'asbru-color') {
+            $THEME_DIR = "$RES_DIR/themes/$cfg_theme";
+            # If user explicitly chose dark, hint GTK too
+            if ($cfg_theme eq 'asbru-dark') { eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', 1); 1; }; }
+            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
+        } elsif ($cfg_theme eq 'default') {
+            # Treat 'default' as follow-system (don't force our light CSS):
+            # dark only when the active GTK theme can actually render dark.
+            my ($prefer_dark) = _apply_follow_system_theme($self);
+            print STDERR sprintf("INFO: Following system theme (cfg=default): %s\n", $prefer_dark?'dark':'light') if $$self{_VERBOSE};
+        } elsif ($cfg_theme eq 'system') {
+            # System theme: follow OS dark/light preference for our CSS and hint GTK
+            if (my $sys_theme = $$self{_CFG}{'defaults'}{'system icon theme override'}) {
+                $$self{_DEFER_SYSTEM_ICON_THEME} = $sys_theme; # apply later (realized)
+            }
+            my ($prefer_dark) = _apply_follow_system_theme($self);
+            print STDERR sprintf("INFO: System theme detected: %s (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
+        } else {
+            # Unknown -> fallback
+            $THEME_DIR = "$RES_DIR/themes/default";
+            eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
+        }
+    } else {
+        # No explicit theme configured -> follow system preference as a sensible default
+        my ($prefer_dark) = _apply_follow_system_theme($self);
+        print STDERR sprintf("INFO: Defaulting to %s theme based on system (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
+    }
+    $$self{_THEME} = $THEME_DIR;
     # Capture GUI builder reference early when available (preferences & refresh use it)
     $$self{_GUI_BUILDER} ||= $$self{_GUI}{builder} if eval { $$self{_GUI}{builder} };
     print STDERR "INFO: Theme directory is '$$self{_THEME}'\n";
@@ -5392,6 +5341,71 @@ sub _ensure_banner_css {
         1;
     } or do { return 0; };
     return 1;
+}
+
+# Single follow-system theme resolver, shared by the startup branches
+# ('default', 'system', no theme configured) and by
+# _apply_internal_theme('default').  Keeping one implementation means the
+# window palette (gtk-application-prefer-dark-theme), the tree (CSS
+# provider) and the icons all follow the same decision.
+#
+# Order matters:
+#   1. apply the system gtk-theme name (when GTK_THEME is unset) so the
+#      detection below sees the theme that will actually be used;
+#   2. detect and decide via PACCompat::tree_dark_decision with
+#      dark_capable - dark only when the active GTK theme can actually
+#      render dark (ships gtk-dark.css), regardless of what the desktop
+#      merely prefers;
+#   3. pick the internal icon dir and switch the app CSS off;
+#   4. write gtk-application-prefer-dark-theme exactly once.  Callers must
+#      set PACCompat's tree theme mode BEFORE calling this, because the
+#      property write fires the tree-theme monitoring callback synchronously.
+#
+# Options: force => 1 forces an icon theme rescan (runtime theme switch).
+# ASBRU_FORCE_DARK is deliberately NOT consulted here - it stays a debug
+# override for _applyTreeTheme only.
+# Returns ($prefer_dark, $THEME_DIR, $theme_info); sets the file-scoped
+# $THEME_DIR and $$self{_USE_APP_CSS}.
+sub _apply_follow_system_theme {
+    my ($self, %opts) = @_;
+
+    # Apply the system GTK theme name when there is no explicit override.
+    if (!defined $ENV{GTK_THEME} || $ENV{GTK_THEME} eq '') {
+        my ($gtk_sys) = PACUtils::run_cmd({ argv => ['gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme'] });
+        if (defined $gtk_sys && $gtk_sys ne '') {
+            $gtk_sys =~ s/^\s*'//; $gtk_sys =~ s/'\s*$//; # strip quotes
+            eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-theme-name', $gtk_sys); 1; } or do { };
+            print STDERR "INFO: Applied system GTK theme '$gtk_sys'\n" if $$self{_VERBOSE};
+        }
+    }
+
+    my ($name, undef, $info) = PACCompat::_detectSystemTheme(1);
+    $info = {} unless ref($info) eq 'HASH';
+    my $prefer_dark = PACCompat::tree_dark_decision(
+        gtk_env      => $ENV{GTK_THEME},
+        name         => $name,
+        de           => $info->{desktop_environment},
+        is_dark      => $info->{is_dark},
+        prefer_dark  => $info->{prefer_dark},
+        appimage     => $ENV{ASBRU_IS_APPIMAGE},
+        dark_capable => $info->{dark_capable},
+    );
+
+    # Internal assets follow the resolved palette; skip the app CSS so the
+    # system palette applies (same as the old follow-system branches).
+    $THEME_DIR = $prefer_dark ? "$RES_DIR/themes/asbru-dark" : "$RES_DIR/themes/default";
+    $$self{_USE_APP_CSS} = 0;
+
+    # One single prefer-dark write, after the tree mode is settled.
+    eval { my $settings = Gtk3::Settings::get_default(); $settings && $settings->set_property('gtk-application-prefer-dark-theme', $prefer_dark ? 1 : 0); 1; };
+
+    eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($opts{force} // ($ENV{ASBRU_FORCE_ICON_RESCAN} ? 1 : 0))); };
+
+    print STDERR "INFO: Follow-system resolved: theme='$name' dark_capable="
+        . ($info->{dark_capable} ? 1 : 0) . " prefer_dark=$prefer_dark\n"
+        if $ENV{ASBRU_DEBUG};
+
+    return ($prefer_dark, $THEME_DIR, $info);
 }
 
 # Apply internal (bundled) theme at runtime and refresh icons
