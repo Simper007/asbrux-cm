@@ -55,20 +55,44 @@ ok($mig_end > $mig_start, 'Migration A block end anchor found')
     or BAIL_OUT('end anchor missing');
 my $mig = substr($src, $mig_start, $mig_end - $mig_start);
 
-# (2a) The migration persists through _saveConfiguration(undef, 0).
-like($mig, qr/_saveConfiguration\(undef, 0\)/,
-       'migration persists via _saveConfiguration(undef, 0)');
+# (2a) The migration persists through _saveConfiguration(undef, 0) and the
+#      live dirty flag is cleared AFTER the save - but BOTH only inside the
+#      auto-save branch: a regression that moved the save out of the branch
+#      would make manual mode silently auto-save, and one that moved the
+#      flag clear out would drop the exit prompt for manual mode.  Slice
+#      the two branches apart and pin what belongs to each.
+my $as_start = index($mig, "if (\$d->{'auto save'}) {");
+ok($as_start >= 0, 'auto-save branch located')
+    or BAIL_OUT('auto-save branch missing');
+my $else_pos = index($mig, '} else {', $as_start);
+ok($else_pos > $as_start, 'manual (else) branch located')
+    or BAIL_OUT('else branch missing');
+my $auto_body   = substr($mig, $as_start, $else_pos - $as_start);
+my $manual_body = substr($mig, $else_pos);
 
-# (2b) The live dirty flag is cleared AFTER the save (auto-save branch),
-#      so the session stays clean and the exit prompt does not fire.
-my $save_pos  = index($mig, '_saveConfiguration(undef, 0)');
-my $clear_pos = index($mig, '{tmp}{changed} = 0');
-ok($save_pos >= 0 && $clear_pos > $save_pos,
-       'dirty flag cleared after the migration save');
+like($auto_body, qr/_saveConfiguration\(undef, 0\)/,
+     'auto-save branch persists the migration');
+my $save_rel  = index($auto_body, '_saveConfiguration(undef, 0)');
+my $clear_rel = index($auto_body, '{tmp}{changed} = 0');
+ok($save_rel >= 0 && $clear_rel > $save_rel,
+   'dirty flag cleared after the migration save (auto-save branch)');
+unlike($auto_body, qr/tmp\}\{changed\}\s*=\s*1/,
+       'auto-save branch does not set the dirty flag');
 
-# (2c) The manual (auto-save off) branch still sets the dirty flag.
-like($mig, qr/tmp\}\{changed\}\s*=\s*1/,
-       'manual branch keeps the dirty flag set');
+# (2c) The manual (auto-save off) branch keeps the dirty flag and never
+#      auto-saves.
+like($manual_body, qr/tmp\}\{changed\}\s*=\s*1/,
+     'manual branch keeps the dirty flag set');
+unlike($manual_body, qr/_saveConfiguration/,
+       'manual branch never auto-saves');
+
+# (2f) The tabs heuristic must read the legacy 'lt tabs in main window'
+#      key BEFORE the purge removes it, otherwise re-enabling tabs would
+#      never fire for Compact-era configs.
+my $heur_pos  = index($mig, "exists \$d->{'lt tabs in main window'}");
+my $purge_pos = index($mig, '_purgeLegacyCompactKeys($d)');
+ok($heur_pos >= 0 && $purge_pos > $heur_pos,
+   'tabs heuristic runs before the legacy-key purge');
 
 # (2d) The migration marker is still set.
 like($mig, qr/migrated from compact/,
@@ -110,6 +134,26 @@ like($sync_body, qr/set_label\(_t\('_Save'\)\)/,
        'helper sets manual _Save label');
 like($sync_body, qr/tmp\}\{changed\}\s*\?\s*1\s*:\s*0/,
        'helper derives manual sensitivity from the dirty flag');
+
+# (3c2) The READ ONLY and auto-save branches must DISABLE the button: a
+#       clickable Save there would allow writes the instance forbids (and
+#       in READ ONLY mode even attempts a write).  Slice the two branches
+#       apart and pin set_sensitive(0) in each.
+my $ro_start = index($sync_body, 'if ($$self{_READONLY}) {');
+ok($ro_start >= 0, 'READ ONLY branch located')
+    or BAIL_OUT('READ ONLY branch missing');
+my $as_sync_start = index($sync_body,
+    "} elsif (\$\$self{_CFG}{defaults}{'auto save'}) {", $ro_start);
+ok($as_sync_start > $ro_start, 'auto-save branch located')
+    or BAIL_OUT('auto-save branch missing');
+my $ro_body = substr($sync_body, $ro_start, $as_sync_start - $ro_start);
+my $as_body = substr($sync_body, $as_sync_start);
+$as_body = substr($as_body, 0, index($as_body, '} else {'))
+    if index($as_body, '} else {') >= 0;
+like($ro_body, qr/set_sensitive\(0\)/,
+       'READ ONLY branch disables the button');
+like($as_body, qr/set_sensitive\(0\)/,
+       'auto-save branch disables the button');
 
 # (3d) The creation site in _initGUI syncs the button at startup.
 my $btn_start = index($src, '# Create "Save" button');

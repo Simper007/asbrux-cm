@@ -913,10 +913,11 @@ sub _initGUI {
                 # tmp.changed flag (_saveConfiguration only clears it when
                 # $normal), so leaving it at 1 would make _quitProgram() prompt
                 # "Configuration has changed. Save changes?" on every exit even
-                # though the migration was already written to disk.  If this
-                # save fails, _saveConfiguration() shows its own error dialog
-                # and the legacy keys stay on disk, so the migration simply
-                # runs again on the next start (no silent loss).
+                # though the migration was already written to disk.  If the
+                # local save fails, _saveConfiguration() shows its own error
+                # dialog and the legacy keys stay on disk, so the migration
+                # simply runs again on the next start (no silent loss); a
+                # failed remote copy alone keeps the local save and only warns.
                 $self->_saveConfiguration(undef, 0);
                 $$self{_CFG}{tmp}{changed} = 0;
             } else {
