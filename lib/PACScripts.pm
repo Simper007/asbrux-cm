@@ -50,6 +50,7 @@ use PACIcons; # symbolic icon mapping
 # PAC modules
 use PACUtils;
 use PACSafe qw(valid_script_name);
+use PACCryptStore;  # lazy-crypt store: $COMMON{cfg} hands scripts plaintext
 
 # END: Import Modules
 ###################################################################
@@ -101,12 +102,19 @@ our %TERMINAL;    # Command/Prompt manipulation to be used under *CONNECTION* su
 ####################################################
 
 %{$cfg} = $COMMON{cfg}([0|1]);
-# Retrieve a copy (0->default) or a reference (1) to *whole* PAC\'s configuration
+# Retrieve a copy (0->default) or a reference (1) to *whole* PAC\'s configuration.
+# Secret fields arrive DECRYPTED (plaintext): with 0 only the copy is decrypted,
+# so PAC\'s live configuration keeps its encrypted (lazy) state; with 1 the live
+# configuration itself is decrypted in place.
 # *ATTENTION* Retrieving a REFERENCE (1) to PAC\'s config may lead to AsbruX misconfiguration!!
 # NOT RECOMMENDED!! USE AT YOUR VERY OWN RISK!!!!!!
+# Also note: a reference (1) leaves PAC\'s secrets as plaintext in the live
+# configuration until the next save re-encrypts them.
 
 $txt = $COMMON{subst}(<text>);
 # Substitute given text with internal variables (<ASK:desc|opt1|opt2|...|optN>, <GV:2>, ...)
+# Secret fields referenced by the tokens (<GV:...>) are decrypted on demand, so
+# the result never contains encrypted values or internal markers.
 # Returns a string
 
 $txt = $COMMON{del_esc}(<text>)
@@ -675,7 +683,9 @@ sub _setupCallbacks {
         push(@comm_menu_items,
         {
             label => _t('Get AsbruX Config ($COMMON{cfg}([0|1]) )'),
-            tooltip => _t("Retrieve a copy (0->default) or a reference (1) to *whole* PAC's configuration
+            tooltip => _t("Retrieve a copy (0->default) or a reference (1) to *whole* PAC's configuration.
+Secret fields come back decrypted: with 0 only the copy is decrypted, with 1 the
+live configuration itself (which then stays plaintext until the next save).
 *ATTENTION* Retrieving a REFERENCE (1) to PAC's config may lead to AsbruX misconfiguration!!
 NOT RECOMMENDED!! USE AT YOUR VERY OWN RISK!!!!!!"),
             code => sub {$$self{_WINDOWSCRIPTS}{multiTextBuffer}->insert_at_cursor("\$COMMON{cfg}([0|1]) ");}
@@ -1405,6 +1415,45 @@ Feel free to send me any AsbruX Script you may find useful to the community!";
     return 1;
 }
 
+# $COMMON{cfg} / $COMMON{subst} (crypt review #6, batch 3): extracted from the
+# _execScript closures into named subs so they can be unit-tested headless
+# (t/lib/test_scripts_cfg.pl) without running _execScript's GUI machinery.
+#
+# Lazy-crypt contract: the live configuration keeps its secret fields as
+# ciphertext with '_crypt' markers until something actually needs the
+# plaintext.  Scripts, however, predate the lazy store and expect plaintext:
+#
+#   cfg(0) - a dclone of the live config, decrypted on the COPY: scripts get
+#            plaintext while the live config keeps its lazy state (markers
+#            intact, nothing deciphered behind their back).
+#   cfg(1) - decrypt_all() on the LIVE config, then return the reference:
+#            the "scripts edit the config in real time" contract is kept.
+#            Cost: the live config leaves the lazy state (secrets plaintext,
+#            markers consumed).  Saving stays safe - cipher_pending()
+#            re-encrypts every unmarked non-ciphertext secret field by name -
+#            but the lazy state is gone until the next load/import marks it
+#            again, and later on-demand decrypts are no-ops for those fields.
+#
+# subst() passes the LIVE config to _subst(), which deciphers on demand only
+# the secret fields its tokens actually insert (<GV:...> here; <PASS>/<V:#>
+# need a uuid the script API does not pass), so substitution results never
+# contain ciphertext or markers.
+sub _scriptCfg {
+    my $ref = shift // 0;
+    my $cfg = $PACMain::FUNCS{_MAIN}{_CFG};
+    if ($ref) {
+        PACCryptStore::decrypt_all($cfg);
+        return $cfg;
+    }
+    my $copy = dclone($cfg);
+    PACCryptStore::decrypt_all($copy);
+    return $copy;
+}
+
+sub _scriptSubst {
+    return _subst(shift // '', $PACMain::FUNCS{_MAIN}{_CFG});
+}
+
 sub _execScript {
     my $self = shift;
     my $name = shift;
@@ -1420,8 +1469,10 @@ sub _execScript {
     our %TERMINAL;    undef %TERMINAL;
     our %SHARED;    undef %SHARED;
 
-    $COMMON{subst} = sub {return _subst(shift // '', $PACMain::FUNCS{_MAIN}{_CFG});};
-    $COMMON{cfg} = sub {my $ref = shift // 0; return $ref ? $PACMain::FUNCS{_MAIN}{_CFG} : dclone($PACMain::FUNCS{_MAIN}{_CFG});};
+    # Named subs above (crypt review #6): cfg hands scripts a decrypted copy
+    # or a decrypted live reference; subst never returns ciphertext/markers.
+    $COMMON{subst} = \&_scriptSubst;
+    $COMMON{cfg} = \&_scriptCfg;
     $COMMON{cfg_sanity} = sub {_cfgSanityCheck(shift);};
     $COMMON{del_esc} = sub {return _removeEscapeSeqs(shift // '');};
     $PAC{cfg_save} = sub {return $PACMain::FUNCS{_MAIN}->_saveConfiguration(shift);};
