@@ -2778,14 +2778,20 @@ sub _wMessage {
 # closing call hides it and later operations reuse the window), exactly as
 # before.  Together with the _saveConfiguration() re-entrancy guard
 # (PACMain.pm) this removes the known path where a re-entrant save clobbered
-# the shared progress window mid-flight.  The body below is byte-for-byte
-# unchanged (only wrapped), so the normal-exit behaviour and the return
-# contract ($WINDOWPROGRESS{_RET}: 1 = not cancelled, 0 = user dismissed)
-# are untouched.
+# the shared progress window mid-flight.  The body below is unchanged except
+# for its closing return (now an assignment plus a "; 1" sentinel, so the
+# success flag never depends on $@ stringification), so the normal-exit
+# behaviour and the return contract ($WINDOWPROGRESS{_RET}: 1 = not
+# cancelled, 0 = user dismissed) are untouched.
 sub _wProgressCleanup {
     my $gui = delete $WINDOWPROGRESS{_GUI};
     %WINDOWPROGRESS = ();
-    $gui->destroy() if defined $gui;
+    # destroy() must never mask the exception that triggered the cleanup
+    # (review follow-up, batch 3): a Glib fatal during destruction would
+    # otherwise replace it.  The state is already consistent at this point
+    # (_GUI deleted, every slot freed), so swallowing here is safe.
+    eval { $gui->destroy() if defined $gui; };
+    warn "WARN: progress window cleanup failed: $@" if $@;
     return;
 }
 
@@ -2795,7 +2801,13 @@ sub _wProgress {
     my $msg = shift;
     my $progress = shift;
 
-    my $wp_ret = eval {
+    # Sentinel (review follow-up, batch 3): the eval BLOCK ends with "; 1"
+    # (the closing return below became an assignment to $wp_ret), so success
+    # is recognised independently of $@ instead of relying on every die value
+    # stringifying to a truthy $@ (true on the target Perl, but not a
+    # guarantee the wrapper should depend on).
+    my ($wp_ok, $wp_ret);
+    $wp_ok = eval {
     $WINDOWPROGRESS{_RET} = 1;
 
     if (! defined $WINDOWPROGRESS{_GUI}) {
@@ -2851,9 +2863,11 @@ sub _wProgress {
         $WINDOWPROGRESS{_GUI}->hide();
     }
 
-    return $WINDOWPROGRESS{_RET};
+    $wp_ret = $WINDOWPROGRESS{_RET};
+    1;
     };
-    if (my $wp_err = $@) {
+    my $wp_err = $@;
+    if (!$wp_ok) {
         _wProgressCleanup();
         die $wp_err;
     }

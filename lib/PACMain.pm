@@ -4522,10 +4522,16 @@ sub _saveConfiguration {
         return;
     }
     $$self{_SAVING} = 1;
-    my $sc_ret = eval { $self->_saveConfigurationLocked(@_) };
+    # Sentinel (review follow-up, batch 3): the eval BLOCK appends "; 1" so
+    # success is recognised independently of $@.  A truthy-$@ test happens to
+    # work on the target Perl (every die value stringifies to a non-empty $@,
+    # empty/undef messages become "Died at ..."), but the wrapper should not
+    # depend on that stringification guarantee.
+    my ($sc_ok, $sc_ret);
+    $sc_ok = eval { $sc_ret = $self->_saveConfigurationLocked(@_); 1 };
     my $sc_err = $@;
     $$self{_SAVING} = 0;
-    die $sc_err if $sc_err;
+    die $sc_err unless $sc_ok;
     return $sc_ret;
 }
 

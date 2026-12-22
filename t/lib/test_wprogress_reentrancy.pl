@@ -198,6 +198,8 @@ sub fixture_self {
     my @constructed;    # every fake widget built, in order
     my $events_pending_calls = 0;
     my $die_in_pending = 0;
+    my $cancel_via_handler = 0;   # fire the Cancel handler mid-pump
+    my $destroy_dies = 0;         # destroy() dies during cleanup (NIT-1)
 
     # Counting fakes for the widgets _wProgress() builds, installed over
     # the real Gtk3 packages (PACUtils already loaded them via `use Gtk3
@@ -218,8 +220,11 @@ sub fixture_self {
                   set_image set_always_show_image)) {
         *{"WPFakeWidget::$m"} = sub {
             my ($self, @args) = @_;
+            die "fake destroy died\n" if $m eq 'destroy' && $destroy_dies;
             $self->{_calls}{$m}++;
             $self->{_destroyed}++ if $m eq 'destroy';
+            # remember the handler so the pump fake can fire 'clicked'
+            $self->{_handlers}{$args[0]} = $args[1] if $m eq 'signal_connect';
             return 1;
         };
     }
@@ -237,6 +242,13 @@ sub fixture_self {
     *Gtk3::events_pending = sub {
         $events_pending_calls++;
         die "fake event-loop callback died\n" if $die_in_pending;
+        if ($cancel_via_handler) {
+            # the user hits Cancel while the dialog is up: the real handler
+            # sets $WINDOWPROGRESS{_RET} = 0 and hides the window
+            $cancel_via_handler = 0;
+            my ($btn) = grep { $_->{_pkg} eq 'Gtk3::Button' } reverse @constructed;
+            $btn->{_handlers}{clicked}->();
+        }
         return 0;
     };
     *Gtk3::main_iteration = sub { return 1; };
@@ -286,6 +298,48 @@ sub fixture_self {
         'the rebuilt window is shown');
     is($gui->{_destroyed}, 1,
         'the old window stays destroyed (not reused)');
+
+    # Cancelled run (review follow-up): the Cancel handler fires during the
+    # event pump and the closing return is 0 - a SUCCESS with a falsy value.
+    # The "; 1" sentinel must not mistake it for a failure: no cleanup runs,
+    # the singleton survives and 0 reaches the caller.
+    $cancel_via_handler = 1;
+    my $ret_c = PACUtils::_wProgress(undef, 'T6', 'm6', '1/2');
+    is($ret_c, 0, 'a cancelled run returns 0 (the cancel flag)');
+    is($w2[1]{_destroyed}, 0,
+        'the cancelled run does not destroy the singleton');
+    PACUtils::_wProgress(undef, 'T7', 'm7');
+    my @w3 = $windows->();
+    is(scalar @w3, 2,
+        'the next call still reuses the singleton (no spurious rebuild)');
+
+    # A dying destroy() during cleanup must not mask the original death
+    # (review follow-up, NIT-1): cleanup swallows the destroy() error with a
+    # WARN line on STDERR; the original exception propagates unchanged.
+    $die_in_pending = 1;
+    $destroy_dies = 1;
+    my $stderr3 = '';
+    my $died3;
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr3) or die "cannot capture STDERR: $!";
+        $died3 = eval { PACUtils::_wProgress(undef, 'T8', 'm8', '1/2'); 1 };
+    }
+    ok(!$died3, 'the original exception propagates even when destroy() dies');
+    like($@, qr/fake event-loop callback died/,
+        'the original exception is not masked by the destroy() error');
+    unlike($@, qr/fake destroy died/,
+        'the destroy() error does not replace the original exception');
+    like($stderr3, qr/progress window cleanup failed/,
+        'cleanup reports the destroy() failure on STDERR');
+    $destroy_dies = 0;
+    $die_in_pending = 0;
+
+    # The slots were freed before destroy() ran, so the next call rebuilds.
+    PACUtils::_wProgress(undef, 'T9', 'm9', '1/2');
+    my @w4 = $windows->();
+    is(scalar @w4, 3, 'the next call rebuilds after a dying destroy()');
+    is($w4[2]{_destroyed}, 0, 'the rebuilt window is alive');
 }
 
 done_testing();

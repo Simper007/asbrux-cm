@@ -51,15 +51,17 @@ ok(defined $body, "_saveConfigurationLocked body extracted")
 #    another save is in flight is skipped (INFO log, undef return, no
 #    _setCFGChanged re-trigger), the flag is released on every exit
 #    (exceptions included) and the original exception is re-raised.
+#    Review follow-up: the body call is sentinel-eval-wrapped ("; 1"), so
+#    success is recognised independently of $@.
 like($guard, qr/if \(\$\$self\{_SAVING\}\) \{/,
     "the wrapper checks the _SAVING guard flag");
 like($guard, qr/print STDERR "INFO: configuration save skipped/,
     "the skipped nested save is logged (INFO, no values)");
 unlike($guard, qr/_setCFGChanged/,
     "the skip path never calls _setCFGChanged (no infinite skip loop)");
-like($guard, qr/\$\$self\{_SAVING\} = 1;\s*my \$sc_ret = eval \{ \$self->_saveConfigurationLocked\(\@_\) \};/,
-    "the flag is set before the body runs and the body is eval-wrapped");
-like($guard, qr/my \$sc_err = \$@;\s*\$\$self\{_SAVING\} = 0;\s*die \$sc_err if \$sc_err;/,
+like($guard, qr/\$\$self\{_SAVING\} = 1;.*?\$sc_ok = eval \{ \$sc_ret = \$self->_saveConfigurationLocked\(\@_\); 1 \};/s,
+    "the flag is set before the sentinel-eval-wrapped body runs");
+like($guard, qr/my \$sc_err = \$@;\s*\$\$self\{_SAVING\} = 0;\s*die \$sc_err unless \$sc_ok;/,
     "the flag is released on every exit and the original exception re-raised");
 like($guard, qr/return \$sc_ret;/,
     "the wrapper passes the body's return value through");

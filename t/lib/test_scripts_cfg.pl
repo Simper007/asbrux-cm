@@ -194,4 +194,26 @@ sub install_fixture {
         'a token-less subst still deciphers nothing');
 }
 
+#####################################################################
+# undef live config: the edge behaviour matches the old closures -
+# cfg(1) hands out undef (PACCryptStore::decrypt_all is undef-safe:
+# it returns 0 for a non-HASH), cfg(0) dies in dclone exactly like
+# the closure it replaced
+#####################################################################
+{
+    my $saved = $PACMain::FUNCS{_MAIN}{_CFG};
+    $PACMain::FUNCS{_MAIN}{_CFG} = undef;
+
+    my $ref = PACScripts::_scriptCfg(1);
+    ok(!defined $ref,
+        'cfg(1) with no live config returns undef (old-closure behaviour)');
+
+    my $copy = eval { PACScripts::_scriptCfg(0) };
+    ok($@, 'cfg(0) with no live config dies in dclone (old-closure behaviour)');
+    ok(!defined $copy,
+        'cfg(0) with no live config yields nothing on death');
+
+    $PACMain::FUNCS{_MAIN}{_CFG} = $saved;
+}
+
 done_testing();
