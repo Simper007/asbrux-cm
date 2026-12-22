@@ -7,7 +7,10 @@
 # bare nstore straight into the working file.  It also guards the crypt
 # batch-1 cancellation: when a secret field cannot be encrypted, the save is
 # cancelled before atomic_nstore runs (no plaintext on disk, dirty flag kept,
-# user notified).
+# user notified), and the crypt batch-3 re-entrancy guard: _saveConfiguration
+# is a thin wrapper that skips a nested call while another save is in flight,
+# releases its flag on every exit and re-raises the original exception; the
+# unchanged save body lives in _saveConfigurationLocked.
 #
 # PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
 # a display plus the whole crypto/GUI stack; this guard inspects the source
@@ -32,11 +35,34 @@ close $fh;
 # The save module must come from the reviewed primitives module.
 like($src, qr/^use PACSafe;/m, "PACSafe is imported");
 
-# Extract the _saveConfiguration body: the closing brace sits in column 0
-# (nested blocks are indented), same extraction as the _hardClose guard.
-my ($body) = $src =~ /sub _saveConfiguration\s*\{(.*?)\n\}/s;
-ok(defined $body, "_saveConfiguration body extracted")
-    or BAIL_OUT("cannot extract _saveConfiguration body");
+# Extract the re-entrancy guard wrapper and the save body (crypt review #5
+# split the original sub into _saveConfiguration (guard) +
+# _saveConfigurationLocked (unchanged body)); the closing brace sits in
+# column 0 (nested blocks are indented), same extraction as the _hardClose
+# guard.
+my ($guard) = $src =~ /sub _saveConfiguration\s*\{(.*?)\n\}/s;
+ok(defined $guard, "_saveConfiguration guard extracted")
+    or BAIL_OUT("cannot extract _saveConfiguration guard");
+my ($body) = $src =~ /sub _saveConfigurationLocked\s*\{(.*?)\n\}/s;
+ok(defined $body, "_saveConfigurationLocked body extracted")
+    or BAIL_OUT("cannot extract _saveConfigurationLocked body");
+
+# 0. Re-entrancy guard (crypt review #5, batch 3): a nested call while
+#    another save is in flight is skipped (INFO log, undef return, no
+#    _setCFGChanged re-trigger), the flag is released on every exit
+#    (exceptions included) and the original exception is re-raised.
+like($guard, qr/if \(\$\$self\{_SAVING\}\) \{/,
+    "the wrapper checks the _SAVING guard flag");
+like($guard, qr/print STDERR "INFO: configuration save skipped/,
+    "the skipped nested save is logged (INFO, no values)");
+unlike($guard, qr/_setCFGChanged/,
+    "the skip path never calls _setCFGChanged (no infinite skip loop)");
+like($guard, qr/\$\$self\{_SAVING\} = 1;\s*my \$sc_ret = eval \{ \$self->_saveConfigurationLocked\(\@_\) \};/,
+    "the flag is set before the body runs and the body is eval-wrapped");
+like($guard, qr/my \$sc_err = \$@;\s*\$\$self\{_SAVING\} = 0;\s*die \$sc_err if \$sc_err;/,
+    "the flag is released on every exit and the original exception re-raised");
+like($guard, qr/return \$sc_ret;/,
+    "the wrapper passes the body's return value through");
 
 # 1. Deep copy at entry, before anything mutates the config.
 my $dclone_pos = index($body, 'dclone(');

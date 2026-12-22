@@ -1,0 +1,291 @@
+#!/usr/bin/perl
+#
+# Headless tests for the crypt batch-3 MODERATE fix (#5):
+#
+# 1. PACMain::_saveConfiguration() re-entrancy guard.  The cipher progress
+#    dialog (_wProgress) pumps the GTK event loop and every _wMessage() is
+#    modal, so callbacks can re-enter the save while it is still in flight -
+#    the known path is auto-save (_setCFGChanged -> _saveConfiguration).
+#    A nested call is now skipped (INFO log, undef return) instead of
+#    running a second full cipher+write that clobbered the shared
+#    %WINDOWPROGRESS singleton mid-flight.  The guard flag must be released
+#    on every exit (exceptions included), the skip path must never call
+#    _setCFGChanged() (no infinite skip loop), and the next change trigger
+#    must save again once the running save completed.
+#
+# 2. PACUtils::_wProgress() exception safety.  The event pump may run a
+#    dying callback; on exception the singleton window is destroyed and every
+#    %WINDOWPROGRESS slot freed so the next call rebuilds cleanly, and the
+#    exception is re-raised unchanged.  On normal exit the singleton is kept
+#    and reused (one window across many calls, hidden not destroyed).
+#
+# PACMain is loaded headless like t/lib/test_save_cipher_failure.pl: FindBin
+# is redirected to the repo root and ASBRU_CFG points into a temp dir BEFORE
+# the module computes $CFG_DIR / $CFG_FILE_NFREEZE at load time.  The GUI
+# touchpoints are stubbed and the atomic_nstore primitive is replaced by a
+# call counter, so no fixture data ever reaches disk.  The _wProgress section
+# swaps the Gtk3 widget constructors and the event-loop functions for
+# counting fakes BEFORE calling the real PACUtils::_wProgress, so no window
+# is ever shown on the user's display.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin qw($RealBin);
+use lib "$RealBin/../../lib", "$RealBin/../../lib/ex",
+        "$RealBin/../../lib/edit", "$RealBin/../../lib/method";
+use Test::More;
+use File::Path qw(make_path);
+use Cwd qw(abs_path);
+
+my $tmp;
+BEGIN {
+    $FindBin::RealBin = abs_path("$RealBin/../..") or die "cannot resolve repo root";
+    $FindBin::Bin     = $FindBin::RealBin;
+    require File::Temp;
+    $tmp = File::Temp::tempdir('asbru_wprogress_XXXXXX', TMPDIR => 1, CLEANUP => 1);
+    $ENV{ASBRU_CFG} = $tmp;
+}
+
+# Deterministic diagnostics: the save timing lines must not leak into the
+# captured STDERR of the tested paths.
+delete local $ENV{ASBRU_CRYPT_PROFILE};
+
+# Hard require on purpose: a silent skip would mask regressions in the very
+# code path this test guards (same reasoning as test_save_cipher_failure.pl).
+require PACMain;
+
+# _purgeUnusedOrMissingScreenshots() opens $CFG_DIR/screenshots and dies when
+# the directory is missing.
+make_path("$tmp/screenshots");
+
+# 64 hex chars: looks_cipher() accepts it (even length, >= 16), so the field
+# counts as already-encrypted ciphertext and cipher_pending() skips it.
+my $ALREADY_CIPHER = 'deadbeef' x 8;
+
+# Minimal configuration (same shape as test_save_cipher_failure.pl): one
+# plaintext secret pair below the 20-field progress-dialog threshold, so the
+# plain _cipherCFG path runs and no dialog is ever shown.
+sub fixture_cfg {
+    return {
+        defaults => {
+            'auto save'     => 1,    # auto-save: _setCFGChanged re-enters via _saveConfiguration(undef, 0)
+            'sudo password' => 'sudo-secret',
+        },
+        environments => {
+            u1 => {
+                name => 'C1', method => 'ssh', ip => '10.0.0.1',
+                pass       => $ALREADY_CIPHER,
+                _crypt     => { pass => 1 },
+                passphrase => 'phrase-secret',
+                screenshots => [], expect => [], variables => [],
+            },
+        },
+        tmp => { changed => 1 },
+    };
+}
+
+# A PACMain stand-in with just the state _saveConfiguration() touches: no GUI
+# widgets, so _saveTreeExpanded() takes its early-migration exit and the
+# statistics dump is skipped.
+sub fixture_self {
+    my ($cfg) = @_;
+    return bless { _CFG => $cfg, _GUI => {}, _VERBOSE => 0 }, 'PACMain';
+}
+
+#####################################################################
+# A nested save (auto-save re-entry) is skipped: exactly one cipher+write
+# run, the skip is logged, and the guard flag is released afterwards
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    my $self = fixture_self($cfg);
+    my @messages;
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { push(@messages, $_[1]); return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    # Never show the progress dialog headless (and never pump the real
+    # event loop); the guard must hold even without the dialog.
+    local *PACMain::_wProgress = sub { return 1; };
+    # Count the disk writes without touching the filesystem.
+    local *PACSafe::atomic_nstore = sub { $nstore++; return (1, undef); };
+
+    # The cipher stub re-enters the save the way auto-save does from a
+    # callback: _setCFGChanged(1) -> _saveConfiguration(undef, 0) while the
+    # outer save is still running; its _SAVING flag must skip the nested
+    # call instead of starting a second full cipher+write.
+    my $reentered = 0;
+    local *PACMain::_cipherCFG = sub {
+        $reentered = 1;
+        $self->_setCFGChanged(1);
+        return 1;
+    };
+
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        PACMain::_saveConfiguration($self, $cfg);
+    }
+
+    ok($reentered, 'the stubbed cipher re-entered via _setCFGChanged(1)');
+    is($nstore, 1, 'the nested save was skipped: exactly one disk write ran');
+    is($$self{_SAVING}, 0, 'the guard flag is released after the save');
+    is(scalar @messages, 0, 'the skipped nested save notifies nobody');
+    is($cfg->{tmp}{changed}, 1,
+        'auto-save mode leaves the live changed flag untouched');
+    my @skips = $stderr =~ /configuration save skipped/g;
+    is(scalar @skips, 2,
+        'both re-entrant paths were skipped (cipher callback + tail _setCFGChanged(0))');
+
+    # After the outer save completed, the next change trigger must save
+    # again - the skip must not wedge later saves (no infinite skip loop).
+    my $stderr2 = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr2) or die "cannot capture STDERR: $!";
+        $self->_setCFGChanged(1);
+    }
+    is($nstore, 2, 'a later trigger re-saves after the guard was released');
+    my @skips2 = $stderr2 =~ /configuration save skipped/g;
+    is(scalar @skips2, 1,
+        'the second save skipped only its own cipher re-entry');
+    is($$self{_SAVING}, 0, 'the guard flag is released again');
+}
+
+#####################################################################
+# An exception inside the save body propagates AND releases the guard, so
+# a later save is not wedged; the failed save wrote nothing
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    my $self = fixture_self($cfg);
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    local *PACMain::_wProgress = sub { return 1; };
+    local *PACSafe::atomic_nstore = sub { $nstore++; return (1, undef); };
+
+    # An exception anywhere inside the save body (here: the sanity check,
+    # which runs before any ciphering or disk write) must propagate out of
+    # _saveConfiguration() unchanged...
+    my $ok = eval {
+        local *PACMain::_cfgSanityCheck = sub { die "boom-sanity\n" };
+        PACMain::_saveConfiguration($self, $cfg);
+        1;
+    };
+    ok(!$ok, 'the exception propagates out of _saveConfiguration()');
+    like($@, qr/boom-sanity/, 'the original exception is re-raised unchanged');
+    is($nstore, 0, 'the failed save wrote nothing');
+    is($$self{_SAVING}, 0,
+        'the guard flag is released even when the save dies');
+
+    # ...and must not wedge later saves: the sanity check is healthy again
+    # (the local above is gone), so the next auto-save runs normally.
+    $self->_setCFGChanged(1);
+    is($nstore, 1, 'the next save after the failure runs normally');
+    is($$self{_SAVING}, 0, 'the guard flag is released again');
+}
+
+#####################################################################
+# _wProgress(): the singleton window is reused on normal exit, and on an
+# exception (a dying callback during the event pump) it is destroyed, all
+# %WINDOWPROGRESS slots are freed and the next call rebuilds cleanly
+#####################################################################
+{
+    my @constructed;    # every fake widget built, in order
+    my $events_pending_calls = 0;
+    my $die_in_pending = 0;
+
+    # Counting fakes for the widgets _wProgress() builds, installed over
+    # the real Gtk3 packages (PACUtils already loaded them via `use Gtk3
+    # '-init'`).  Only the widget constructors/methods used by _wProgress()
+    # and the two event-loop functions are swapped - nothing here shows a
+    # window on the display.  The fakes are blessed into a neutral
+    # WPFakeWidget package (no Gtk3 DESTROY/AUTOLOAD hooks), so their
+    # global destruction cannot trip Glib's lazy loader.  The package
+    # names are built as strings, hence the localized 'refs' relaxation;
+    # 'redefine'/'once' silence the expected overwrite warnings.
+    no strict 'refs';
+    no warnings qw(redefine once);
+
+    for my $m (qw(set_position set_icon_name set_size_request
+                  set_resizable set_transient_for set_modal add
+                  pack_start signal_connect set_title set_markup
+                  set_text set_fraction show_all hide destroy
+                  set_image set_always_show_image)) {
+        *{"WPFakeWidget::$m"} = sub {
+            my ($self, @args) = @_;
+            $self->{_calls}{$m}++;
+            $self->{_destroyed}++ if $m eq 'destroy';
+            return 1;
+        };
+    }
+
+    for my $pkg (qw(Gtk3::Window Gtk3::VBox Gtk3::Label
+                    Gtk3::ProgressBar Gtk3::HSeparator Gtk3::Button)) {
+        *{"${pkg}::new"} = sub {
+            my ($class) = @_;
+            my $w = bless { _pkg => $class, _calls => {}, _destroyed => 0 },
+                'WPFakeWidget';
+            push @constructed, $w;
+            return $w;
+        };
+    }
+    *Gtk3::events_pending = sub {
+        $events_pending_calls++;
+        die "fake event-loop callback died\n" if $die_in_pending;
+        return 0;
+    };
+    *Gtk3::main_iteration = sub { return 1; };
+
+    my $windows = sub {
+        return grep { $_->{_pkg} eq 'Gtk3::Window' } @constructed;
+    };
+
+    # First call builds the singleton; a second call with progress reuses it.
+    my $ret = PACUtils::_wProgress(undef, 'T1', 'm1', '1/2');
+    is($ret, 1, '_wProgress returns the cancel flag (1 = not cancelled)');
+    is(scalar $windows->(), 1, 'the first call builds one window');
+    PACUtils::_wProgress(undef, 'T2', 'm2', '2/2');
+    is(scalar $windows->(), 1, 'the second call reuses the singleton window');
+    my ($gui) = $windows->();
+    ok(($gui->{_calls}{set_title} // 0) >= 2, 'each call updates the title');
+    ok(($gui->{_calls}{show_all} // 0) >= 2,
+        'each progress call shows the window');
+
+    # The closing call (no progress) hides the window; normal exit keeps the
+    # singleton (no destroy) for the next operation.
+    my $ret2 = PACUtils::_wProgress(undef, 'T3', 'm3');
+    is($ret2, 1, 'the closing call returns the cancel flag');
+    ok(($gui->{_calls}{hide} // 0) >= 1, 'the closing call hides the window');
+    is($gui->{_destroyed}, 0, 'normal exit keeps the singleton (no destroy)');
+
+    # Exception during the event pump: cleanup (destroy the window + free
+    # every %WINDOWPROGRESS slot) and re-die unchanged.
+    $die_in_pending = 1;
+    my $ep_before = $events_pending_calls;
+    my $died = eval { PACUtils::_wProgress(undef, 'T4', 'm4', '1/2'); 1 };
+    ok(!$died, 'the exception from the event pump propagates');
+    like($@, qr/fake event-loop callback died/,
+        'the exception is re-raised unchanged');
+    is($events_pending_calls - $ep_before, 1,
+        'the event pump was attempted exactly once');
+    is($gui->{_destroyed}, 1, 'the broken window is destroyed');
+
+    # The next call rebuilds the window from scratch (all %WINDOWPROGRESS
+    # slots were freed by the cleanup).
+    $die_in_pending = 0;
+    PACUtils::_wProgress(undef, 'T5', 'm5', '1/2');
+    my @w2 = $windows->();
+    is(scalar @w2, 2, 'the next call rebuilds the window from scratch');
+    is($w2[1]{_destroyed}, 0, 'the rebuilt window is alive');
+    ok(($w2[1]{_calls}{show_all} // 0) >= 1,
+        'the rebuilt window is shown');
+    is($gui->{_destroyed}, 1,
+        'the old window stays destroyed (not reused)');
+}
+
+done_testing();

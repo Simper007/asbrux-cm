@@ -118,9 +118,11 @@ like($import, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/,
 unlike($import, qr/_decipherCFG/,
     'partial import no longer runs the full-cfg _decipherCFG');
 
-# Save: progress dialog for large encryptions, idempotent plain fallback.
-my $save = extract_sub($main, '_saveConfiguration');
-ok(defined $save, '_saveConfiguration body extracted');
+# Save: progress dialog for large encryptions, idempotent plain fallback
+# (crypt review #5 split the save into the _saveConfiguration guard wrapper
+# + the _saveConfigurationLocked body; the dialog wiring lives in the body).
+my $save = extract_sub($main, '_saveConfigurationLocked');
+ok(defined $save, '_saveConfigurationLocked body extracted');
 like($save, qr/my \$sc_pending = PACCryptStore::pending_count\(\$save_cfg\);/,
     'the save counts the pending secret fields');
 like($save, qr/\$sc_pending > 20/,

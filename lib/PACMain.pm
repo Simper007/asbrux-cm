@@ -4494,7 +4494,42 @@ sub _updateGUIForThemeChange {
     return 1;
 }
 
+# Reentrancy guard (crypt review #5).  _saveConfiguration() lets other
+# callbacks run re-entrantly: _wProgress() pumps the GTK event loop
+# (main_iteration) while the cipher progress dialog is up, and every
+# _wMessage() is modal.  The known re-entrant path is auto-save -
+# _setCFGChanged(), triggered from such a callback, calls
+# _saveConfiguration() again - and the second full save used to re-dclone,
+# re-cipher and re-write the configuration while the first was still in
+# flight, clobbering the shared %WINDOWPROGRESS singleton mid-flight.
+# A nested call is now skipped: the running save already works on a dclone
+# taken at entry, the dirty flag is left untouched, and the next change
+# triggers another save once the running one completes (the skip path never
+# calls _setCFGChanged(), so there is no infinite skip loop).  A change made
+# DURING a save window is therefore persisted by the next trigger, not
+# necessarily by the running save - the accepted minimal variant from
+# crypt_fix_plan (batch 3); a full state machine (pending-save flag plus a
+# post-completion re-run) is the follow-up if such a change is ever observed
+# to be lost.  The guard flag is released on every exit, exceptions included,
+# so a failure inside the save can never wedge later saves.  The skip path
+# returns undef ("no save happened"); every normal caller ignores the return
+# value, scripts ($PAC{cfg_save}) get a falsy value they can act on.
 sub _saveConfiguration {
+    my $self = shift;
+
+    if ($$self{_SAVING}) {
+        print STDERR "INFO: configuration save skipped - another save is already running\n";
+        return;
+    }
+    $$self{_SAVING} = 1;
+    my $sc_ret = eval { $self->_saveConfigurationLocked(@_) };
+    my $sc_err = $@;
+    $$self{_SAVING} = 0;
+    die $sc_err if $sc_err;
+    return $sc_ret;
+}
+
+sub _saveConfigurationLocked {
     my $self = shift;
     my $cfg = shift // $$self{_CFG};
     my $normal = shift // 1;

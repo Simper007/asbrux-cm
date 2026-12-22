@@ -2768,12 +2768,34 @@ sub _wMessage {
     return $windowConfirm;
 }
 
+# Exception safety + re-entrancy (crypt review #5): the event pump further
+# down (events_pending/main_iteration) runs arbitrary queued callbacks while
+# the dialog is up, and any of them may die.  Before this guard a death left
+# the %WINDOWPROGRESS singleton half-built or hidden-but-alive, and the next
+# _wProgress() call reused that broken state.  On any exception the window is
+# destroyed and every slot freed so the next call rebuilds cleanly; the
+# exception is re-raised unchanged.  On normal exit the singleton is kept (the
+# closing call hides it and later operations reuse the window), exactly as
+# before.  Together with the _saveConfiguration() re-entrancy guard
+# (PACMain.pm) this removes the known path where a re-entrant save clobbered
+# the shared progress window mid-flight.  The body below is byte-for-byte
+# unchanged (only wrapped), so the normal-exit behaviour and the return
+# contract ($WINDOWPROGRESS{_RET}: 1 = not cancelled, 0 = user dismissed)
+# are untouched.
+sub _wProgressCleanup {
+    my $gui = delete $WINDOWPROGRESS{_GUI};
+    %WINDOWPROGRESS = ();
+    $gui->destroy() if defined $gui;
+    return;
+}
+
 sub _wProgress {
     my $window = shift;
     my $title = shift;
     my $msg = shift;
     my $progress = shift;
 
+    my $wp_ret = eval {
     $WINDOWPROGRESS{_RET} = 1;
 
     if (! defined $WINDOWPROGRESS{_GUI}) {
@@ -2830,6 +2852,12 @@ sub _wProgress {
     }
 
     return $WINDOWPROGRESS{_RET};
+    };
+    if (my $wp_err = $@) {
+        _wProgressCleanup();
+        die $wp_err;
+    }
+    return $wp_ret;
 }
 
 sub _wConfirm {
