@@ -572,9 +572,11 @@ sub _cipher_attempt_done {
 # pending by design).  After a die (crypto init failure, a progress callback
 # dying) the slot is handed back as the top-level result, so this reports the
 # dead attempt's tally - the die itself is the failure signal.  The count is
-# only read on _cipherCFG()'s normal-return path (return cipher_error_count()
-# > 0 ? 0 : 1): a die propagates out before that return, so no caller consults
-# the count for a dead attempt - it aborts the write on the exception instead.
+# consulted only AFTER the crypto operation returned normally - _cipherCFG()'s
+# `cipher_error_count() > 0 ? 0 : 1`, or a direct cipher_pending() caller (the
+# export path) reading it right after the call.  A die propagates out before
+# any of those reads, so the write/export aborts on the exception instead of
+# consulting the count.
 sub cipher_error_count {
     return @CIPHER_ERRORS ? $CIPHER_ERRORS[-1] : 0;
 }
