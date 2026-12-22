@@ -11,6 +11,8 @@
 #     and resets the counter;
 #   - every cipher_pending() call starts from a clean counter (each call is
 #     an independent attempt), including the early-return paths;
+#   - a nested cipher_pending() (the cipher path re-entering mid-attempt) gets
+#     its own counter slot and cannot reset the outer attempt's tally;
 #   - the progress contract is unchanged: the final 100% tick still fires
 #     even when every field failed.
 #
@@ -162,5 +164,35 @@ my $d = $cfg2->{defaults};
 is($d->{'sudo password'}, 'sudo-plain', 'sudo password round-trips');
 is($d->{keepass}{password}, 'kp-plain', 'keepass password round-trips');
 is($d->{'global variables'}{var1}{value}, 'gv-plain', 'GV round-trips');
+
+# ---------------------------------------------------------------------------
+# Re-entrancy: a nested cipher_pending() - the cipher path re-entering while an
+# outer attempt is mid-flight, the way a nested save would - gets its own
+# counter slot, so it cannot reset the outer attempt's tally.  The outer
+# caller's cipher_error_count() still reports its own failures.
+# ---------------------------------------------------------------------------
+
+my $cfg_outer = make_cfg();
+my $cfg_inner = make_cfg();
+{
+    no warnings 'redefine';
+    my $nested = 0;
+    local *PACCryptStore::_encrypt = sub {
+        my ($v, $cipher) = @_;
+        # The outer attempt's first field re-enters the cipher path with a
+        # second, all-failing config; the nested call's own fields must not
+        # recurse further.
+        if (!$nested++) {
+            cipher_pending($cfg_inner);
+        }
+        return undef;    # every field fails, outer and nested alike
+    };
+    my $enc = cipher_pending($cfg_outer);
+    is($enc, 0, 'the outer attempt encrypted nothing');
+    is(cipher_error_count(), 7,
+        'the outer count survives the nested call (its slot was handed back)');
+}
+is(pending_count($cfg_outer), 7, 'outer fields stay pending after the nested call');
+is(pending_count($cfg_inner), 7, 'nested fields stay pending too');
 
 done_testing();

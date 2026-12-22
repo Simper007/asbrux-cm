@@ -119,14 +119,18 @@ our @EXPORT_OK = qw(
 # but the call is kept so both paths configure the cipher object identically.
 my $CIPHER;
 
-# Failure counter of the most recent cipher_pending() call: how many secret
-# fields could not be encrypted (their _encrypt() returned undef).  Each
-# cipher_pending() call is an independent attempt and resets the counter on
-# entry; cipher_error_count() reports the outcome of that attempt, so a
-# caller can cancel a write instead of putting plaintext on disk.
-# Assumption: one cipher_pending() runs per attempt - a nested call would
-# reset the counter (full reentrancy support is a separate follow-up).
-my $CIPHER_ERRORS = 0;
+# Per-attempt failure counters: one stack slot per in-flight cipher_pending()
+# call, each holding how many secret fields could not be encrypted (their
+# _encrypt() returned undef) in that attempt.  A top-level call reuses a single
+# slot (reset on entry); a re-entrant (nested) call pushes its own slot, so it
+# can never reset the outer attempt's tally - the outer caller's
+# cipher_error_count() still reports its own failures.  $cipher_depth tracks
+# how many cipher_pending() calls are in flight so each attempt hands its slot
+# back on exit.  cipher_error_count() reports the innermost in-flight attempt,
+# or the most recent top-level one once every call has returned, so a caller
+# can cancel a write instead of putting plaintext on disk.
+my @CIPHER_ERRORS;
+my $cipher_depth = 0;
 
 sub _cipher {
     return $CIPHER if $CIPHER;
@@ -437,10 +441,20 @@ sub _env_pending_count {
 sub cipher_pending {
     my ($cfg, %opt) = @_;
 
-    # This call is a fresh attempt: start from a clean failure count.
-    $CIPHER_ERRORS = 0;
+    # This attempt gets its own counter slot (see @CIPHER_ERRORS above): a
+    # top-level call starts a single clean slot, a re-entrant (nested) call
+    # pushes its own so it cannot reset the outer attempt's tally.
+    if ($cipher_depth == 0) {
+        @CIPHER_ERRORS = (0);
+    } else {
+        push @CIPHER_ERRORS, 0;
+    }
+    $cipher_depth++;
 
-    return 0 unless ref $cfg eq 'HASH';
+    unless (ref $cfg eq 'HASH') {
+        _cipher_attempt_done();
+        return 0;
+    }
 
     my $progress = $opt{progress};
     my $chunk    = $opt{chunk} // 25;
@@ -467,7 +481,7 @@ sub cipher_pending {
                     _set_marker_at($d, '_crypt', 'keepass password');
                     $on_cipher->();
                 } else {
-                    $CIPHER_ERRORS++;
+                    $CIPHER_ERRORS[-1]++;
                 }
             }
         }
@@ -486,7 +500,7 @@ sub cipher_pending {
                     _set_marker_at($d, '_crypt', 'global variables', $var);
                     $on_cipher->();
                 } else {
-                    $CIPHER_ERRORS++;
+                    $CIPHER_ERRORS[-1]++;
                 }
             }
         }
@@ -512,16 +526,28 @@ sub cipher_pending {
     }
 
     $progress->($total, $total) if $progress && $total;
+    _cipher_attempt_done();
     return $done;
 }
 
-# Number of secret fields whose encryption failed during the most recent
-# cipher_pending() call (the counter resets on every call's entry).  0 means
-# every pending field was encrypted; a non-zero count means those fields are
-# still plaintext, so callers must NOT write the configuration to disk yet -
-# a retry re-encrypts them (failed fields stay pending by design).
+# Hand back this attempt's counter slot.  A nested attempt pops its slot so
+# the outer attempt's tally becomes the top again; the top-level attempt keeps
+# its slot as the result cipher_error_count() reports.
+sub _cipher_attempt_done {
+    my $was_top = ($cipher_depth == 1);
+    $cipher_depth--;
+    pop @CIPHER_ERRORS unless $was_top;
+}
+
+# Number of secret fields whose encryption failed in the current cipher
+# attempt: the innermost in-flight cipher_pending() call, or - once every call
+# has returned - the most recent top-level one (each top-level attempt starts
+# from a clean count).  0 means every pending field was encrypted; a non-zero
+# count means those fields are still plaintext, so callers must NOT write the
+# configuration to disk yet - a retry re-encrypts them (failed fields stay
+# pending by design).
 sub cipher_error_count {
-    return $CIPHER_ERRORS;
+    return @CIPHER_ERRORS ? $CIPHER_ERRORS[-1] : 0;
 }
 
 sub _cipher_env {
@@ -544,7 +570,7 @@ sub _cipher_field {
     if (!defined $out) {
         # Keep the current value and set no marker: the field stays pending,
         # so the next attempt retries it (retry-safe by construction).
-        $CIPHER_ERRORS++;
+        $CIPHER_ERRORS[-1]++;
         return 0;
     }
     $record->{$field} = $out;
@@ -568,7 +594,7 @@ sub _cipher_indexed {
                                   $h->{$field});
         my $out = _encrypt($h->{$field}, $cipher);
         if (!defined $out) {
-            $CIPHER_ERRORS++;
+            $CIPHER_ERRORS[-1]++;
             next;
         }
         $h->{$field} = $out;
