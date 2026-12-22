@@ -4494,30 +4494,33 @@ sub _updateGUIForThemeChange {
     return 1;
 }
 
-# Reentrancy guard (crypt review #5).  _saveConfiguration() lets other
-# callbacks run re-entrantly: _wProgress() pumps the GTK event loop
-# (main_iteration) while the cipher progress dialog is up, and every
-# _wMessage() is modal.  The known re-entrant path is auto-save -
-# _setCFGChanged(), triggered from such a callback, calls
-# _saveConfiguration() again - and the second full save used to re-dclone,
+# Reentrancy guard + pending-save state machine (crypt review #5, batch 3;
+# the pending re-run is the follow-up that batch deferred).
+# _saveConfiguration() lets other callbacks run re-entrantly: _wProgress()
+# pumps the GTK event loop (main_iteration) while the cipher progress dialog
+# is up, and every _wMessage() is modal.  The known re-entrant path is
+# auto-save - _setCFGChanged(), triggered from such a callback, calls
+# _saveConfiguration() again - and a second full save used to re-dclone,
 # re-cipher and re-write the configuration while the first was still in
 # flight, clobbering the shared %WINDOWPROGRESS singleton mid-flight.
-# A nested call is now skipped: the running save already works on a dclone
-# taken at entry, the dirty flag is left untouched, and the next change
-# triggers another save once the running one completes (the skip path never
-# calls _setCFGChanged(), so there is no infinite skip loop).  A change made
-# DURING a save window is therefore persisted by the next trigger, not
-# necessarily by the running save - the accepted minimal variant from
-# crypt_fix_plan (batch 3); a full state machine (pending-save flag plus a
-# post-completion re-run) is the follow-up if such a change is ever observed
-# to be lost.  The guard flag is released on every exit, exceptions included,
-# so a failure inside the save can never wedge later saves.  The skip path
+# A nested call is therefore skipped (INFO log, undef return) and marked
+# pending: the running save works on a dclone taken at entry, and when it
+# completes a pending flag triggers exactly one bounded re-run, so the
+# change is persisted immediately instead of waiting for the next trigger.
+# The re-run is not itself re-run-eligible, so a save that keeps provoking
+# changes can never spin; leftover pending changes ride the next trigger.
+# The guard flag is released on every exit, exceptions included, so a
+# failure inside the save can never wedge later saves.  The skip path
 # returns undef ("no save happened"); every normal caller ignores the return
 # value, scripts ($PAC{cfg_save}) get a falsy value they can act on.
 sub _saveConfiguration {
     my $self = shift;
 
     if ($$self{_SAVING}) {
+        # Record the missed change: the running save dcloned the config at
+        # entry and re-runs once after it completes, so the change is
+        # persisted immediately instead of waiting for the next trigger.
+        $$self{_SAVE_PENDING} = 1;
         print STDERR "INFO: configuration save skipped - another save is already running\n";
         return;
     }
@@ -4527,9 +4530,36 @@ sub _saveConfiguration {
     # work on the target Perl (every die value stringifies to a non-empty $@,
     # empty/undef messages become "Died at ..."), but the wrapper should not
     # depend on that stringification guarantee.
-    my ($sc_ok, $sc_ret);
-    $sc_ok = eval { $sc_ret = $self->_saveConfigurationLocked(@_); 1 };
-    my $sc_err = $@;
+    my ($sc_ok, $sc_ret, $sc_err);
+    my $sc_rerun = 0;
+    # A bounded loop, not "redo LABEL": labelled-statement redo is unreliable
+    # on the target Perl (the redo op exits the sub and then dies with
+    # "Label not found"), so the re-run below uses next inside this loop.
+    # The guard stays held across the re-run: a change arriving during it
+    # takes the skip path (and waits for the next trigger) instead of
+    # starting a full save concurrently - releasing it for the re-run would
+    # let a re-entrant callback recurse without bound.
+    while (1) {
+        # Every pass dclones the live config at entry, so changes made before
+        # a pass are captured; _SAVE_PENDING only ever refers to changes
+        # arriving during the pass below.
+        $$self{_SAVE_PENDING} = 0;
+        $sc_ok = eval { $sc_ret = $self->_saveConfigurationLocked(@_); 1 };
+        $sc_err = $@;
+        last unless $sc_ok;    # failure: release + re-raise after the loop
+        if ($$self{_SAVE_PENDING} && !$sc_rerun) {
+            # A change arrived while the save was in flight (auto-save re-entry
+            # from a modal-dialog callback, or a manual-mode edit during the
+            # cipher dialog): re-run once so it is persisted now.  The chain is
+            # bounded - a change arriving during the re-run is skipped as above
+            # and waits for the next trigger - so a save that keeps provoking
+            # changes can never spin here.
+            $sc_rerun = 1;
+            print STDERR "INFO: configuration save re-run - a change arrived during the save\n";
+            next;
+        }
+        last;
+    }
     $$self{_SAVING} = 0;
     die $sc_err unless $sc_ok;
     return $sc_ret;
@@ -4677,10 +4707,14 @@ sub _saveConfigurationLocked {
     # auto-save.  The flag handling mirrors the setter's: manual mode
     # marks the config clean (0 = saved), READ ONLY and auto-save leave
     # the live flag untouched, and the save button syncs either way.
-    # No save is triggered here: this save just completed.
+    # A pending change (one that arrived during this save window) must
+    # keep the dirty flag: this pass's dclone predates it, so the config
+    # is not clean until the pending work is persisted.  No save is
+    # triggered here: this save just completed.
     if ($normal) {
         $$self{_CFG}{tmp}{changed} = 0
-            if !$$self{_READONLY} && !$$self{_CFG}{defaults}{'auto save'};
+            if !$$self{_READONLY} && !$$self{_CFG}{defaults}{'auto save'}
+            && !$$self{_SAVE_PENDING};
         $self->_syncSaveButtonState();
     }
 
@@ -6688,6 +6722,13 @@ sub _setCFGChanged {
     # it from the first frame.
     if (!$$self{_READONLY} && !$$self{_CFG}{defaults}{'auto save'}) {
         $$self{_CFG}{tmp}{changed} = $stat;
+        # Manual mode has no save re-entry via the auto-save trigger
+        # below, so a change landing while a save is in flight would
+        # otherwise be missed by that save (its dclone predates the
+        # change) and cleared by its tail.  Mark it pending: the running
+        # save re-runs once when it completes, and the tail keeps the
+        # dirty flag while that re-run is still owed.
+        $$self{_SAVE_PENDING} = 1 if $$self{_SAVING};
     }
     $self->_syncSaveButtonState();
     $self->_saveConfiguration(undef, 0)

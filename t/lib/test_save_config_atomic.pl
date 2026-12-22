@@ -12,7 +12,9 @@
 # releases its flag on every exit and re-raises the original exception; the
 # unchanged save body lives in _saveConfigurationLocked, and its tail clears
 # the dirty flag directly instead of going through _setCFGChanged() (which
-# would re-enter the guard and log a bogus skip on every auto-save).
+# would re-enter the guard and log a bogus skip on every auto-save).  The
+# wrapper also implements the pending-save re-run: a change arriving
+# mid-save is persisted by exactly one bounded re-run.
 #
 # PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
 # a display plus the whole crypto/GUI stack; this guard inspects the source
@@ -63,10 +65,25 @@ unlike($guard, qr/_setCFGChanged/,
     "the skip path never calls _setCFGChanged (no infinite skip loop)");
 like($guard, qr/\$\$self\{_SAVING\} = 1;.*?\$sc_ok = eval \{ \$sc_ret = \$self->_saveConfigurationLocked\(\@_\); 1 \};/s,
     "the flag is set before the sentinel-eval-wrapped body runs");
-like($guard, qr/my \$sc_err = \$@;\s*\$\$self\{_SAVING\} = 0;\s*die \$sc_err unless \$sc_ok;/,
-    "the flag is released on every exit and the original exception re-raised");
+like($guard, qr/\$sc_err = \$@;\s*last unless \$sc_ok;.*?\$\$self\{_SAVING\} = 0;\s*die \$sc_err unless \$sc_ok;/s,
+    "the guard is released before the original exception is re-raised");
+unlike($guard, qr/\$\$self\{_SAVING\} = 0;.*?next;/s,
+    "the guard is never released before the re-run (no unbounded recursion)");
 like($guard, qr/return \$sc_ret;/,
     "the wrapper passes the body's return value through");
+# Pending-save state machine (B1): a re-entrant call marks the save
+# pending, every pass starts from a cleared flag, and a pending change
+# triggers exactly one bounded re-run of the body.
+like($guard, qr/\$\$self\{_SAVE_PENDING\} = 1;/,
+    "a re-entrant call marks the save pending");
+like($guard, qr/\$\$self\{_SAVE_PENDING\} = 0;/,
+    "every pass starts from a cleared pending flag");
+like($guard, qr/if \(\$\$self\{_SAVE_PENDING\} && !\$sc_rerun\)/,
+    "a pending change triggers exactly one bounded re-run");
+like($guard, qr/while \(1\) \{.*?\$\$self\{_SAVE_PENDING\} = 0;/s,
+    "the re-run is a bounded loop (labelled-statement redo is unreliable)");
+like($guard, qr/\$sc_rerun = 1;.*?next;/s,
+    "the pending change restarts the body through the loop, once");
 
 # 1. Deep copy at entry, before anything mutates the config.
 my $dclone_pos = index($body, 'dclone(');
@@ -140,6 +157,17 @@ like($body, qr/if \(\$normal\) \{.*?\{tmp\}\{changed\} = 0/s,
     "dirty-flag clearing still honours the \$normal contract");
 unlike($body, qr/_setCFGChanged/,
     "the save tail never re-triggers a save (no bogus skip line on auto-save)");
+like($body, qr/\{tmp\}\{changed\} = 0.*?_SAVE_PENDING/s,
+    "the dirty flag survives a pending change (manual mode)");
+
+# 5b. Pending-save marking in _setCFGChanged (B1): manual mode has no
+#     save re-entry via the auto-save trigger, so a change landing while a
+#     save is in flight must be marked pending explicitly.
+my ($setter) = $src =~ /sub _setCFGChanged\s*\{(.*?)\n\}/s;
+ok(defined $setter, "_setCFGChanged extracted")
+    or BAIL_OUT("cannot extract _setCFGChanged");
+like($setter, qr/\$\$self\{_SAVE_PENDING\} = 1 if \$\$self\{_SAVING\};/,
+    "manual-mode changes during a save are marked pending");
 
 # 6. The return contract is unchanged: the file path comes back on the
 #    cipher-failure early return, on the write-failure early return and at

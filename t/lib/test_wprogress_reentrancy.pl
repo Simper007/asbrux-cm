@@ -2,16 +2,20 @@
 #
 # Headless tests for the crypt batch-3 MODERATE fix (#5):
 #
-# 1. PACMain::_saveConfiguration() re-entrancy guard.  The cipher progress
-#    dialog (_wProgress) pumps the GTK event loop and every _wMessage() is
-#    modal, so callbacks can re-enter the save while it is still in flight -
-#    the known path is auto-save (_setCFGChanged -> _saveConfiguration).
-#    A nested call is now skipped (INFO log, undef return) instead of
-#    running a second full cipher+write that clobbered the shared
-#    %WINDOWPROGRESS singleton mid-flight.  The guard flag must be released
-#    on every exit (exceptions included), the skip path must never call
-#    _setCFGChanged() (no infinite skip loop), and the next change trigger
-#    must save again once the running save completed.
+# 1. PACMain::_saveConfiguration() re-entrancy guard + pending-save
+#    re-run.  The cipher progress dialog (_wProgress) pumps the GTK event
+#    loop and every _wMessage() is modal, so callbacks can re-enter the
+#    save while it is still in flight - the known path is auto-save
+#    (_setCFGChanged -> _saveConfiguration).  A nested call is skipped
+#    (INFO log, undef return) instead of running a second full cipher+write
+#    that clobbered the shared %WINDOWPROGRESS singleton mid-flight; the
+#    running save works on a dclone taken at entry, so a change arriving
+#    during the window is marked pending and persisted by exactly one
+#    bounded re-run after the save completes (changes arriving during that
+#    re-run ride the next trigger - the chain can never spin).  The guard
+#    flag must be released on every exit (exceptions included), the skip
+#    path must never call _setCFGChanged(), and the dirty flag must
+#    survive a pending change (manual mode).
 #
 # 2. PACUtils::_wProgress() exception safety.  The event pump may run a
 #    dying callback; on exception the singleton window is destroyed and every
@@ -94,8 +98,9 @@ sub fixture_self {
 }
 
 #####################################################################
-# A nested save (auto-save re-entry) is skipped: exactly one cipher+write
-# run, the skip is logged, and the guard flag is released afterwards
+# A nested save (auto-save re-entry) is skipped and marked pending:
+# the mid-save change is persisted by one bounded re-run, the skip is
+# logged, and the guard flag is released afterwards
 #####################################################################
 {
     my $cfg = fixture_cfg();
@@ -114,11 +119,14 @@ sub fixture_self {
     # The cipher stub re-enters the save the way auto-save does from a
     # callback: _setCFGChanged(1) -> _saveConfiguration(undef, 0) while the
     # outer save is still running; its _SAVING flag must skip the nested
-    # call instead of starting a second full cipher+write.
+    # call and mark the save pending instead of starting a second full
+    # cipher+write.  It fires once: the change it represents must reach
+    # disk through the wrapper's single bounded re-run.
     my $reentered = 0;
     local *PACMain::_cipherCFG = sub {
-        $reentered = 1;
-        $self->_setCFGChanged(1);
+        unless ($reentered++) {
+            $self->_setCFGChanged(1);
+        }
         return 1;
     };
 
@@ -130,14 +138,19 @@ sub fixture_self {
     }
 
     ok($reentered, 'the stubbed cipher re-entered via _setCFGChanged(1)');
-    is($nstore, 1, 'the nested save was skipped: exactly one disk write ran');
+    is($nstore, 2,
+        'the nested save was skipped and the mid-save change persisted by exactly one re-run');
     is($$self{_SAVING}, 0, 'the guard flag is released after the save');
     is(scalar @messages, 0, 'the skipped nested save notifies nobody');
     is($cfg->{tmp}{changed}, 1,
         'auto-save mode leaves the live changed flag untouched');
+    is($$self{_SAVE_PENDING}, 0,
+        'the pending flag is consumed by the re-run');
     my @skips = $stderr =~ /configuration save skipped/g;
     is(scalar @skips, 1,
         'only the cipher-callback re-entry was skipped (the save tail no longer re-triggers)');
+    my @reruns = $stderr =~ /configuration save re-run/g;
+    is(scalar @reruns, 1, 'the re-run is logged');
 
     # After the outer save completed, the next change trigger must save
     # again - the skip must not wedge later saves (no infinite skip loop).
@@ -147,11 +160,103 @@ sub fixture_self {
         open(STDERR, '>', \$stderr2) or die "cannot capture STDERR: $!";
         $self->_setCFGChanged(1);
     }
-    is($nstore, 2, 'a later trigger re-saves after the guard was released');
+    is($nstore, 3, 'a later trigger re-saves after the guard was released');
     my @skips2 = $stderr2 =~ /configuration save skipped/g;
-    is(scalar @skips2, 1,
-        'the second save skipped only its own cipher re-entry');
+    is(scalar @skips2, 0, 'the later save ran clean (the stub no longer re-enters)');
     is($$self{_SAVING}, 0, 'the guard flag is released again');
+}
+
+#####################################################################
+# A save that keeps provoking changes cannot spin: at most one re-run
+# per trigger, and the leftover change waits for the next one
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    my $self = fixture_self($cfg);
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    local *PACMain::_wProgress = sub { return 1; };
+    local *PACSafe::atomic_nstore = sub { $nstore++; return (1, undef); };
+    # Pathological cipher: every save schedules another change while it
+    # runs - the re-run chain must stay bounded at one re-run.
+    local *PACMain::_cipherCFG = sub {
+        $self->_setCFGChanged(1);
+        return 1;
+    };
+
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        PACMain::_saveConfiguration($self, $cfg);
+    }
+    is($nstore, 2, 'every trigger runs at most the save + one re-run');
+    is($$self{_SAVING}, 0, 'the guard flag is released');
+    is($$self{_SAVE_PENDING}, 1,
+        'the change that arrived during the re-run stays pending');
+    my @reruns = $stderr =~ /configuration save re-run/g;
+    is(scalar @reruns, 1, 'exactly one re-run per trigger');
+
+    # The next trigger consumes the stale pending flag and is bounded the
+    # same way - no accumulating re-runs.
+    $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        $self->_setCFGChanged(1);
+    }
+    is($nstore, 4, 'the next trigger is bounded too (no accumulating re-runs)');
+    is($$self{_SAVE_PENDING}, 1, 'pending again, still bounded');
+    is($$self{_SAVING}, 0, 'the guard flag is released again');
+}
+
+#####################################################################
+# Manual mode: a change landing during the save window keeps the dirty
+# flag (the tail must not clear work the running save never saw) and is
+# persisted by the single re-run
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    delete $cfg->{defaults}{'auto save'};    # manual mode
+    $cfg->{tmp}{changed} = 0;
+    my $self = fixture_self($cfg);
+    my @changed_at_write;
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    local *PACMain::_wProgress = sub { return 1; };
+    local *PACSafe::atomic_nstore = sub {
+        push @changed_at_write, $$self{_CFG}{tmp}{changed};
+        $nstore++;
+        return (1, undef);
+    };
+    # The cipher callback edits the live config the way a user edit during
+    # the modal cipher dialog would: manual mode writes no re-save, it only
+    # raises the dirty flag (and, with the B1 marking, the pending flag).
+    local *PACMain::_cipherCFG = sub {
+        $self->_setCFGChanged(1);
+        return 1;
+    };
+
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        PACMain::_saveConfiguration($self, $cfg);
+    }
+
+    is($nstore, 2, 'the mid-save edit is persisted by the single re-run');
+    is(scalar @changed_at_write, 2, 'both writes ran');
+    is($changed_at_write[0], 1,
+        'the dirty flag was already set when the first write ran');
+    is($$self{_CFG}{tmp}{changed}, 1,
+        'the dirty flag survives: the change that arrived during the re-run is still unsaved');
+    is($$self{_SAVE_PENDING}, 1,
+        'that change stays pending for the next trigger');
+    is($$self{_SAVING}, 0, 'the guard flag is released');
 }
 
 #####################################################################
