@@ -70,18 +70,18 @@ chmod +x AsbruX-CM.AppImage
 ### Debian / Ubuntu (DEB)
 
 ```bash
-sudo apt install ./asbrux-cm_1.0.0-1_all.deb
+sudo apt install ./asbrux-cm_1.0.1-1_all.deb
 # or, to resolve dependencies afterwards:
-sudo dpkg -i asbrux-cm_1.0.0-1_all.deb || sudo apt -f install
+sudo dpkg -i asbrux-cm_1.0.1-1_all.deb || sudo apt -f install
 ```
 
 ### RPM-based distributions
 
 ```bash
-sudo dnf install ./asbrux-cm-1.0.0-1.noarch.rpm
+sudo dnf install ./asbrux-cm-1.0.1-1.noarch.rpm
 ```
 
-On Alt Linux 11.4 install the `asbrux-cm-1.0.0-alt1.noarch.rpm` asset from the
+On Alt Linux 11.4 install the `asbrux-cm-1.0.1-alt1.noarch.rpm` asset from the
 same release with `apt-get`/`rpm` — ALT's package manager does not resolve the
 generic RPM's `perl(...)` virtual dependencies, so the `-alt1` build is the one
 to install. Or run the application from source as described below.

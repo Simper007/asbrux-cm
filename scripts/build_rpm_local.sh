@@ -12,7 +12,7 @@ if [[ ! -f "$spec" ]]; then
 fi
 
 version=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/\1/")
-version=${version:-1.0.0}
+version=${version:-1.0.1}
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 

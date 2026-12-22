@@ -1,6 +1,6 @@
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
-%{!?_version:%global _version 1.0.0}
-%{!?_release:%global _release 2}
+%{!?_version:%global _version 1.0.1}
+%{!?_release:%global _release 1}
 # Legacy-compatible output format: rpm 6 defaults to a zstd payload plus a
 # header format that rpm 4.11 (el7) and rpm 4.13 (ALT p10/p11) cannot read.
 # _binary_payload forces gzip on every rpmbuild (older rpmbuild already
@@ -192,6 +192,14 @@ fi
 
 
 %changelog
+* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-1
+- Version 1.0.1: configuration directory split (~/.config/asbrux-cm) with
+  interactive migration, on-demand secret decryption (faster startup and
+  saving, unchanged on-disk format), atomic and cancellable config saves,
+  security hardening (KeePassXC, legacy dumper, temp files, directory
+  permissions), default ~/RDP disk redirect for RDP methods, run_cmd
+  deadlock and timeout fixes, session log and script name validation, the
+  RPM gzip+fmt4 packaging contract and AppImage translation bundling
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-2
 - Force gzip payload and legacy header format (rpmformat 4) so the package
   installs on el7-era rpm readers (4.11) as well as rpm 4.13/4.14 and 6.x;

@@ -47,6 +47,12 @@
 		<display_length compare="ge">768</display_length>
 	</requires>
 	<releases>
+		<release version="1.0.1" type="stable" date="2026-12-22">
+			<description>
+				<p>Performance and reliability update: secrets are decrypted on demand, so startup and saving are much faster on large profiles; the on-disk configuration format is unchanged.</p>
+				<p>Fixed substitution hangs and save re-entrancy; saves are atomic, run on a copy and cancel on encryption failure. The default configuration directory is now ~/.config/asbrux-cm with an interactive migration from the old profile. Security hardening (KeePassXC, legacy dumper, temp files, directory permissions), a default ~/RDP disk redirect for RDP methods and packaging fixes (RPM installs on ALT 10/11; AppImage bundles translations).</p>
+			</description>
+		</release>
 		<release version="1.0.0" type="stable" date="2026-12-18">
 			<description>
 				<p>First release of AsbruX Connection Manager, an independent fork of Ásbrú Connection Manager 6.4.1, targeting Alt Linux 11.4 with KDE Plasma.</p>

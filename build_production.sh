@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Production DEB Package Build Script for AsbruX Connection Manager 1.0.0
+# Production DEB Package Build Script for AsbruX Connection Manager 1.0.1
 
 set -e  # Exit on any error
 

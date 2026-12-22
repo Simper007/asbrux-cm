@@ -11,8 +11,8 @@
 # Build a smoke package with dist/alt/build_alt.sh (plain rpmbuild) or feed
 # this spec through the regular ALT gear/hasher workflow.
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
-%{!?_version:%global _version 1.0.0}
-%{!?_release:%global _release alt3}
+%{!?_version:%global _version 1.0.1}
+%{!?_release:%global _release alt1}
 # Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
 # 6 — a new header layout plus a zstd payload. rpm 4.13 on ALT p10/p11 (and
 # rpm 4.11 on el7) cannot read that header: 4.11.3 fails to unpack it with
@@ -200,6 +200,15 @@ fi
 
 
 %changelog
+* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt1
+- Версия 1.0.1: отдельный каталог конфигурации ~/.config/asbrux-cm с
+  интерактивным переносом старого профиля; расшифровка секретов по
+  требованию (быстрый запуск и сохранение, формат на диске не изменился);
+  атомарные и отменяемые сохранения конфигурации; усиление безопасности
+  (KeePassXC, legacy-дампер, временные файлы, права 0700); диск-редирект
+  ~/RDP по умолчанию для RDP-методов; исправления run_cmd (deadlock,
+  timeout) и валидация имён логов и скриптов; gzip+fmt4 контракт RPM
+  и включение переводов в AppImage.
 * Mon Dec 21 2026 Artem Naumov <simper@outlook.com> 1.0.0-alt3
 - Легаси-формат заголовка пакета (_rpmformat 4): rpmbuild 6.x по умолчанию
   пишет новый формат заголовка, который старый rpm не читает — на ALT
