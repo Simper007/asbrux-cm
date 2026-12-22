@@ -192,7 +192,7 @@ fi
 
 
 %changelog
-* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-1
+* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-2
 - Version 1.0.1: configuration directory split (~/.config/asbrux-cm) with
   interactive migration, on-demand secret decryption (faster startup and
   saving, unchanged on-disk format), atomic and cancellable config saves,

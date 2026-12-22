@@ -30,8 +30,8 @@
 
 - AppImage: `AsbruX-CM.AppImage`
 - DEB: `asbrux-cm_1.0.1-1_all.deb`
-- RPM: `asbrux-cm-1.0.1-1.noarch.rpm`; для ALT Linux —
-  `asbrux-cm-1.0.1-alt1.noarch.rpm`
+- RPM: `asbrux-cm-1.0.1-2.noarch.rpm`; для ALT Linux —
+  `asbrux-cm-1.0.1-alt3.noarch.rpm`
 
 ## Замечания
 
@@ -71,8 +71,8 @@ Performance, reliability and security update.
 
 - AppImage: `AsbruX-CM.AppImage`
 - DEB: `asbrux-cm_1.0.1-1_all.deb`
-- RPM: `asbrux-cm-1.0.1-1.noarch.rpm`; for ALT Linux —
-  `asbrux-cm-1.0.1-alt1.noarch.rpm`
+- RPM: `asbrux-cm-1.0.1-2.noarch.rpm`; for ALT Linux —
+  `asbrux-cm-1.0.1-alt3.noarch.rpm`
 
 ## Notes
 

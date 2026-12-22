@@ -18,6 +18,10 @@
 
 *Далее — полная документация на английском языке.*
 
+**Зеркало.** Репозиторий также зеркалируется на
+[GitVerse](https://gitverse.ru/simper/asbrux-cm): клонируйте и скачивайте
+пакеты оттуда, если GitHub недоступен.
+
 **AsbruX Connection Manager (AsbruX-CM)** is an independent fork of
 [Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm): a user interface
 that helps organize remote terminal sessions and automate repetitive tasks.
@@ -30,6 +34,9 @@ that helps organize remote terminal sessions and automate repetitive tasks.
   RDP window embedding works on Wayland compositors as well.
 - **License:** GNU GPL version 3 or later. See [LICENSE](LICENSE) and
   [COPYRIGHT](COPYRIGHT).
+- **Mirror:** the repository is also mirrored on
+  [GitVerse](https://gitverse.ru/simper/asbrux-cm) — clone and download
+  packages from there if GitHub is unreachable.
 
 > Note: 1.0.0 is the first release of this fork. The application is based on the
 > upstream Ásbrú Connection Manager 6.4.1 codebase; everything the fork adds on
@@ -78,10 +85,10 @@ sudo dpkg -i asbrux-cm_1.0.1-1_all.deb || sudo apt -f install
 ### RPM-based distributions
 
 ```bash
-sudo dnf install ./asbrux-cm-1.0.1-1.noarch.rpm
+sudo dnf install ./asbrux-cm-1.0.1-2.noarch.rpm
 ```
 
-On Alt Linux 11.4 install the `asbrux-cm-1.0.1-alt1.noarch.rpm` asset from the
+On Alt Linux 11.4 install the `asbrux-cm-1.0.1-alt3.noarch.rpm` asset from the
 same release with `apt-get`/`rpm` — ALT's package manager does not resolve the
 generic RPM's `perl(...)` virtual dependencies, so the `-alt1` build is the one
 to install. Or run the application from source as described below.

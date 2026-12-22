@@ -200,7 +200,7 @@ fi
 
 
 %changelog
-* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt1
+* Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt3
 - Версия 1.0.1: отдельный каталог конфигурации ~/.config/asbrux-cm с
   интерактивным переносом старого профиля; расшифровка секретов по
   требованию (быстрый запуск и сохранение, формат на диске не изменился);
