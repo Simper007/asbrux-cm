@@ -14,7 +14,8 @@
 # the dirty flag directly instead of going through _setCFGChanged() (which
 # would re-enter the guard and log a bogus skip on every auto-save).  The
 # wrapper also implements the pending-save re-run: a change arriving
-# mid-save is persisted by exactly one bounded re-run.
+# mid-save is persisted by exactly one bounded re-run - unless the pass
+# reported a failure (review pass, major), which is never re-run.
 #
 # PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
 # a display plus the whole crypto/GUI stack; this guard inspects the source
@@ -84,6 +85,23 @@ like($guard, qr/while \(1\) \{.*?\$\$self\{_SAVE_PENDING\} = 0;/s,
     "the re-run is a bounded loop (labelled-statement redo is unreliable)");
 like($guard, qr/\$sc_rerun = 1;.*?next;/s,
     "the pending change restarts the body through the loop, once");
+# Review pass (major): a pass that reported a failure (_SAVE_FAILED) is NOT
+# re-run even when a change arrived during its modal dialog - the dialog
+# pumped the event loop (that is where the change came from) and re-running
+# would repeat the same error dialog instead of persisting anything.
+like($guard, qr/if \(\$\$self\{_SAVE_FAILED\}\) \{/,
+    "the wrapper checks the failed-pass flag before re-running");
+like($guard, qr/configuration save re-run skipped - the pass reported a failure/,
+    "the skipped re-run is logged (INFO, no values)");
+like($body, qr/\$\$self\{_SAVE_FAILED\} = 0;/,
+    "every pass starts from a cleared failed-pass flag");
+my $sf_reset = index($body, '$$self{_SAVE_FAILED} = 0;');
+my $sf_first = index($body, '$$self{_SAVE_FAILED} = 1;');
+ok($sf_reset >= 0 && $sf_first > $sf_reset,
+    "the failed-pass flag is cleared on entry, before the failure branches set it");
+my @sfails = $body =~ /\$\$self\{_SAVE_FAILED\} = 1;/g;
+is(scalar @sfails, 2,
+    "cipher-failure and write-failure branches set the failed-pass flag");
 
 # 1. Deep copy at entry, before anything mutates the config.
 my $dclone_pos = index($body, 'dclone(');
@@ -162,12 +180,14 @@ like($body, qr/\{tmp\}\{changed\} = 0.*?_SAVE_PENDING/s,
 
 # 5b. Pending-save marking in _setCFGChanged (B1): manual mode has no
 #     save re-entry via the auto-save trigger, so a change landing while a
-#     save is in flight must be marked pending explicitly.
+#     save is in flight must be marked pending explicitly.  Review pass
+#     (minor): only a DIRTY marking ($stat) is pending-worthy - a $stat=0
+#     reset landing mid-save must not schedule a re-run of nothing.
 my ($setter) = $src =~ /sub _setCFGChanged\s*\{(.*?)\n\}/s;
 ok(defined $setter, "_setCFGChanged extracted")
     or BAIL_OUT("cannot extract _setCFGChanged");
-like($setter, qr/\$\$self\{_SAVE_PENDING\} = 1 if \$\$self\{_SAVING\};/,
-    "manual-mode changes during a save are marked pending");
+like($setter, qr/\$\$self\{_SAVE_PENDING\} = 1 if \$stat && \$\$self\{_SAVING\};/,
+    'manual-mode dirty changes during a save are marked pending (guarded by $stat)');
 
 # 6. The return contract is unchanged: the file path comes back on the
 #    cipher-failure early return, on the write-failure early return and at

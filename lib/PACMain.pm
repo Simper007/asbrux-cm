@@ -4548,15 +4548,25 @@ sub _saveConfiguration {
         $sc_err = $@;
         last unless $sc_ok;    # failure: release + re-raise after the loop
         if ($$self{_SAVE_PENDING} && !$sc_rerun) {
-            # A change arrived while the save was in flight (auto-save re-entry
-            # from a modal-dialog callback, or a manual-mode edit during the
-            # cipher dialog): re-run once so it is persisted now.  The chain is
-            # bounded - a change arriving during the re-run is skipped as above
-            # and waits for the next trigger - so a save that keeps provoking
-            # changes can never spin here.
-            $sc_rerun = 1;
-            print STDERR "INFO: configuration save re-run - a change arrived during the save\n";
-            next;
+            if ($$self{_SAVE_FAILED}) {
+                # The pass failed AFTER the change arrived (cipher or write
+                # error, already messaged to the user through the modal dialog
+                # that pumped the event loop): re-running would repeat the same
+                # error dialog instead of persisting anything.  The change stays
+                # in the live config and rides the next trigger (review pass,
+                # major: a failed pass must not be re-run as if it succeeded).
+                print STDERR "INFO: configuration save re-run skipped - the pass reported a failure\n";
+            } else {
+                # A change arrived while the save was in flight (auto-save re-entry
+                # from a modal-dialog callback, or a manual-mode edit during the
+                # cipher dialog): re-run once so it is persisted now.  The chain is
+                # bounded - a change arriving during the re-run is skipped as above
+                # and waits for the next trigger - so a save that keeps provoking
+                # changes can never spin here.
+                $sc_rerun = 1;
+                print STDERR "INFO: configuration save re-run - a change arrived during the save\n";
+                next;
+            }
         }
         last;
     }
@@ -4569,6 +4579,17 @@ sub _saveConfigurationLocked {
     my $self = shift;
     my $cfg = shift // $$self{_CFG};
     my $normal = shift // 1;
+
+    # Outcome of THIS pass for the _saveConfiguration() wrapper (review pass,
+    # major): a failed pass reports itself with an early return carrying the
+    # usual return value, not an exception, so the wrapper cannot tell it from
+    # a successful pass by $@ alone.  Record the outcome: 0 on entry, 1 before
+    # each failed-pass return below.  The wrapper re-runs a pass that saw a
+    # pending change only when the pass did not fail - a failed pass has
+    # already messaged the user, and re-running would repeat the same error
+    # dialog instead of persisting anything (the change rides the next
+    # trigger; the dirty flag stays set for manual mode).
+    $$self{_SAVE_FAILED} = 0;
 
     # BUG-05: work on a deep copy. _purgeUnusedOrMissingScreenshots,
     # _cfgSanityCheck and _cipherCFG all mutate their argument, and the
@@ -4650,6 +4671,7 @@ sub _saveConfigurationLocked {
         _wMessage($$self{_GUI}{main},
             _t('ERROR: Could not encrypt all secrets - the configuration was NOT saved. Please try again.'));
         # The changed flag stays set: the user is prompted again on exit
+        $$self{_SAVE_FAILED} = 1;
         return $CFG_FILE_NFREEZE;
     }
     # Store the configuration on disk atomically (temp file + fsync + 0600 +
@@ -4665,6 +4687,7 @@ sub _saveConfigurationLocked {
     unless ($saved) {
         _wMessage($$self{_GUI}{main}, sprintf(_t("ERROR: Could not save config file '%s':\n\n%s"), $CFG_FILE_NFREEZE, $save_err));
         # The changed flag stays set: the user is prompted again on exit
+        $$self{_SAVE_FAILED} = 1;
         return $CFG_FILE_NFREEZE;
     }
 
@@ -6727,8 +6750,11 @@ sub _setCFGChanged {
         # otherwise be missed by that save (its dclone predates the
         # change) and cleared by its tail.  Mark it pending: the running
         # save re-runs once when it completes, and the tail keeps the
-        # dirty flag while that re-run is still owed.
-        $$self{_SAVE_PENDING} = 1 if $$self{_SAVING};
+        # dirty flag while that re-run is still owed.  Only a DIRTY
+        # marking ($stat) is pending-worthy - a $stat=0 reset landing
+        # mid-save must not schedule a re-run of nothing (review pass,
+        # minor; every current caller passes 1, the guard is defensive).
+        $$self{_SAVE_PENDING} = 1 if $stat && $$self{_SAVING};
     }
     $self->_syncSaveButtonState();
     $self->_saveConfiguration(undef, 0)
