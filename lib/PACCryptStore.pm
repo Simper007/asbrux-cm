@@ -75,9 +75,7 @@ package PACCryptStore;
 # mark_all() is content-driven, so it also clears markers left stale by a
 # consumer that changed a value without going through decrypt_*();
 # cipher_pending() re-encrypts a marked field whose value is no longer
-# ciphertext, which keeps that invariant self-healing.  Consumers that
-# REPLACE secret values with plaintext (bulk edit, substitution) must call
-# clear_env_markers() for the affected fields.
+# ciphertext, which keeps that invariant self-healing.
 #
 # The encode/decode semantics of the legacy PACUtils::_cipherCFG /
 # _decipherCFG are reproduced byte for byte, including the asymmetry where
@@ -110,7 +108,6 @@ our @EXPORT_OK = qw(
     decrypt_defaults
     decrypt_global_variables
     decrypt_all
-    clear_env_markers
 );
 
 # Same key and migration mode as PACUtils' $CIPHER, so ciphertexts produced
@@ -821,26 +818,6 @@ sub has_markers {
         }
     }
     return 0;
-}
-
-# Drop the markers of secret fields whose values were just replaced with
-# plaintext (bulk edit, substitution, ...).  @fields are top-level marker keys
-# of one record: 'pass', 'passphrase', 'expect', 'variables' for an
-# environment, 'sudo password', 'keepass password', 'global variables' for
-# the defaults.
-sub clear_env_markers {
-    my ($record, @fields) = @_;
-    return 0 unless ref $record eq 'HASH';
-    my $crypt = $record->{_crypt};
-    return 0 unless ref $crypt eq 'HASH';
-
-    my $n = 0;
-    foreach my $f (@fields) {
-        $n++ if delete $crypt->{$f};
-    }
-
-    _drop_empty_crypt($record);
-    return $n;
 }
 
 1;

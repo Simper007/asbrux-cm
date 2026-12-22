@@ -37,7 +37,6 @@ use PACCryptStore qw(
     looks_cipher mark_all mark_env pending_count cipher_pending strip
     has_markers
     decrypt_env decrypt_defaults decrypt_global_variables decrypt_all
-    clear_env_markers
 );
 
 my $KEY = 'PAC Manager (David Torrejon Vaquerizas, david.tv@gmail.com)';
@@ -298,18 +297,6 @@ is(has_markers($hm_bad), 1, 'has_markers flags a marker left by failed decryptio
 
 is(has_markers(undef), 0, 'has_markers(undef) is false');
 is(has_markers('scalar'), 0, 'has_markers(non-ref) is false');
-
-# ---------------------------------------------------------------------------
-# clear_env_markers drops only the requested fields
-# ---------------------------------------------------------------------------
-
-my $env = $cfg->{environments}{uuid1};
-$env->{_crypt} = { pass => 1, passphrase => 1, expect => { 0 => 1 } };
-my $cleared = clear_env_markers($env, 'pass', 'expect');
-is($cleared, 2, 'clear_env_markers removed two marker groups');
-ok(!exists $env->{_crypt}{pass}, 'pass marker cleared');
-ok(!exists $env->{_crypt}{expect}, 'expect markers cleared');
-is($env->{_crypt}{passphrase}, 1, 'passphrase marker kept');
 
 # ---------------------------------------------------------------------------
 # Legacy junk keys and group records (parity with _cipherCFG)
