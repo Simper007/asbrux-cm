@@ -193,6 +193,44 @@ ok(defined $edit_prefs, 'PACEdit _updateGUIPreferences body extracted');
 like($edit_prefs, qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$uuid\);/,
     'the editor GUI update decrypts the displayed connection');
 
+# Get Command line must hand asbru_conn a decrypted, marker-free temp snapshot
+# instead of the raw on-disk asbru.nfreeze (crypt GetCMD fix).
+like($edit, qr/^use File::Temp qw\(tempfile\);/m,
+    'PACEdit imports File::Temp tempfile');
+my $edit_snap = extract_sub($edit, '_getCMDSnapshot');
+ok(defined $edit_snap, 'PACEdit _getCMDSnapshot body extracted');
+like($edit_snap, qr/\$snap\{'defaults'\} = dclone\(\$cfg->\{'defaults'\}\)/,
+    'the snapshot copies defaults');
+like($edit_snap, qr/\$snap\{'environments'\}\{\$uuid\} = dclone\(\$cfg->\{'environments'\}\{\$uuid\}\);/,
+    'the snapshot copies only the edited connection');
+like($edit_snap, qr/\$snap\{'tmp'\} = dclone\(\$cfg->\{'tmp'\}\)/,
+    'the snapshot copies tmp (asbru_conn reads $CFG{tmp})');
+like($edit_snap, qr/PACCryptStore::decrypt_all\(\\%snap\);/,
+    'the snapshot decrypts its own copy');
+like($edit_snap, qr/PACCryptStore::has_markers\(\\%snap\);/,
+    'the snapshot checks for leftover _crypt markers');
+like($edit_snap,
+    qr/PACCryptStore::has_markers\(\\%snap\);.*?PACCryptStore::strip\(\\%snap\);/s,
+    'strip runs only after the has_markers fail-closed check');
+my $edit_getcmd = extract_sub($edit, '_getCommandLine');
+ok(defined $edit_getcmd, 'PACEdit _getCommandLine body extracted');
+like($edit_getcmd, qr/tempfile\('getcmd_XXXXXX'/,
+    'the temp snapshot uses a random getcmd_ name');
+like($edit_getcmd, qr/DIR => "\$CFG_DIR\/tmp"/,
+    'the temp snapshot is created under $CFG_DIR/tmp');
+like($edit_getcmd, qr/UNLINK => 0/,
+    'the temp file is not auto-unlinked (explicit cleanup)');
+like($edit_getcmd, qr/nstore\(\$snap, \$path\);/,
+    'the snapshot is serialised with nstore');
+like($edit_getcmd, qr/chmod\(0600, \$path\)/,
+    'the temp snapshot is owner-only (0600)');
+like($edit_getcmd, qr/lib\/asbru_conn", \$path,/,
+    'asbru_conn is spawned on the temp snapshot path');
+like($edit_getcmd, qr/unlink \$path if defined \$path;/,
+    'the temp snapshot is removed after the synchronous run');
+unlike($edit_getcmd, qr/asbru\.nfreeze/,
+    'the GetCMD path no longer references the raw on-disk cfg');
+
 # --- PACTerminal --------------------------------------------------------------
 my $term = slurp('PACTerminal.pm');
 

@@ -16,8 +16,10 @@
 #       before constructing a PACKeePass object. The runtime checks below cover
 #       the PACKeePass side (the seed comes from the cfg fixture, never from
 #       %ENV); the caller-side decrypt-before-seed order is pinned for
-#       PACConfig::_initGUI and PACTerminal by t/lib/test_lazy_crypt_wiring.pl
-#       (PACEdit's 'Get Command line' path is a known gap, not covered).
+#       PACConfig::_initGUI, PACTerminal and PACEdit 'Get Command line' by
+#       t/lib/test_lazy_crypt_wiring.pl - the latter now feeds asbru_conn a
+#       decrypted temp snapshot (t/lib/test_pacedit_getcmd.pl), so the old
+#       'known gap' no longer applies.
 #
 # A stub keepassxc-cli records the exact argv of every invocation plus whether
 # the child environment carries KPXC_MP, and checks the master password read

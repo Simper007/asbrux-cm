@@ -105,6 +105,7 @@ our @EXPORT_OK = qw(
     cipher_pending
     cipher_error_count
     strip
+    has_markers
     decrypt_env
     decrypt_defaults
     decrypt_global_variables
@@ -771,6 +772,29 @@ sub _strip_node {
         _strip_node($_) for @$node;
     }
     return;
+}
+
+# True when any '_crypt' marker is still present anywhere in the tree.
+# decrypt_*() delete a marker only when the field actually decrypted, so a
+# surviving marker means that field is still ciphertext. Consumers that need a
+# fail-closed guarantee after decrypt_all() - e.g. PACEdit's 'Get Command line'
+# snapshot, which must never hand ciphertext to asbru_conn - use this instead
+# of trusting the return count.
+sub has_markers {
+    my ($node) = @_;
+    return 0 unless ref $node;
+
+    if (ref $node eq 'HASH') {
+        return 1 if exists $node->{_crypt};
+        foreach my $v (values %$node) {
+            return 1 if has_markers($v);
+        }
+    } elsif (ref $node eq 'ARRAY') {
+        foreach my $e (@$node) {
+            return 1 if has_markers($e);
+        }
+    }
+    return 0;
 }
 
 # Drop the markers of secret fields whose values were just replaced with

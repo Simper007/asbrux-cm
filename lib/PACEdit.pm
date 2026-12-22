@@ -40,6 +40,7 @@ use warnings;
 
 use YAML qw (LoadFile DumpFile);
 use Storable qw (dclone nstore nstore_fd fd_retrieve);
+use File::Temp qw(tempfile);  # short-lived decrypted snapshot for 'Get Command line'
 use Encode;
 use Glib::IO; # GSettings
 
@@ -562,21 +563,7 @@ sub _setupCallbacks {
 
     # Capture 'Get Command line' button clicked
     _($self, 'btnEditGetCMD')->signal_connect('clicked' => sub {
-        # Lazy-crypt: defaults/keepass/password may still be ciphertext in lazy
-        # mode; decrypt the defaults secrets before handing the master password
-        # to KeePass (idempotent; re-encrypted on save).
-        PACCryptStore::decrypt_defaults($$self{_CFG});
-        # DevNote: please make sure to keep double quotes in "$RealBin/lib/asbru_conn" since it might be replaced by packagers (see RPM spec)
-        if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG},$$self{_UUID})) {
-            if ($$self{_CFG}{defaults}{keepass}{password}) {
-                $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});
-            } else {
-                my $kpxc = PACKeePass->new(0, $$self{_CFG}{defaults}{keepass});
-                $kpxc->getMasterPassword($$self{_WINDOWEDIT});
-            }
-        }
-    my ($cmd, $cerr, $ccode) = PACUtils::run_cmd({ argv => [$^X, "$RealBin/lib/asbru_conn", "$CFG_DIR/asbru.nfreeze", "$$self{_UUID}", '0', '1'], env => PACUtils::_external_env_hash() });
-    _wMessage($$self{_WINDOWEDIT}, $cmd // $cerr, 1, 1, 'w-info');
+        return $self->_getCommandLine();
     });
 
     # Capture "Save session logs" checkbox
@@ -883,6 +870,127 @@ sub _setupCallbacks {
         }
     });
 
+    return 1;
+}
+
+# Build a short-lived DECRYPTED, marker-free snapshot of the configuration for
+# the 'Get Command line' subprocess. asbru_conn reads the cfg file but never
+# decrypts it, so handing it the raw on-disk asbru.nfreeze made it see
+# ciphertext: the KeePass seed (defaults/keepass/password) failed with a
+# misleading 'Unable to find entry', and the printed command line contained
+# ciphertext secrets.
+#
+# Only 'defaults', the edited connection and 'tmp' are copied - the same shape
+# PACTerminal snapshots for asbru_conn - so the cost does not scale with the
+# number of other profiles. decrypt_all()/strip() run on the dclone copy; the
+# live _CFG keeps its lazy state. A '_crypt' marker surviving decrypt_all()
+# means a field could not be decrypted (PACCryptStore keeps ciphertext + marker
+# on failure), so the caller fails closed instead of passing ciphertext on.
+sub _getCMDSnapshot {
+    my ($self, $uuid) = @_;
+
+    my $cfg = $$self{_CFG};
+    return (undef, 'missing_env')
+        unless ref $cfg->{'environments'}{$uuid} eq 'HASH';
+
+    my %snap;
+    $snap{'defaults'} = dclone($cfg->{'defaults'})
+        if ref $cfg->{'defaults'} eq 'HASH';
+    $snap{'environments'}{$uuid} = dclone($cfg->{'environments'}{$uuid});
+    $snap{'tmp'} = dclone($cfg->{'tmp'})
+        if ref $cfg->{'tmp'} eq 'HASH';
+
+    my $ok = eval { PACCryptStore::decrypt_all(\%snap); 1 };
+    return (undef, 'decrypt')
+        if !$ok || PACCryptStore::has_markers(\%snap);
+
+    PACCryptStore::strip(\%snap);
+    return (\%snap, undef);
+}
+
+# 'Get Command line' handler: run asbru_conn on a decrypted, marker-free
+# snapshot instead of the raw on-disk asbru.nfreeze (see _getCMDSnapshot).
+sub _getCommandLine {
+    my ($self) = @_;
+    my $uuid = $$self{_UUID};
+
+    # Lazy-crypt: defaults/keepass/password may still be ciphertext in lazy
+    # mode; decrypt the defaults secrets before handing the master password
+    # to KeePass (idempotent; re-encrypted on save).
+    PACCryptStore::decrypt_defaults($$self{_CFG});
+
+    my ($snap, $why) = $self->_getCMDSnapshot($uuid);
+    if (!defined $snap) {
+        print STDERR "ERROR: Get Command line: no decrypted snapshot for '$uuid' ($why)\n";
+        _wMessage($$self{_WINDOWEDIT},
+            $why eq 'missing_env'
+                ? _t('ERROR: Could not find the connection configuration - the command line was not generated.')
+                : _t('ERROR: Could not decrypt the connection secrets - the command line was not generated. Please try again.'),
+            1, 1, 'w-error');
+        return 1;
+    }
+
+    # DevNote: please make sure to keep double quotes in "$RealBin/lib/asbru_conn" since it might be replaced by packagers (see RPM spec)
+    if (!$PACMain::FUNCS{_KEEPASS}->hasMasterPassword() && $PACMain::FUNCS{_KEEPASS}->hasKeePassField($$self{_CFG},$uuid)) {
+        if ($$self{_CFG}{defaults}{keepass}{password}) {
+            $PACMain::FUNCS{_KEEPASS}->setMasterPassword($$self{_CFG}{defaults}{keepass}{password});
+        } else {
+            my $kpxc = PACKeePass->new(0, $$self{_CFG}{defaults}{keepass});
+            $kpxc->getMasterPassword($$self{_WINDOWEDIT});
+        }
+    }
+
+    # Write the snapshot to a short-lived temp file (File::Temp: O_EXCL, random
+    # name, owner-only) that asbru_conn reads by path. PACSafe's pattern: the
+    # handle only reserves the name (UNLINK => 0), nstore() writes by name, and
+    # the file is removed right after the synchronous run below.
+    my ($fh, $path);
+    my $write_ok = eval {
+        ($fh, $path) = tempfile('getcmd_XXXXXX', DIR => "$CFG_DIR/tmp", UNLINK => 0);
+        die "tempfile failed: $!" unless defined $fh && defined $path;
+        close($fh);
+        my $bytes = nstore($snap, $path);
+        die "nstore wrote no byte count: $!" unless defined $bytes && $bytes > 0;
+        chmod(0600, $path)
+            or warn "WARN: could not set mode 0600 on '$path': $!\n";
+        1;
+    };
+    if (!$write_ok) {
+        my $err = $@;
+        chomp $err;
+        print STDERR "ERROR: Get Command line: cannot write temp cfg: $err\n";
+        unlink $path if defined $path;
+        _wMessage($$self{_WINDOWEDIT},
+            _t('ERROR: Could not prepare the connection configuration - the command line was not generated. Please try again.'),
+            1, 1, 'w-error');
+        return 1;
+    }
+    undef $snap;   # drop the plaintext copy from scope before spawning
+
+    my ($cmd, $cerr, $ccode);
+    my $run_ok = eval {
+        ($cmd, $cerr, $ccode) = PACUtils::run_cmd({
+            argv => [$^X, "$RealBin/lib/asbru_conn", $path, $uuid, '0', '1'],
+            env  => PACUtils::_external_env_hash(),
+        });
+        1;
+    };
+    my $run_exc = $@;
+
+    # run_cmd is synchronous, so asbru_conn has exited and the plaintext temp
+    # file can be removed before anything is shown.
+    unlink $path if defined $path;
+
+    if (!$run_ok) {
+        chomp $run_exc;
+        print STDERR "ERROR: Get Command line: run_cmd failed: $run_exc\n";
+        _wMessage($$self{_WINDOWEDIT},
+            _t('ERROR: Could not get the command line. Please try again.'),
+            1, 1, 'w-error');
+        return 1;
+    }
+
+    _wMessage($$self{_WINDOWEDIT}, $cmd // $cerr, 1, 1, 'w-info');
     return 1;
 }
 

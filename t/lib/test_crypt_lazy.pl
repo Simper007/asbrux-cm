@@ -35,6 +35,7 @@ use Encode qw(encode decode);
 use PACCryptoCompat;
 use PACCryptStore qw(
     looks_cipher mark_all mark_env pending_count cipher_pending strip
+    has_markers
     decrypt_env decrypt_defaults decrypt_global_variables decrypt_all
     clear_env_markers
 );
@@ -244,6 +245,59 @@ my $stderr = '';
 like($stderr, qr/ERROR: could not decrypt 'environments\/uuid4\/pass'/, 'ERROR logged on failed decrypt');
 is($cfg->{environments}{uuid4}{pass}, $bad_cipher, 'failed decrypt keeps the value');
 is($cfg->{environments}{uuid4}{_crypt}{pass}, 1, 'failed decrypt keeps the marker');
+
+# ---------------------------------------------------------------------------
+# has_markers flags leftover ciphertext for fail-closed consumers
+# ---------------------------------------------------------------------------
+
+# Markers present before decryption (values are irrelevant - has_markers only
+# looks for the '_crypt' key).
+my $hm_cfg = {
+    defaults => {
+        'sudo password' => enc('sudo-hm'),
+        keepass         => { password => enc('kp-hm') },
+        _crypt => { 'sudo password' => 1, 'keepass password' => 1 },
+    },
+    environments => {
+        uuidhm => {
+            name       => 'HM',
+            pass       => enc('pass-hm'),
+            passphrase => '',
+            expect     => [],
+            variables  => [],
+            _crypt => { pass => 1 },
+        },
+    },
+};
+is(has_markers($hm_cfg), 1, 'has_markers sees markers before decryption');
+
+# Recursion reaches markers nested inside array elements.
+my $hm_nested = {
+    environments => {
+        u => { variables => [ { txt => 'plain' }, { _crypt => { pass => 1 } } ] },
+    },
+};
+is(has_markers($hm_nested), 1, 'has_markers recurses into array elements');
+
+# The same key is used here and inside PACCryptStore, so decrypt_all() really
+# decrypts the enc() ciphertext and drops every marker.
+decrypt_all($hm_cfg);
+is(has_markers($hm_cfg), 0, 'has_markers clear after a successful decrypt_all');
+strip($hm_cfg);
+is(has_markers($hm_cfg), 0, 'has_markers stays clear after strip');
+
+# A failed decryption keeps the ciphertext + marker, so has_markers must still
+# report it (this is what makes the PACEdit GetCMD snapshot fail closed).
+my $hm_bad = { environments => { u => { pass => 'de' x 20, _crypt => { pass => 1 } } } };
+{
+    local *STDERR;
+    open STDERR, '>', \my $devnull or die "cannot redirect STDERR: $!";
+    decrypt_env($hm_bad, 'u');
+}
+is(has_markers($hm_bad), 1, 'has_markers flags a marker left by failed decryption');
+
+is(has_markers(undef), 0, 'has_markers(undef) is false');
+is(has_markers('scalar'), 0, 'has_markers(non-ref) is false');
 
 # ---------------------------------------------------------------------------
 # clear_env_markers drops only the requested fields
