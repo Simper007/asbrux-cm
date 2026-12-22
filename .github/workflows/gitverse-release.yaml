@@ -87,12 +87,38 @@ jobs:
               sys.exit('no assets on the GitHub release; push the tag to GitHub first')
           with open('assets.tsv', 'w', encoding='utf-8') as f:
               for a in assets:
-                  f.write(a['name'] + '\t' + a['browser_download_url'] + '\n')
+                  f.write(a['name'] + '\t' + a['browser_download_url'] + '\t' + str(a.get('size', '')) + '\n')
           print('assets:', ', '.join(a['name'] for a in assets))
           PY
-          while IFS=$'\t' read -r name url; do
+          # GitHub's release CDN throttles single connections from datacenter IPs
+          # (~70 KB/s observed, which timed out the 63 MB AppImage at 98%). Pull
+          # with aria2c over parallel connections when possible; fall back to a
+          # resumable curl. Either way, verify the byte count against the API.
+          dl=curl
+          if command -v aria2c >/dev/null 2>&1; then
+            dl=aria2
+          elif command -v apt-get >/dev/null 2>&1 \
+            && sudo apt-get update >/dev/null 2>&1 \
+            && sudo apt-get install -y aria2 >/dev/null 2>&1 \
+            && command -v aria2c >/dev/null 2>&1; then
+            dl=aria2
+          fi
+          echo "downloader: $dl"
+          while IFS=$'\t' read -r name url size; do
             echo "downloading $name"
-            curl -sSL --fail --connect-timeout 20 --max-time 900 --retry 3 --retry-delay 5 -o "$name" "$url"
+            if [ "$dl" = aria2 ]; then
+              aria2c -x8 -s8 -c --file-allocation=none --max-tries=5 --retry-wait=5 \
+                --connect-timeout=30 --timeout=60 -d . -o "$name" "$url"
+            else
+              curl -sSL --fail -C - --retry 3 --retry-delay 5 --retry-all-errors \
+                --connect-timeout 20 --max-time 1800 -o "$name" "$url"
+            fi
+            [ -s "$name" ] || { echo "::error::download produced an empty file: $name"; exit 1; }
+            if [ -n "$size" ]; then
+              actual=$(wc -c < "$name")
+              [ "$actual" = "$size" ] || { echo "::error::size mismatch for $name: got $actual, expected $size"; exit 1; }
+            fi
+            echo "ok: $name"
           done < assets.tsv
           ls -l
 
