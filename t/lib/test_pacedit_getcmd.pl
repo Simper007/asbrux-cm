@@ -86,18 +86,16 @@ my $NSTORE_MODE = 'ok';    # 'ok' | 'partial-die'
         push @SNAPSHOTS, $snap;
         return ("COMMAND-LINE-FOR-$args->{argv}[3]", '', 0);
     };
-    # nstore is imported from Storable into PACEdit; stub it so a mid-store
+    # nstore_fd is imported from Storable into PACEdit; stub it so a mid-store
     # failure (partial plaintext on disk) can be exercised without a real
-    # Storable failure. 'ok' delegates to the real nstore.
-    *PACEdit::nstore = sub {
-        my ($snap, $path) = @_;
+    # Storable failure. 'ok' delegates to the real nstore_fd on the same handle.
+    *PACEdit::nstore_fd = sub {
+        my ($snap, $fh) = @_;
         if ($NSTORE_MODE eq 'partial-die') {
-            open my $fh, '>>', $path or die "cannot open $path: $!";
             print $fh 'partial-plaintext';
-            close $fh;
-            die "stub nstore: died mid-store\n";
+            die "stub nstore_fd: died mid-store\n";
         }
-        return Storable::nstore($snap, $path);
+        return Storable::nstore_fd($snap, $fh);
     };
 }
 
@@ -422,7 +420,7 @@ unlike($WMESSAGES[0]{msg}, qr/Unable to find entry/,
     'non-zero exit: asbru_conn stderr NOT leaked into the user dialog');
 
 # ---------------------------------------------------------------------------
-# 9. partial temp write (nstore dies mid-store): the half-written plaintext
+# 9. partial temp write (nstore_fd dies mid-store): the half-written plaintext
 #    snapshot is removed, nothing spawned, generic error
 # ---------------------------------------------------------------------------
 

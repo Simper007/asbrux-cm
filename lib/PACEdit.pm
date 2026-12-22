@@ -39,7 +39,7 @@ use strict;
 use warnings;
 
 use YAML qw (LoadFile DumpFile);
-use Storable qw (dclone nstore nstore_fd fd_retrieve);
+use Storable qw (dclone nstore_fd fd_retrieve);
 use File::Temp qw(tempfile);  # short-lived decrypted snapshot for 'Get Command line'
 use Encode;
 use Glib::IO; # GSettings
@@ -941,26 +941,29 @@ sub _getCommandLine {
     }
 
     # Write the snapshot to a short-lived temp file (File::Temp: O_EXCL, random
-    # name, owner-only) that asbru_conn reads by path. PACSafe's pattern: the
-    # handle only reserves the name (UNLINK => 0), nstore() writes by name, and
+    # name, owner-only 0600) that asbru_conn reads by path. The handle from
+    # tempfile() is written directly via nstore_fd() - never close + reopen by
+    # name - so the file cannot be swapped between creation and write (TOCTOU);
     # the file is removed right after the synchronous run below.
     my ($fh, $path);
     my $write_ok = eval {
         ($fh, $path) = tempfile('getcmd_XXXXXX', DIR => "$CFG_DIR/tmp", UNLINK => 0);
         die "tempfile failed: $!" unless defined $fh && defined $path;
-        close($fh);
-        my $bytes = nstore($snap, $path);
-        die "nstore wrote no byte count: $!" unless defined $bytes && $bytes > 0;
-        chmod(0600, $path)
-            or warn "WARN: could not set mode 0600 on '$path': $!\n";
+        binmode($fh);
+        my $bytes = nstore_fd($snap, $fh);
+        die "nstore_fd wrote no byte count: $!" unless defined $bytes && $bytes > 0;
+        close($fh) or die "could not close the temp cfg handle: $!";
         1;
     };
     if (!$write_ok) {
         my $err = $@;
         chomp $err;
         print STDERR "ERROR: Get Command line: cannot write temp cfg: $err\n";
-        # tempfile() already created the file, so a defined $path means there
-        # is something to remove; say so loudly if it survives (plaintext).
+        # Release the handle before unlinking so removal also works on
+        # platforms that lock open files. tempfile() already created the file,
+        # so a defined $path means there is something to remove; say so loudly
+        # if it survives (plaintext).
+        close($fh) if defined $fh;
         if (defined $path && !unlink $path) {
             warn "WARN: Get Command line: could not remove temp cfg '$path': $!\n";
         }

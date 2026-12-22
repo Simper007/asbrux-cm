@@ -220,10 +220,10 @@ like($edit_getcmd, qr/DIR => "\$CFG_DIR\/tmp"/,
     'the temp snapshot is created under $CFG_DIR/tmp');
 like($edit_getcmd, qr/UNLINK => 0/,
     'the temp file is not auto-unlinked (explicit cleanup)');
-like($edit_getcmd, qr/nstore\(\$snap, \$path\);/,
-    'the snapshot is serialised with nstore');
-like($edit_getcmd, qr/chmod\(0600, \$path\)/,
-    'the temp snapshot is owner-only (0600)');
+like($edit_getcmd, qr/nstore_fd\(\$snap, \$fh\);/,
+    'the snapshot is serialised through the tempfile handle (no reopen by name)');
+unlike($edit_getcmd, qr/chmod\(0600, \$path\)/,
+    'no chmod: File::Temp creates the snapshot owner-only (0600)');
 like($edit_getcmd, qr/lib\/asbru_conn", \$path,/,
     'asbru_conn is spawned on the temp snapshot path');
 like($edit_getcmd, qr/defined \$path && !unlink \$path/,
