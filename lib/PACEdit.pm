@@ -997,8 +997,9 @@ sub _getCommandLine {
             defined $bytes ? $bytes : 'undef')
             unless defined $bytes && $bytes > 0;
         my $closed = close($fh);
+        my $close_err = $!;    # capture $! BEFORE the handle is released
         $fh = undef;    # close() releases the handle even on failure
-        die "could not close the temp cfg handle: $!" unless $closed;
+        die "could not close the temp cfg handle: $close_err" unless $closed;
         1;
     };
     if (!$write_ok) {

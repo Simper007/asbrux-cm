@@ -6752,8 +6752,10 @@ sub _setCFGChanged {
         # save re-runs once when it completes, and the tail keeps the
         # dirty flag while that re-run is still owed.  Only a DIRTY
         # marking ($stat) is pending-worthy - a $stat=0 reset landing
-        # mid-save must not schedule a re-run of nothing (review pass,
-        # minor; every current caller passes 1, the guard is defensive).
+        # mid-save must not schedule a re-run of nothing.  Not merely
+        # defensive: the Wake On LAN callers pass _wakeOnLan()'s return
+        # value, which is 0 when the dialog is cancelled (review pass,
+        # minor).
         $$self{_SAVE_PENDING} = 1 if $stat && $$self{_SAVING};
     }
     $self->_syncSaveButtonState();
