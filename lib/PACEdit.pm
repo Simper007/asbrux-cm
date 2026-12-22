@@ -906,6 +906,10 @@ sub _getCMDSnapshot {
             # tunnel port); handing them to asbru_conn would attach the shown
             # command to the wrong window or a stale tunnel. asbru_conn still
             # gets the keys it reads: uuid, 'log file', 'socket', 'socket exec'.
+            # It also reads xid/width/height (RDP/VNC window embedding) and
+            # randomSocksTunnel (SSH SOCKS -D) conditionally: without them the
+            # shown command is the non-embedded, tunnel-less variant, which is
+            # the right preview for a command line (review pass, minor).
             delete @{$snap{'tmp'}}{qw(xid width height randomSocksTunnel)};
         }
         1;
@@ -987,8 +991,14 @@ sub _getCommandLine {
         die "tempfile failed: $!" unless defined $fh && defined $path;
         binmode($fh);
         my $bytes = nstore_fd($snap, $fh);
-        die "nstore_fd wrote no byte count: $!" unless defined $bytes && $bytes > 0;
-        close($fh) or die "could not close the temp cfg handle: $!";
+        # Storable does not set $! here; report what it actually returned
+        # (review pass, nit).
+        die sprintf('nstore_fd wrote no byte count (returned %s)',
+            defined $bytes ? $bytes : 'undef')
+            unless defined $bytes && $bytes > 0;
+        my $closed = close($fh);
+        $fh = undef;    # close() releases the handle even on failure
+        die "could not close the temp cfg handle: $!" unless $closed;
         1;
     };
     if (!$write_ok) {
@@ -996,9 +1006,11 @@ sub _getCommandLine {
         chomp $err;
         print STDERR "ERROR: Get Command line: cannot write temp cfg: $err\n";
         # Release the handle before unlinking so removal also works on
-        # platforms that lock open files. tempfile() already created the file,
-        # so a defined $path means there is something to remove; say so loudly
-        # if it survives (plaintext).
+        # platforms that lock open files (a handle already closed by the
+        # write block is undef and skipped - closing it again would just
+        # re-error over a dead fd).  tempfile() already created the file,
+        # so a defined $path means there is something to remove; say so
+        # loudly if it survives (plaintext).
         close($fh) if defined $fh;
         if (defined $path && !unlink $path) {
             warn "WARN: Get Command line: could not remove temp cfg '$path': $!\n";

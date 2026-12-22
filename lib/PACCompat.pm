@@ -1416,6 +1416,19 @@ sub _applyTreeTheme {
         return 0;
     }
     
+    # Review pass (minor): fetch the style context ONCE, before touching the
+    # previous run's provider.  Without a context the new provider cannot be
+    # attached, so bail out with the working old theme left in place instead
+    # of detaching it and storing a provider the context never received (two
+    # separate get_style_context() calls could in theory disagree between
+    # the detach and the attach).
+    my $style_context = $tree_widget->get_style_context();
+    unless ($style_context) {
+        warn "PACCompat: tree widget has no style context; theme not applied\n"
+            if $ENV{ASBRU_DEBUG};
+        return 0;
+    }
+
     # A theme change re-runs this function on the same widget, so drop the
     # provider from the previous run before attaching the new one:
     # add_provider() stacks providers on the style context, and the stale ones
@@ -1424,16 +1437,14 @@ sub _applyTreeTheme {
     # Placed after the CSS loaded so a failed load leaves the working old theme
     # in place instead of stripping it.
     if (my $old_provider = $tree_widget->{_asbru_tree_css_provider}) {
-        my $style_context = $tree_widget->get_style_context();
-        if ($style_context) {
-            $style_context->remove_provider($old_provider);
-        }
+        $style_context->remove_provider($old_provider);
         delete $tree_widget->{_asbru_tree_css_provider};
     }
 
-    # Apply CSS to the tree widget
+    # Apply CSS to the tree widget (the context exists - checked above - so
+    # add_css_provider_to_widget() attaches the provider)
     add_css_provider_to_widget($tree_widget, $css_provider, STYLE_PROVIDER_PRIORITY_APPLICATION());
-    
+
     # Store reference for cleanup
     $tree_widget->{_asbru_tree_css_provider} = $css_provider;
     

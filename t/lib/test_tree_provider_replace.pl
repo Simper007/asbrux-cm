@@ -62,6 +62,15 @@ delete local $ENV{ASBRU_DEBUG};
     sub get_style_context { my ($self) = @_; return $self->{_sc}; }
 }
 
+# A stand-in widget whose style context is unavailable (review pass, minor):
+# _applyTreeTheme() must fail cleanly instead of detaching the old provider
+# and storing a new one it could never attach.
+{
+    package FakeNoContextTree;
+    sub new { my ($class) = @_; return bless { }, $class; }
+    sub get_style_context { return undef; }
+}
+
 # --- stubs -------------------------------------------------------------------
 
 # The stubbed sub names appear only once in this file (the real calls live in
@@ -129,6 +138,37 @@ local *PACCompat::load_css_from_data = sub { return 1; };
     is($tree->{_asbru_tree_css_provider}{id}, $kept->{id},
         'the working provider is still the stored one');
     ok($sc->has_id($kept->{id}), 'the original provider is still attached');
+}
+
+# A re-apply whose style context is unavailable returns 0 and leaves the
+# working provider attached AND stored (review pass, minor): the old code
+# detached the old provider, failed to attach the new one (no context) and
+# stored the unattached provider instead.
+{
+    my $tree = FakeTree->new();
+    my $sc   = $tree->get_style_context();
+    ok(PACCompat::_applyTreeTheme($tree), 'the baseline apply succeeds');
+    my $kept = $tree->{_asbru_tree_css_provider};
+    {
+        no warnings 'redefine';
+        local *FakeTree::get_style_context = sub { return undef; };
+        is(PACCompat::_applyTreeTheme($tree), 0,
+            'a re-apply without a style context returns 0');
+    }
+    is($sc->count, 1, 'the working provider is still attached');
+    is($tree->{_asbru_tree_css_provider}{id}, $kept->{id},
+        'the working provider is still the stored one');
+    ok($sc->has_id($kept->{id}), 'the original provider is still attached');
+}
+
+# A widget that never had a style context: the apply fails cleanly and stores
+# nothing.
+{
+    my $tree = FakeNoContextTree->new();
+    is(PACCompat::_applyTreeTheme($tree), 0,
+        'a widget without a style context fails the apply cleanly');
+    ok(!exists $tree->{_asbru_tree_css_provider},
+        'no provider is stored for a widget that never got one');
 }
 
 done_testing();
