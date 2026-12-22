@@ -4539,6 +4539,10 @@ sub _saveConfiguration {
     # encryption still runs to completion to keep the save consistent.
     my $sc_pending = PACCryptStore::pending_count($save_cfg);
     my $sc_dialoged = 0;
+    # Outcome of the encryption attempt (crypt review #1, CRITICAL): 1 =
+    # every pending secret field could be encrypted, 0 = at least one field
+    # failed and stayed plaintext, so the disk write below must be cancelled.
+    my $sc_cipher_ok = 1;
     if ($sc_pending > 20) {
         my $sc_title = sprintf(_t('%s (v%s) : Saving configuration'), $APPNAME, $APPVERSION);
         my $sc_msg = _t('Encrypting connection secrets...');
@@ -4546,7 +4550,7 @@ sub _saveConfiguration {
         $sc_dialoged = eval {
             $sc_dismissed = 1
                 unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, '0/' . $sc_pending);
-            _cipherCFG($save_cfg, progress => sub {
+            $sc_cipher_ok = _cipherCFG($save_cfg, progress => sub {
                 my ($done, $total) = @_;
                 return if $sc_dismissed;
                 $sc_dismissed = 1
@@ -4557,8 +4561,26 @@ sub _saveConfiguration {
         };
         warn "WARN: save progress dialog failed: $@" if $@;
     }
-    _cipherCFG($save_cfg) unless $sc_dialoged;
+    $sc_cipher_ok = _cipherCFG($save_cfg) unless $sc_dialoged;
     my $sc_t2 = Time::HiRes::time();
+    # Encryption failure (crypt review #1, CRITICAL): at least one secret
+    # field could not be encrypted, so the copy still holds plaintext for it.
+    # Cancel the save BEFORE anything touches the disk - no atomic_nstore, no
+    # remote copy, no flag reset - and notify the user.  The failed fields
+    # keep their plaintext and no _crypt marker, so they stay pending and a
+    # retry re-encrypts them.  The progress dialog (if one was shown) is
+    # already hidden by the closing _wProgress() above; this early return
+    # mirrors the write-failure exit below: the changed flag stays set, so
+    # the user is prompted again on exit.
+    unless ($sc_cipher_ok) {
+        print STDERR 'ERROR: save cancelled - '
+            . PACCryptStore::cipher_error_count()
+            . " secret field(s) could not be encrypted\n";
+        _wMessage($$self{_GUI}{main},
+            _t('ERROR: Could not encrypt all secrets - the configuration was NOT saved. Please try again.'));
+        # The changed flag stays set: the user is prompted again on exit
+        return $CFG_FILE_NFREEZE;
+    }
     # Store the configuration on disk atomically (temp file + fsync + 0600 +
     # rename), so a failure cannot truncate the working file. After the
     # primitive returns (0, $err) the $! is not a reliable diagnosis, so the

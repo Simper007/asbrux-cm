@@ -4,7 +4,10 @@
 # the save must run on a deep copy (the live config must never be left
 # ciphered or half-normalised when something fails) and must persist through
 # PACSafe::atomic_nstore (temp file + fsync + 0600 + rename) instead of a
-# bare nstore straight into the working file.
+# bare nstore straight into the working file.  It also guards the crypt
+# batch-1 cancellation: when a secret field cannot be encrypted, the save is
+# cancelled before atomic_nstore runs (no plaintext on disk, dirty flag kept,
+# user notified).
 #
 # PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
 # a display plus the whole crypto/GUI stack; this guard inspects the source
@@ -74,8 +77,20 @@ unlike($body, qr/_decipherCFG/,
 unlike($body, qr/_cfgGetTmpSessions|_cfgAddSessions/,
     "no temp-session save/restore dance (sanity runs on the copy)");
 
-# 5. Failure handling: dialog on the local copy, early return, and the
+# 5. Failure handling: a cipher failure cancels before the write, the
+#    write-failure dialog + early return stay as they were, and the
 #    changed flag is cleared only after the save attempts.
+like($body, qr/\$sc_cipher_ok = _cipherCFG\(\$save_cfg, progress =>/,
+    "the dialog path captures the cipher result");
+like($body, qr/\$sc_cipher_ok = _cipherCFG\(\$save_cfg\) unless \$sc_dialoged;/,
+    "the fallback path captures the cipher result");
+my $cfail_pos  = index($body, 'unless ($sc_cipher_ok)');
+my $cipher_ret = index($body, 'return $CFG_FILE_NFREEZE;');
+my $ns_pos     = index($body, 'PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE)');
+ok($cfail_pos >= 0 && $cipher_ret > $cfail_pos && $cipher_ret < $ns_pos,
+    "cipher-failure branch returns early, before atomic_nstore");
+like($body, qr/_wMessage\(\$\$self\{_GUI\}\{main\},\s*_t\('ERROR: Could not encrypt all secrets/,
+    "cipher-failure dialog uses generic translated wording (no field values)");
 like($body, qr/unless\s*\(\s*\$saved\s*\)/,
     "local-save failure branch is guarded");
 like($body, qr/_wMessage\(\$\$self\{_GUI\}\{main\},\s*sprintf\(_t\("ERROR: Could not save config file '%s':\\n\\n%s"\)/,
@@ -83,22 +98,23 @@ like($body, qr/_wMessage\(\$\$self\{_GUI\}\{main\},\s*sprintf\(_t\("ERROR: Could
 like($body, qr/Local copy saved at '%s'/,
     "remote error dialog keeps the 'local copy saved' wording");
 my $fail_pos   = index($body, 'unless ($saved)');
-my $first_ret  = index($body, 'return $CFG_FILE_NFREEZE;');
-ok($fail_pos >= 0 && $first_ret > $fail_pos,
+my $saved_ret  = index($body, 'return $CFG_FILE_NFREEZE;', $fail_pos);
+ok($fail_pos >= 0 && $saved_ret > $fail_pos,
     "local-save failure branch returns early");
 my $set_flag = index($body, '_setCFGChanged(0)');
 ok($set_flag >= 0 && $set_flag > $cipher_pos,
     "changed flag is cleared only after the save succeeded");
-ok($set_flag > $first_ret,
+ok($set_flag > $saved_ret,
     "changed flag is reset outside the failure branch (after the early return)");
 like($body, qr/\$normal and \$self->_setCFGChanged\(0\)/,
     "changed flag still honours the \$normal contract");
 
-# 6. The return contract is unchanged: the file path comes back even on the
-#    failure path (early return) and at the end.
+# 6. The return contract is unchanged: the file path comes back on the
+#    cipher-failure early return, on the write-failure early return and at
+#    the end.
 my @rets = $body =~ /return \$CFG_FILE_NFREEZE;/g;
-ok(scalar @rets >= 2,
-    "both the early failure return and the final contract return are present");
+ok(scalar @rets >= 3,
+    "cipher-failure, write-failure and final contract returns are present");
 
 # 7. Tree saving keeps its early-migration guard.
 like($body, qr/eval\s*\{\s*\$self->_saveTreeExpanded\(\)/,
@@ -111,7 +127,7 @@ my $mirror_pos = index($body, 'refaddr($cfg) == refaddr($$self{_CFG})');
 my $local_ns_pos = index($body, 'PACSafe::atomic_nstore($save_cfg, $CFG_FILE_NFREEZE)');
 ok($mirror_pos >= 0 && $local_ns_pos >= 0 && $mirror_pos > $local_ns_pos,
     "live-config screenshot mirror runs only after the local save committed");
-ok($mirror_pos > $first_ret,
+ok($mirror_pos > $saved_ret,
     "mirror sits after the failure early-return, not between save and its guard");
 like($body, qr/grep\s*\{\s*-f \$_\s*\}/,
     "mirror keeps only screenshot files that still exist");
