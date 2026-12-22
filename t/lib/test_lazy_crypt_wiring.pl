@@ -205,6 +205,8 @@ like($edit_snap, qr/\$snap\{'environments'\}\{\$uuid\} = dclone\(\$cfg->\{'envir
     'the snapshot copies only the edited connection');
 like($edit_snap, qr/\$snap\{'tmp'\} = dclone\(\$cfg->\{'tmp'\}\)/,
     'the snapshot copies tmp (asbru_conn reads $CFG{tmp})');
+like($edit_snap, qr/delete \@.*\{qw\(xid width height randomSocksTunnel\)\};/,
+    'session-shared tmp fields are dropped from the snapshot copy');
 like($edit_snap, qr/PACCryptStore::decrypt_all\(\\%snap\);/,
     'the snapshot decrypts its own copy');
 like($edit_snap, qr/PACCryptStore::has_markers\(\\%snap\);/,

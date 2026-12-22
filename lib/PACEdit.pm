@@ -899,8 +899,15 @@ sub _getCMDSnapshot {
         $snap{'defaults'} = dclone($cfg->{'defaults'})
             if ref $cfg->{'defaults'} eq 'HASH';
         $snap{'environments'}{$uuid} = dclone($cfg->{'environments'}{$uuid});
-        $snap{'tmp'} = dclone($cfg->{'tmp'})
-            if ref $cfg->{'tmp'} eq 'HASH';
+        if (ref $cfg->{'tmp'} eq 'HASH') {
+            $snap{'tmp'} = dclone($cfg->{'tmp'});
+            # xid/width/height/randomSocksTunnel belong to the LIVE editor
+            # session (embedded-window parent/geometry, the session's socks
+            # tunnel port); handing them to asbru_conn would attach the shown
+            # command to the wrong window or a stale tunnel. asbru_conn still
+            # gets the keys it reads: uuid, 'log file', 'socket', 'socket exec'.
+            delete @{$snap{'tmp'}}{qw(xid width height randomSocksTunnel)};
+        }
         1;
     };
     if (!$copy_ok) {

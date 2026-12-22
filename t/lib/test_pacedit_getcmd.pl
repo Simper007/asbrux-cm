@@ -156,6 +156,11 @@ sub base_cfg {
             'log file'    => "$tmp/tmp/session.log",
             socket        => "$tmp/tmp/asbru.sock",
             'socket exec' => "$tmp/tmp/exec.pid",
+            # session-shared fields the snapshot must NOT carry
+            xid               => '0xdeadbeef',
+            width             => 1024,
+            height            => 768,
+            randomSocksTunnel => 10505,
         },
     };
 }
@@ -244,6 +249,15 @@ ok(!exists $snap->{environments}{'other-uuid'},
     'happy: snapshot excludes other profiles');
 ok(exists $snap->{tmp}, 'happy: snapshot carries tmp (asbru_conn reads it)');
 is($snap->{tmp}{uuid}, 'uuid-happy', 'happy: tmp.uuid points at the connection');
+ok(exists $snap->{tmp}{'log file'} && exists $snap->{tmp}{socket}
+    && exists $snap->{tmp}{'socket exec'},
+    'happy: asbru_conn-read tmp fields kept');
+ok(!exists $snap->{tmp}{xid} && !exists $snap->{tmp}{width}
+    && !exists $snap->{tmp}{height} && !exists $snap->{tmp}{randomSocksTunnel},
+    'happy: session-shared tmp fields dropped from the snapshot');
+ok(exists $cfg->{tmp}{xid} && exists $cfg->{tmp}{width}
+    && exists $cfg->{tmp}{height} && exists $cfg->{tmp}{randomSocksTunnel},
+    'happy: live tmp keeps the session-shared fields');
 ok(!PACCryptStore::has_markers($snap), 'happy: snapshot has no _crypt markers');
 is($snap->{environments}{'uuid-happy'}{pass}, 'getcmd-pass',
     'happy: pass decrypted in the snapshot');
