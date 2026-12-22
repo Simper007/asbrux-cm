@@ -1052,7 +1052,9 @@ sub _getCommandLine {
         return 1;
     }
 
-    _wMessage($$self{_WINDOWEDIT}, $cmd // '', 1, 1, 'w-info');
+    # Escape: the command line comes from asbru_conn and may carry markup
+    # characters (<, &, ") that set_markup would otherwise parse.
+    _wMessage($$self{_WINDOWEDIT}, __($cmd // ''), 1, 1, 'w-info');
     return 1;
 }
 

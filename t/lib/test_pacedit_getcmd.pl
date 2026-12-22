@@ -58,7 +58,7 @@ my @WMESSAGES;    # { msg, class } in call order
 my @RUNS;         # argv lists in call order
 my @SNAPSHOTS;    # snapshots read back from the temp file, in call order
 my @SNAP_MODES;   # st_mode of the temp file, captured while it still exists
-my $RUN_MODE = 'ok';       # 'ok' | 'die' | 'fail-ccode'
+my $RUN_MODE = 'ok';       # 'ok' | 'die' | 'fail-ccode' | 'markup'
 my $NSTORE_MODE = 'ok';    # 'ok' | 'partial-die'
 
 {
@@ -79,6 +79,11 @@ my $NSTORE_MODE = 'ok';    # 'ok' | 'partial-die'
         # handler must surface a generic error, not an empty info box.
         if ($RUN_MODE eq 'fail-ccode') {
             return ("", "stub asbru_conn: Unable to find entry\n", 1);
+        }
+        # markup: asbru_conn output carries markup-sensitive characters that
+        # the handler must escape before the info dialog.
+        if ($RUN_MODE eq 'markup') {
+            return ('<b>&"cmd"</b>', '', 0);
         }
         open my $fh, '<', $path or die "cannot open snapshot $path: $!";
         my $snap = fd_retrieve($fh);
@@ -536,5 +541,25 @@ ok(!-e $RUNS[0][2], 'empty ASBRU_CFG: temp snapshot removed');
 is(scalar tmp_entries(), 0, 'empty ASBRU_CFG: fixture tmp dir untouched');
 is(scalar @WMESSAGES, 1, 'empty ASBRU_CFG: one user message');
 is($WMESSAGES[0]{class}, 'w-info', 'empty ASBRU_CFG: info class');
+
+# ---------------------------------------------------------------------------
+# 13. markup-sensitive command line: escaped before the info dialog (the line
+#     comes from asbru_conn and reaches set_markup)
+# ---------------------------------------------------------------------------
+
+reset_captures();
+$RUN_MODE = 'markup';
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    is(editor_for(base_cfg('uuid-markup'), 'uuid-markup')->_getCommandLine(), 1,
+        'markup: handler returns 1');
+}
+is(scalar @RUNS, 1, 'markup: asbru_conn spawned');
+is(scalar @WMESSAGES, 1, 'markup: one user message');
+is($WMESSAGES[0]{class}, 'w-info', 'markup: info class');
+is($WMESSAGES[0]{msg}, '&lt;b&gt;&amp;&quot;cmd&quot;&lt;/b&gt;',
+    'markup: <, & and " escaped in the shown command');
 
 done_testing();
