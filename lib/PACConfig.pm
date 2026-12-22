@@ -783,7 +783,7 @@ sub _exporter {
             return 1;
         }
         $$self{_WINDOWCONFIG}->get_window()->set_cursor(Gtk3::Gdk::Cursor->new('watch') );
-        $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("Please, wait while file '%s' is being created..."), $file), 0);
+        $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("Please, wait while file '%s' is being created..."), __($file)), 0);
         while (Gtk3::events_pending) {
             Gtk3::main_iteration;
         }
@@ -815,7 +815,7 @@ sub _exporter {
         1;
     } or do {
         $ex_err = "$@";
-        print STDERR "ERROR: config export preparation failed: $ex_err";
+        print STDERR "ERROR: config export preparation failed: $ex_err\n";
     };
     my $ex_t1 = Time::HiRes::time();
 
@@ -826,8 +826,12 @@ sub _exporter {
             # the live configuration is never ciphered nor touched by the export.
             # (Localise the slot itself - $self->{_CFG} - not its dereference.)
             local $self->{_CFG} = $dumpcfg;
-            eval "$func";
-            $ex_err = "$@" if $@;
+            # Judge the eval RESULT, not $@: a successful string eval leaves
+            # $@ untouched, so a stale exception from earlier in the process
+            # would otherwise be misreported as an export failure.  (An empty
+            # $func - an unknown format - writes nothing: legacy quirk kept.)
+            my $dumped = $func eq '' ? 1 : eval "$func";
+            $ex_err = $@ || 'unknown dump error' unless $dumped;
         }
         $ex_ok = 1 unless $ex_err;
     }
@@ -851,13 +855,17 @@ sub _exporter {
             print STDERR 'ERROR: config export cancelled - '
                 . PACCryptStore::cipher_error_count()
                 . " secret field(s) could not be encrypted\n";
+            # Only the chooser/menu path (defined $w) may pop a dialog:
+            # explicit-file callers (quit sequence, $PAC{cfg_export}) keep
+            # the legacy silent cancellation - a modal _wMessage() there
+            # would block application shutdown or a running script.
             _wMessage($$self{_WINDOWCONFIG},
-                _t('ERROR: Could not encrypt all secrets - configuration has not been exported. Please try again.'));
+                _t('ERROR: Could not encrypt all secrets - configuration has not been exported. Please try again.'))
+                if defined $w;
         } elsif (defined $w) {
-            # $ex_err may carry the file name or an exception text:
-            # _wMessage() renders markup, so the dynamic part is escaped
-            # with __() as elsewhere.
-            _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), $file, __($ex_err)));
+            # $file and $ex_err may carry user data: _wMessage() renders
+            # markup, so every dynamic part is escaped with __() as elsewhere.
+            _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), __($file), __($ex_err)));
         }
         # !$w (explicit file argument): legacy behaviour - silent failure,
         # diagnostics only on STDERR.
@@ -868,7 +876,7 @@ sub _exporter {
         if ($format eq 'debug') {
             $file = cleanUpPersonalData($file);
         }
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("'%s' file succesfully saved to:\n\n%s"), $format, $file));
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("'%s' file succesfully saved to:\n\n%s"), $format, __($file)));
     }
 
     my $ex_t2 = Time::HiRes::time();

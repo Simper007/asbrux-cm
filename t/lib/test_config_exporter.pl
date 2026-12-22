@@ -8,9 +8,10 @@
 #     cipher_pending() encrypts the COPY only, and strip() removes the
 #     markers from the COPY only;
 #   - a cipher failure cancels the export: no file is written (a pre-existing
-#     file stays untouched), no success is reported, the user sees the
-#     generic cipher-failure message (no secret values), and the wait window
-#     is still destroyed;
+#     file stays untouched), no success is reported, the wait window is still
+#     destroyed, and the generic cipher-failure message (no secret values)
+#     only pops up on the chooser/GUI path - explicit-file callers (quit
+#     sequence, scripts) stay silent as before;
 #   - a successful export writes ciphertext only - no plaintext secrets and
 #     no _crypt markers - and returns the file name (legacy caller parity).
 #
@@ -262,7 +263,7 @@ subtest 'yaml export follows the same copy-only contract' => sub {
 # 3. Cipher failure: the export is cancelled, the live cfg stays intact
 #####################################################################
 
-subtest 'a cipher failure cancels the export: no file, generic error, live intact' => sub {
+subtest 'a cipher failure cancels the export: no file, silent on the explicit path, live intact' => sub {
     @WMESSAGES = ();
     $DESTROYED = 0;
     my $cfg      = fixture_cfg();
@@ -285,11 +286,11 @@ subtest 'a cipher failure cancels the export: no file, generic error, live intac
     ok(!exists $cfg->{environments}{e1}{_crypt},
         'no markers were added to the live cfg');
 
-    is(scalar @WMESSAGES, 1, 'exactly one user message');
-    like($WMESSAGES[0], qr/Could not encrypt all secrets/,
-        'the message is the generic cipher-failure text');
-    unlike($WMESSAGES[0], qr/plain-pass-secret|plain-sudo-secret|plain-send-secret/,
-        'the message carries no secret values');
+    # Legacy parity (review M1): explicit-file callers - the quit sequence
+    # and $PAC{cfg_export} - get NO modal dialog on cipher failure; the
+    # diagnostic goes to STDERR only.  The GUI path is covered in subtest 5.
+    is(scalar @WMESSAGES, 0,
+        'the explicit-file cipher failure stays silent (no modal on quit/script paths)');
     is($DESTROYED, 0, 'no wait window on the explicit-file path');
 };
 
@@ -323,6 +324,9 @@ subtest 'a cipher failure leaves a pre-existing export file untouched' => sub {
 #####################################################################
 
 subtest 'the file-chooser path destroys the wait window on every exit' => sub {
+    # Never spin the real GTK event loop inside a test (review m4).
+    local *Gtk3::events_pending = sub { return 0 };
+
     # 5a: success through the chooser
     @WMESSAGES = ();
     $DESTROYED = 0;
@@ -355,6 +359,37 @@ subtest 'the file-chooser path destroys the wait window on every exit' => sub {
     is(scalar @WMESSAGES, 2, 'wait message + generic error message');
     like($WMESSAGES[1], qr/Could not encrypt all secrets/,
         'the generic error was shown');
+    unlike($WMESSAGES[1], qr/plain-pass-secret|plain-sudo-secret|plain-send-secret/,
+        'the generic error carries no secret values');
+};
+
+#####################################################################
+# 6. Dump failure: the dynamic error text is markup-escaped (review m3)
+#####################################################################
+
+subtest 'a dump failure reports a markup-escaped error text' => sub {
+    local *Gtk3::events_pending = sub { return 0 };
+    @WMESSAGES = ();
+    $DESTROYED = 0;
+    my $cfg  = fixture_cfg();
+    my $snap = dclone($cfg);
+    my $self = fake_config_obj($cfg);
+    # Nonexistent directory: open() inside the dumper fails and dies with
+    # the file name embedded in the error text - markup characters and all.
+    $CHOOSER_FILE = "$tmp/no_such_dir/<b>x</b>.dumper";
+
+    PACConfig::_exporter($self, 'perl');
+
+    ok(!-e $CHOOSER_FILE, 'no file was written');
+    is($DESTROYED, 1, 'the wait window was destroyed');
+    is(scalar @WMESSAGES, 2, 'wait message + error message');
+    my ($err) = grep { /Could not save/ } @WMESSAGES;
+    ok($err, 'the user is notified about the dump failure');
+    like($err, qr/&lt;b&gt;x&lt;\/b&gt;/,
+        'the file name is markup-escaped in the message');
+    unlike($err, qr/<b>x<\/b>/,
+        'no raw <b> tag from the file name reaches the markup message');
+    is_deeply($cfg, $snap, 'the live cfg is byte-identical');
 };
 
 done_testing();

@@ -87,10 +87,12 @@ my $export = extract_sub($main, '__exportNodes');
 ok(defined $export, '__exportNodes body extracted');
 like($export, qr/\$self->_copyNodes\(0, '__PAC__EXPORTED__', \$sel\);/,
     'the export copies the selection into the export vault first');
-like($export, qr/my \$cfg = dclone\(\$\$self\{_COPY\}\{'data'\}\);/,
+like($export, qr/\$cfg = dclone\(\$\$self\{_COPY\}\{'data'\}\);/,
     'the export payload is a dclone of the vault (a private copy)');
+like($export, qr/eval \{\s*\n\s*\$self->_copyNodes\(0, '__PAC__EXPORTED__', \$sel\);/,
+    'the copy is built inside the eval (no wait-window leak if _copyNodes/dclone dies)');
 unlike($export, qr/dclone\(\$\$self\{_CFG\}\)/,
-    'the live cfg is never dcloned (no backup needed anymore)');
+    'the export never dclones the whole live cfg (no backup dclone; _copyNodes clones only the selected nodes)');
 unlike($export, qr/\$backup/,
     'the old backup/restore round-trip is gone');
 like($export, qr/if \(\(!\$cipher\) \|\| _bulkListTouchesSecrets\(\$list\)\) \{/,

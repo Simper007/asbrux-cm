@@ -6026,7 +6026,7 @@ sub __exportNodes {
         return 1;
     }
 
-    my $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t('Please, wait while file <b>%s</b> is being exported...'), $file), 0);
+    my $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t('Please, wait while file <b>%s</b> is being exported...'), __($file)), 0);
     Gtk3::main_iteration() while Gtk3::events_pending();
 
     # Copy-first export (crypt review #2, MAJOR): _copyNodes() dclone()s the
@@ -6036,17 +6036,19 @@ sub __exportNodes {
     # error, YAML error) leaves the live configuration exactly as the user
     # left it: secrets still ciphertext with their _crypt markers.  No
     # backup/restore round-trip is needed anymore.
-    $self->_copyNodes(0, '__PAC__EXPORTED__', $sel);
-    my $cfg = dclone($$self{_COPY}{'data'});
-    delete $$self{_COPY}{'data'}{'children'};
-
     # Export outcome: $ex_ok = the file was written, $ex_err = its error text
     # ($! or an exception message), $ex_cipher_ok = 0 means at least one
     # secret field failed to encrypt and the export must be cancelled.
+    # Building the copy is part of the same eval: an exception there
+    # (_copyNodes()/dclone() dying) must not leave the wait window hanging.
     my $ex_ok        = 0;
     my $ex_err       = '';
     my $ex_cipher_ok = 1;
+    my $cfg;
     eval {
+        $self->_copyNodes(0, '__PAC__EXPORTED__', $sel);
+        $cfg = dclone($$self{_COPY}{'data'});
+        delete $$self{_COPY}{'data'}{'children'};
         # Lazy-crypt: the copy carries the in-memory _crypt markers (dclone
         # moves them with the records).  When the cipher box is unchecked - or
         # when the bulk list touches secret fields and _substCFG() needs
@@ -6086,7 +6088,7 @@ sub __exportNodes {
         1;
     } or do {
         $ex_err = "$@" unless length $ex_err;
-        print STDERR "ERROR: export failed: $@";
+        print STDERR "ERROR: export failed: $@\n";
     };
 
     # Guaranteed cleanup (crypt review #2): the wait window is destroyed on
@@ -6103,13 +6105,12 @@ sub __exportNodes {
     }
 
     if ($ex_ok) {
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("Connection(s) succesfully exported to:\n\n%s"), $file));
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("Connection(s) succesfully exported to:\n\n%s"), __($file)));
     } else {
-        # $ex_err may carry an exception message containing user data (e.g. a
-        # bad regexp from the bulk list): _wMessage() renders markup, so the
-        # dynamic parts are escaped with __() as elsewhere (AGENTS.md markup
-        # rule).
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not export connection(s) to file <b>%s</b>:\n\n%s"), $file, __($ex_err)));
+        # $file and $ex_err may carry user data (e.g. a bad regexp from the
+        # bulk list): _wMessage() renders markup, so the dynamic parts are
+        # escaped with __() as elsewhere (AGENTS.md markup rule).
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not export connection(s) to file <b>%s</b>:\n\n%s"), __($file), __($ex_err)));
     }
 
     return 1;
@@ -7457,13 +7458,19 @@ _copyNodes()/dclone() BEFORE any transformation, and every transformation
 (bulk substitution, decrypt/cipher, marker strip, YAML dump) runs on that
 private copy only - the live configuration is never mutated, so a failure
 anywhere leaves it exactly as it was (secrets still ciphertext with their
-_crypt markers).  The whole transform/serialize/write section runs inside
-an eval and the wait window is destroyed on every exit path.  When the bulk
+_crypt markers).  Copy building, transform and serialize/write all run
+inside one eval, and the wait window is destroyed on every exit path -
+including an exception from _copyNodes()/dclone() itself.  When the bulk
 dialog's "Cipher secure strings" box is checked, the _cipherCFG() result
 is checked: on an encryption failure the export is cancelled (no file is
 written) and the user is notified; with the box unchecked the file holds
 plaintext secrets by user choice (legacy parity).  Neither mode ever writes
 _crypt markers into the file.
+
+Return contract: 0 means the export was cancelled because a secret field
+failed to encrypt (fail closed); 1 means the flow completed - note that a
+failed file write still returns 1 (legacy caller parity: callers ignore
+the return value, the user message carries the outcome).
 
 =head2 sub __importNodes
 

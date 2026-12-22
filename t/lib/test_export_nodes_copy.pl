@@ -400,10 +400,14 @@ sub run_export {
         };
         # _substCFG() stand-in: remembers the pass value it sees, then dies
         # on the decrypted node - an exception between copy and serialization.
+        # The die text carries markup characters: the error message must
+        # escape them (review m3).
         local *PACMain::_substCFG = sub {
             my ($node, $list) = @_;
             push @subst_seen, $node->{pass} if defined $node->{pass};
-            die "boom\n" if defined $node->{pass} && $node->{pass} eq 'DECRYPTED-ON-COPY';
+            if (defined $node->{pass} && $node->{pass} eq 'DECRYPTED-ON-COPY') {
+                die "bad regexp '<b>x</b>' near line 3\n";
+            }
             return 1;
         };
         $r = run_export(
@@ -427,7 +431,12 @@ sub run_export {
         'substitution saw the decrypted copy (decrypt ran on the copy first)');
     my ($notice) = grep { /Could not export/ } @{ $r->{messages} };
     ok($notice, 'the user is notified about the export failure');
-    like($r->{stderr}, qr/ERROR: export failed: boom/, 'STDERR carries the exception');
+    like($notice, qr/&lt;b&gt;x&lt;\/b&gt;/,
+        'the exception text is markup-escaped in the message (review m3)');
+    unlike($notice, qr/<b>x<\/b>/,
+        'no raw <b> tag from the exception reaches the markup message');
+    like($r->{stderr}, qr/ERROR: export failed: bad regexp/,
+        'STDERR carries the exception');
 }
 
 done_testing();
