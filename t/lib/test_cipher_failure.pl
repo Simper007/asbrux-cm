@@ -304,6 +304,8 @@ is(pending_count($cfg_nd), 7, 'nothing in the outer cfg was encrypted before the
     ok(!$ok, 'a crypto init die propagates out of cipher_pending()');
     like($@, qr/init boom/, 'the init die message survives the unwinds');
     is(pending_count($cfg_i), 7, 'nothing was encrypted before the init die');
+    is(cipher_error_count(), 0,
+        'the dead attempt tally is reported (documented post-die contract)');
 }
 {
     no warnings 'redefine';

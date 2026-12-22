@@ -571,8 +571,10 @@ sub _cipher_attempt_done {
 # configuration to disk yet - a retry re-encrypts them (failed fields stay
 # pending by design).  After a die (crypto init failure, a progress callback
 # dying) the slot is handed back as the top-level result, so this reports the
-# dead attempt's tally - the die itself is the failure signal: callers must
-# abort the write on it and must not consult the count (no caller does).
+# dead attempt's tally - the die itself is the failure signal.  The count is
+# only read on _cipherCFG()'s normal-return path (return cipher_error_count()
+# > 0 ? 0 : 1): a die propagates out before that return, so no caller consults
+# the count for a dead attempt - it aborts the write on the exception instead.
 sub cipher_error_count {
     return @CIPHER_ERRORS ? $CIPHER_ERRORS[-1] : 0;
 }
