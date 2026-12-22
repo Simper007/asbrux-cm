@@ -496,4 +496,31 @@ like($stderr, qr/snapshot failed for 'uuid-dclone-die': <stub dclone die>/,
 is($cfg_clone_die->{environments}{'uuid-dclone-die'}{pass}, $CT_PASS,
     'dclone die: live cfg still ciphertext');
 
+# ---------------------------------------------------------------------------
+# 12. empty ASBRU_CFG: fall back to the PACConfigDir default dir, never /tmp
+# ---------------------------------------------------------------------------
+
+reset_captures();
+my $home = File::Temp::tempdir('asbru_getcmd_home_XXXXXX', TMPDIR => 1, CLEANUP => 1);
+require File::Path;
+File::Path::make_path("$home/.config/asbrux-cm/tmp");
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    local $ENV{ASBRU_CFG} = '';
+    local $ENV{HOME} = $home;
+    is(editor_for(base_cfg('uuid-default-dir'), 'uuid-default-dir')->_getCommandLine(), 1,
+        'empty ASBRU_CFG: handler returns 1');
+}
+is(scalar @RUNS, 1, 'empty ASBRU_CFG: asbru_conn spawned');
+like($RUNS[0][2], qr/^\Q$home\E\/\.config\/asbrux-cm\/tmp\/getcmd_/,
+    'empty ASBRU_CFG: snapshot under the default config dir');
+unlike($RUNS[0][2], qr{^/tmp/getcmd_},
+    'empty ASBRU_CFG: not a bare system-/tmp snapshot (DIR fallback bug)');
+ok(!-e $RUNS[0][2], 'empty ASBRU_CFG: temp snapshot removed');
+is(scalar tmp_entries(), 0, 'empty ASBRU_CFG: fixture tmp dir untouched');
+is(scalar @WMESSAGES, 1, 'empty ASBRU_CFG: one user message');
+is($WMESSAGES[0]{class}, 'w-info', 'empty ASBRU_CFG: info class');
+
 done_testing();

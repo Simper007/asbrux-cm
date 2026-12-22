@@ -62,6 +62,7 @@ use PACTermOpts;
 use PACKeePass;
 use PACCompat;
 use PACCryptStore;  # Lazy-crypt store: decrypt the editor's secrets on demand
+use PACConfigDir;   # config dir resolution with a safe default (never empty)
 
 # END: Import Modules
 ###################################################################
@@ -76,7 +77,7 @@ my $AUTOSTART_FILE = "$RES_DIR/asbru_start.desktop";
 my $THEME_DIR = "$RES_DIR/themes/default";
 my $GLADE_FILE = "$RES_DIR/asbru.glade";
 my $INIT_CFG_FILE = "$RES_DIR/asbru.yml";
-my $CFG_DIR = $ENV{"ASBRU_CFG"};
+my $CFG_DIR = PACConfigDir::config_dir();
 my $CFG_FILE = "$CFG_DIR/asbru.yml";
 
 # END: Define GLOBAL CLASS variables
@@ -969,9 +970,13 @@ sub _getCommandLine {
     # tempfile() is written directly via nstore_fd() - never close + reopen by
     # name - so the file cannot be swapped between creation and write (TOCTOU);
     # the file is removed right after the synchronous run below.
+    # Resolve the config dir at call time: PACConfigDir falls back to
+    # $HOME/.config/asbrux-cm when ASBRU_CFG is unset/empty, so the snapshot
+    # can never land in the system /tmp through an empty DIR.
+    my $cfg_dir = PACConfigDir::config_dir();
     my ($fh, $path);
     my $write_ok = eval {
-        ($fh, $path) = tempfile('getcmd_XXXXXX', DIR => "$CFG_DIR/tmp", UNLINK => 0);
+        ($fh, $path) = tempfile('getcmd_XXXXXX', DIR => "$cfg_dir/tmp", UNLINK => 0);
         die "tempfile failed: $!" unless defined $fh && defined $path;
         binmode($fh);
         my $bytes = nstore_fd($snap, $fh);

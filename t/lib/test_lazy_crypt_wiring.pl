@@ -216,8 +216,12 @@ my $edit_getcmd = extract_sub($edit, '_getCommandLine');
 ok(defined $edit_getcmd, 'PACEdit _getCommandLine body extracted');
 like($edit_getcmd, qr/tempfile\('getcmd_XXXXXX'/,
     'the temp snapshot uses a random getcmd_ name');
-like($edit_getcmd, qr/DIR => "\$CFG_DIR\/tmp"/,
-    'the temp snapshot is created under $CFG_DIR/tmp');
+like($edit_getcmd, qr/DIR => "\$cfg_dir\/tmp"/,
+    'the temp snapshot is created under the call-time config dir');
+like($edit, qr/my \$CFG_DIR = PACConfigDir::config_dir\(\);/,
+    'PACEdit resolves $CFG_DIR through PACConfigDir (empty ASBRU_CFG safe)');
+like($edit, qr/^use PACConfigDir;/m,
+    'PACEdit imports PACConfigDir');
 like($edit_getcmd, qr/UNLINK => 0/,
     'the temp file is not auto-unlinked (explicit cleanup)');
 like($edit_getcmd, qr/nstore_fd\(\$snap, \$fh\);/,
