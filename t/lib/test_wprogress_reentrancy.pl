@@ -304,8 +304,9 @@ sub fixture_self {
     my $cfg = fixture_cfg();
     my $self = fixture_self($cfg);
     my $nstore = 0;
+    my @messages;    # every _wMessage() the pass shows, in order
 
-    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_wMessage = sub { push @messages, $_[1]; return 1; };
     local *PACMain::_syncSaveButtonState = sub { return 1; };
     local *PACMain::_wProgress = sub { return 1; };
     local *PACSafe::atomic_nstore = sub { $nstore++; return (1, undef); };
@@ -323,6 +324,9 @@ sub fixture_self {
         PACMain::_saveConfiguration($self, $cfg);
     }
     is($nstore, 0, 'the cipher failure wrote nothing');
+    is(scalar @messages, 1, 'the user was told exactly once (no re-run dialog)');
+    like($messages[0], qr/Could not encrypt all secrets/,
+        'the single dialog is the encrypt-failure message');
     like($stderr, qr/save re-run skipped/,
         'the failed pass did not re-run the pending change');
     unlike($stderr, qr/save re-run - a change arrived/,
@@ -341,8 +345,9 @@ sub fixture_self {
     my $cfg = fixture_cfg();
     my $self = fixture_self($cfg);
     my $nstore = 0;
+    my @messages;    # every _wMessage() the pass shows, in order
 
-    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_wMessage = sub { push @messages, $_[1]; return 1; };
     local *PACMain::_syncSaveButtonState = sub { return 1; };
     local *PACMain::_wProgress = sub { return 1; };
     local *PACSafe::atomic_nstore = sub { $nstore++; return (0, 'disk on fire'); };
@@ -360,11 +365,16 @@ sub fixture_self {
         PACMain::_saveConfiguration($self, $cfg);
     }
     is($nstore, 1, 'the failing write was attempted exactly once');
+    is(scalar @messages, 1, 'the user was told exactly once (no re-run dialog)');
+    like($messages[0], qr/Could not save config file/,
+        'the single dialog is the write-failure message');
     like($stderr, qr/save re-run skipped/,
         'the write failure did not re-run the pending change');
     unlike($stderr, qr/save re-run - a change arrived/,
         'no actual re-run was attempted');
     is($$self{_SAVE_FAILED}, 1, 'the failure is recorded');
+    is($$self{_SAVE_PENDING}, 1,
+        'the change stays pending (it rides the next trigger)');
     is($$self{_SAVING}, 0, 'the guard flag is released');
 }
 
