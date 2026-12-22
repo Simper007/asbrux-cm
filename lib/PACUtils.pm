@@ -5325,6 +5325,13 @@ Accepts optional C<progress> (callback) and C<chunk> options, passed
 through to CIPHER_PENDING, so callers can drive a progress dialog for
 large profiles.
 
+Returns 1 if every pending secret field was encrypted, 0 if at least one
+failed (PACCryptStore::cipher_error_count() > 0).  Failed fields stay
+plaintext WITHOUT a C<_crypt> marker, so they remain pending and a retry
+re-encrypts them; a 0 return means the caller must not write the
+configuration to disk (see PACMain::_saveConfiguration, which cancels the
+save in that case).
+
 =head2 sub _decipherDefaults
 
 Decrypt only the defaults secrets (sudo password and keepass password),

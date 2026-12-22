@@ -13,6 +13,12 @@
 # keeps the pending count below the progress-dialog threshold, so the plain
 # _cipherCFG fallback path runs (the dialog path is covered by the
 # source-inspection guards in test_save_config_atomic.pl).
+#
+# The fixture mixes one already-encrypted, _crypt-marked field (lazy mode:
+# untouched ciphertext must be preserved as-is and never re-encrypted) with
+# plaintext fields whose encryption fails in the cancelled-save blocks.  The
+# live configuration is deep-compared before/after a cancelled save, so any
+# in-place mutation - values or markers - fails the test.
 
 use strict;
 use warnings;
@@ -22,7 +28,7 @@ use lib "$RealBin/../../lib", "$RealBin/../../lib/ex",
         "$RealBin/../../lib/edit", "$RealBin/../../lib/method";
 use Test::More;
 use File::Path qw(make_path);
-use Storable qw(retrieve);
+use Storable qw(retrieve dclone);
 use Cwd qw(abs_path);
 
 my $tmp;
@@ -56,8 +62,14 @@ sub slurp_raw {
     return $data;
 }
 
-# Minimal configuration with three secret fields (below the 20-field progress-
-# dialog threshold) and the structures the save passes dereference.
+# 64 hex chars: looks_cipher() accepts it (even length, >= 16), so the field
+# counts as already-encrypted ciphertext and cipher_pending() skips it.
+my $ALREADY_CIPHER = 'deadbeef' x 8;
+
+# Minimal configuration: two plaintext secret fields (below the 20-field
+# progress-dialog threshold) whose encryption fails in the blocks below, one
+# pre-encrypted marked field that must survive untouched, and the structures
+# the save passes dereference.
 sub fixture_cfg {
     return {
         defaults => {
@@ -67,7 +79,9 @@ sub fixture_cfg {
         environments => {
             u1 => {
                 name => 'C1', method => 'ssh', ip => '10.0.0.1',
-                pass => 'pass-secret', passphrase => 'phrase-secret',
+                pass       => $ALREADY_CIPHER,
+                _crypt     => { pass => 1 },
+                passphrase => 'phrase-secret',
                 screenshots => [], expect => [], variables => [],
             },
         },
@@ -84,7 +98,8 @@ sub fixture_self {
 }
 
 #####################################################################
-# A cancelled save never creates the config file
+# A cancelled save never creates the config file and never touches the
+# live configuration
 #####################################################################
 {
     my $cfg = fixture_cfg();
@@ -94,11 +109,14 @@ sub fixture_self {
     local *PACMain::_wMessage = sub { push(@messages, $_[1]); return 1; };
     local *PACMain::_syncSaveButtonState = sub { return 1; };
 
+    my $live_before = dclone($cfg);
+
     my $stderr = '';
     {
         local *STDERR;
         open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
-        # Every secret field fails to encrypt.
+        # Every plaintext secret field fails to encrypt; the marked
+        # ciphertext field is skipped and never reaches _encrypt.
         local *PACCryptStore::_encrypt = sub { return undef; };
         PACMain::_saveConfiguration($self, $cfg);
     }
@@ -111,12 +129,14 @@ sub fixture_self {
         'the dialog reports the encryption failure');
     unlike($messages[0], qr/pass-secret|phrase-secret|sudo-secret/,
         'the dialog carries no secret values');
-    like($stderr, qr/ERROR: save cancelled - 3 secret field\(s\) could not be encrypted/,
+    like($stderr, qr/ERROR: save cancelled - 2 secret field\(s\) could not be encrypted/,
         'STDERR names the failed-field count without values');
-    is($cfg->{environments}{u1}{pass}, 'pass-secret',
-        'the live config keeps its plaintext secret (the ciphered copy is dropped)');
-    ok(!exists $cfg->{environments}{u1}{_crypt},
-        'no _crypt markers are left on the live config');
+    is($cfg->{environments}{u1}{passphrase}, 'phrase-secret',
+        'the live config keeps its plaintext passphrase (the ciphered copy is dropped)');
+    is($cfg->{environments}{u1}{pass}, $ALREADY_CIPHER,
+        'the already-encrypted live pass is preserved as-is');
+    is_deeply($cfg, $live_before,
+        'the live configuration is structurally unchanged (no added/removed markers, no encrypted values)');
 }
 
 #####################################################################
@@ -147,7 +167,8 @@ sub fixture_self {
         'the cancelled save leaves the existing file byte-for-byte untouched');
     is(scalar @messages, 1, 'the cancelled save notifies the user');
 
-    # Retry on the same (still plaintext) config with a healthy cipher.
+    # Retry on the same config (the plaintext fields are still plaintext)
+    # with a healthy cipher.
     PACMain::_saveConfiguration($self, $cfg);
 
     is(scalar @messages, 1, 'the successful retry does not re-notify');
@@ -156,6 +177,8 @@ sub fixture_self {
     my $stored = retrieve($NFREEZE);
     ok(PACCryptStore::looks_cipher($stored->{environments}{u1}{pass}),
         'the retried save stores the pass as ciphertext');
+    is($stored->{environments}{u1}{pass}, $ALREADY_CIPHER,
+        'the already-encrypted field is preserved as-is (not double-encrypted)');
     ok(PACCryptStore::looks_cipher($stored->{environments}{u1}{passphrase}),
         'the retried save stores the passphrase as ciphertext');
     ok(PACCryptStore::looks_cipher($stored->{defaults}{'sudo password'}),
