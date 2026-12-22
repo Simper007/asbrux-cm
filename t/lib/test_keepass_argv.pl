@@ -11,6 +11,13 @@
 #   SEC-08: the master password used to be exported as $ENV{KPXC_MP} and
 #           inherited by every child process. It must live in memory only; a
 #           KPXC_MP inherited from the environment must be dropped at load.
+#   #9: the in-memory master password ($KPXC_MP) is seeded ONLY from the
+#       plaintext config password - callers must decrypt the KeePass defaults
+#       before constructing a PACKeePass object. The runtime checks below cover
+#       the PACKeePass side (the seed comes from the cfg fixture, never from
+#       %ENV); the caller-side decrypt-before-seed order is pinned for
+#       PACConfig::_initGUI and PACTerminal by t/lib/test_lazy_crypt_wiring.pl
+#       (PACEdit's 'Get Command line' path is a known gap, not covered).
 #
 # A stub keepassxc-cli records the exact argv of every invocation plus whether
 # the child environment carries KPXC_MP, and checks the master password read
@@ -53,6 +60,22 @@ is($ENV{KPXC_MP}, undef, 'inherited KPXC_MP is dropped when the module loads');
 
 my $probe = PACKeePass->new(0, { use_keepass => 0 });
 is($probe->hasMasterPassword(), 0, 'no master password cached (legacy env value ignored)');
+
+# --- crypt review #9: the master password is seeded from the cfg, not %ENV ----
+# KPXC_MP was dropped from the environment at load (above). Even with a KPXC_MP
+# present in %ENV, the seed must come from the cfg fixture: a config without a
+# password leaves the in-memory master password empty, and a plaintext config
+# password seeds it. The seed never comes from, or writes to, %ENV. (Built like
+# the probe above: no CLI is spawned.)
+{
+    local $ENV{KPXC_MP} = 'env-value-must-not-seed';
+    my $kp_nocfg = PACKeePass->new(0, { use_keepass => 0 });
+    is($kp_nocfg->hasMasterPassword(), 0, '#9: no config password - %ENV KPXC_MP is not used as the seed');
+    my $kp_seed = PACKeePass->new(0, { use_keepass => 0, password => $expect_mp });
+    is($kp_seed->hasMasterPassword(), 1, '#9: plaintext config password seeds the in-memory master password');
+    is($ENV{KPXC_MP}, 'env-value-must-not-seed', '#9: seeding leaves %ENV KPXC_MP untouched');
+    $kp_seed->setMasterPassword('');  # restore the empty state for the seeding checks below
+}
 
 # --- stub keepassxc-cli -------------------------------------------------------
 sub make_stub {

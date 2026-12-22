@@ -82,6 +82,13 @@ sub new {
     $self->{container} = undef;
     $self->{'last_timestamp'} = '';
 
+    # Invariant (crypt review #9): $KPXC_MP is seeded ONLY from the plaintext
+    # cfg master password. Callers must run PACCryptStore::decrypt_defaults()
+    # BEFORE constructing this object, or the seed is ciphertext and the CLI
+    # lookups fail. PACConfig::_initGUI and PACTerminal decrypt first; update()
+    # below re-seeds unconditionally and needs the same guarantee. The cached
+    # value is never exported to %ENV (SEC-08) nor written to a separate file
+    # by this class.
     if (!$KPXC_MP && $$self{cfg}{password}) {
         $KPXC_MP = $$self{cfg}{password};
     }
@@ -158,6 +165,8 @@ sub update {
     if ($$self{frame}{hboxkpmain}) {
         $$self{frame}{hboxkpmain}->set_sensitive($$self{cfg}{use_keepass});
     }
+    # Invariant (crypt review #9): as in new(), $$self{cfg}{password} must be
+    # plaintext - this re-seeds $KPXC_MP unconditionally.
     if ($$self{cfg}{'password'}) {
         $KPXC_MP = $$self{cfg}{'password'};
     }
@@ -291,7 +300,11 @@ sub getFieldValue {
         $cfg = $self->get_cfg();
     }
     if (!$KPXC_MP) {
-        # Get Password from config file or from user
+        # Get Password from config file or from user. Invariant (crypt review
+        # #9): $$cfg{password} must already be plaintext - the caller decrypts
+        # the defaults before seeding. With a ciphertext seed keepassxc-cli
+        # exits non-zero, its stderr is not parsed here and the field lookup
+        # returns ('', 0).
         if ($$cfg{password}) {
             $KPXC_MP = $$cfg{password};
         } else {
@@ -381,7 +394,10 @@ sub listEntries {
     my ($mp,$list,%w,$entry);
 
     if (!$KPXC_MP) {
-        # Get Password user
+        # Get Password user. Invariant (crypt review #9): $$self{cfg}{password}
+        # must be plaintext (the caller decrypts the defaults first). With a
+        # ciphertext seed keepassxc-cli outputs nothing (its stderr is silenced
+        # in _locateEntries) and the entry list stays empty.
         if ($$self{cfg}{password}) {
             $KPXC_MP = $$self{cfg}{password};
         } else {

@@ -275,6 +275,15 @@ if ($$CFG{'defaults'}{'keepass'}{'use_keepass'}) {
         die("$COLOR{'err'}ERROR$COLOR{'norm'} Unable to find entry $COLOR{'log'}$entry$COLOR{'norm'} in the configured KeePass database $COLOR{'log'}$$CFG{'defaults'}{'keepass'}{database}]$COLOR{'norm'}.\n");
     }
 
+    # Invariant (crypt review #9): PACKeePass->new() seeds the in-memory
+    # $KPXC_MP from defaults/keepass/password; it must be plaintext or the CLI
+    # lookups fail. Callers handing us a prepared config guarantee that:
+    # PACTerminal writes a decrypted, marker-free snapshot to $CFG_FILE before
+    # spawning us (normal connect and _chain alike - the seed uses $CFG from
+    # that snapshot, not $CHAIN_CFG, which is only read later for the chain
+    # session). PACEdit 'Get Command line' passes the on-disk asbru.nfreeze
+    # directly instead, so on that path the seed may be ciphertext (the file
+    # is not decrypted first).
     my $ok;
     $kpxc = PACKeePass->new(0, $$CFG{'defaults'}{'keepass'});
     if ($AUTH eq 'publickey') {
