@@ -13,6 +13,10 @@
 #     an independent attempt), including the early-return paths;
 #   - a nested cipher_pending() (the cipher path re-entering mid-attempt) gets
 #     its own counter slot and cannot reset the outer attempt's tally;
+#   - a die inside the body (a progress callback pumping the GTK loop, crypto
+#     init failure) still hands the counter slot back on EVERY path, so the
+#     next attempt starts clean - a stale zero slot would swallow the next
+#     attempt's failures and let plaintext reach disk (review pass, critical);
 #   - the progress contract is unchanged: the final 100% tick still fires
 #     even when every field failed.
 #
@@ -194,5 +198,93 @@ my $cfg_inner = make_cfg();
 }
 is(pending_count($cfg_outer), 7, 'outer fields stay pending after the nested call');
 is(pending_count($cfg_inner), 7, 'nested fields stay pending too');
+
+# ---------------------------------------------------------------------------
+# A die inside the body - a progress callback pumping the GTK loop, or
+# _cipher() failing to initialize - must still hand the counter slot back
+# (review pass, critical): otherwise every later attempt pushes/pops against
+# the dead attempt's stale slot and cipher_error_count() reports its tally.
+# A stale ZERO slot is the dangerous case: it swallows the next attempt's
+# failures and lets plaintext secrets reach disk.
+# ---------------------------------------------------------------------------
+
+my $cfg_die = make_cfg();
+my $died = eval {
+    cipher_pending($cfg_die,
+        progress => sub { die "boom\n" },    # pumps into the GTK loop -> die
+        chunk    => 1);
+    1;
+};
+ok(!$died, 'a die from the progress callback propagates out of cipher_pending');
+like($@, qr/boom/, 'the original die message survives the re-raise');
+ok(looks_cipher($cfg_die->{defaults}{'sudo password'}),
+    'the field encrypted before the die stays encrypted (retry-safe)');
+is(pending_count($cfg_die), 6, 'the six fields after the die point stay pending');
+
+# The NEXT attempt must start from a clean slot and count its OWN failures.
+# Without the unwind the dead attempt's stale zero slot survives: the failure
+# below lands on the nested slot, gets dropped at exit, and is reported as 0 -
+# the plaintext-on-disk scenario.
+{
+    no warnings 'redefine';
+    local *PACCryptStore::_encrypt = sub {
+        my ($v, $cipher) = @_;
+        return undef if $v eq 'pass-plain';
+        return $cipher->encrypt_hex(encode('UTF-8', $v));
+    };
+    my $enc = cipher_pending($cfg_die);
+    is($enc, 5, 'the clean retry encrypted the 5 healthy remaining fields');
+    is(cipher_error_count(), 1,
+        'the retry counts its own failure (a stale slot would report 0)');
+    is(pending_count($cfg_die), 1, 'only the failed field stays pending');
+}
+
+# ---------------------------------------------------------------------------
+# A die inside a NESTED attempt (its progress tick dying mid-flight) unwinds
+# the nested slot AND travels up through the outer attempt's eval, which
+# unwinds the outer slot too - no depth leaks, and the next attempt counts
+# correctly.
+# ---------------------------------------------------------------------------
+
+my $cfg_nd  = make_cfg();
+my $cfg_nd2 = make_cfg();
+$cfg_nd2->{defaults}{'sudo password'} = 'nd2-plain';    # distinct: the stub encrypts it
+{
+    no warnings 'redefine';
+    my $nested = 0;
+    local *PACCryptStore::_encrypt = sub {
+        my ($v, $cipher) = @_;
+        if ($v eq 'nd2-plain') {
+            # The nested attempt's first field succeeds -> its chunk-1
+            # progress tick fires -> the tick dies (GTK-loop pumping).
+            return $cipher->encrypt_hex(encode('UTF-8', $v));
+        }
+        if (!$nested++) {
+            # The outer attempt's first field re-enters the cipher path with
+            # the nested config; the nested die travels up through here.
+            cipher_pending($cfg_nd2, progress => sub { die "nested boom\n" }, chunk => 1);
+        }
+        return undef;
+    };
+    my $nd_died = eval { cipher_pending($cfg_nd); 1 };
+    ok(!$nd_died, 'a nested attempt die propagates through the outer attempt');
+    like($@, qr/nested boom/, 'the nested die message survives both unwinds');
+}
+is(pending_count($cfg_nd), 7, 'nothing in the outer cfg was encrypted before the nested die');
+
+# After the chained unwinds the counter stack is clean: an attempt with one
+# failing field reports exactly that failure (leaked depth or a stale slot
+# would report 0).
+{
+    no warnings 'redefine';
+    local *PACCryptStore::_encrypt = sub {
+        my ($v, $cipher) = @_;
+        return undef if $v eq 'pass-plain';
+        return $cipher->encrypt_hex(encode('UTF-8', $v));
+    };
+    my $enc = cipher_pending($cfg_nd);
+    is($enc, 6, 'the attempt after the nested die encrypts the healthy fields');
+    is(cipher_error_count(), 1, 'its own failure is counted (no leaked depth or stale slot)');
+}
 
 done_testing();

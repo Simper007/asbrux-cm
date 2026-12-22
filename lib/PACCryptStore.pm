@@ -123,9 +123,11 @@ my $CIPHER;
 # can never reset the outer attempt's tally - the outer caller's
 # cipher_error_count() still reports its own failures.  $cipher_depth tracks
 # how many cipher_pending() calls are in flight so each attempt hands its slot
-# back on exit.  cipher_error_count() reports the innermost in-flight attempt,
-# or the most recent top-level one once every call has returned, so a caller
-# can cancel a write instead of putting plaintext on disk.
+# back on exit - on EVERY path, a die from the body included (cipher_pending()
+# releases the slot after its eval), so a crashed attempt can never wedge the
+# counter stack for the next one.  cipher_error_count() reports the innermost
+# in-flight attempt, or the most recent top-level one once every call has
+# returned, so a caller can cancel a write instead of putting plaintext on disk.
 my @CIPHER_ERRORS;
 my $cipher_depth = 0;
 
@@ -448,8 +450,32 @@ sub cipher_pending {
     }
     $cipher_depth++;
 
+    # The body runs inside an eval so the slot is handed back on EVERY path -
+    # including a die from _cipher() (crypto init failure) or from a progress
+    # callback that pumps the GTK loop.  A died body used to leave
+    # $cipher_depth >= 1 and its slot on the stack: every later attempt then
+    # pushed/popped against the stale slot instead of starting clean, so
+    # cipher_error_count() reported the dead attempt's tally - a zero slot
+    # lets plaintext secrets reach disk, a non-zero one cancels every later
+    # save.  The die is re-raised after the slot is released, so the failure
+    # still aborts the write.
+    my $ret;
+    my $ok = eval { $ret = _cipher_pending_body($cfg, %opt); 1 };
+    my $err = $@;
+
+    _cipher_attempt_done();
+
+    die $err unless $ok;
+    return $ret;
+}
+
+# The ciphering pass itself; always runs inside cipher_pending()'s eval, so
+# it must NOT hand the counter slot back - releasing it on every path, a die
+# included, is the wrapper's job.  Returns the number of fields encrypted.
+sub _cipher_pending_body {
+    my ($cfg, %opt) = @_;
+
     unless (ref $cfg eq 'HASH') {
-        _cipher_attempt_done();
         return 0;
     }
 
@@ -523,13 +549,14 @@ sub cipher_pending {
     }
 
     $progress->($total, $total) if $progress && $total;
-    _cipher_attempt_done();
     return $done;
 }
 
 # Hand back this attempt's counter slot.  A nested attempt pops its slot so
 # the outer attempt's tally becomes the top again; the top-level attempt keeps
-# its slot as the result cipher_error_count() reports.
+# its slot as the result cipher_error_count() reports.  cipher_pending()
+# calls this after its eval, so the slot is released on every path - a die
+# from the body included.
 sub _cipher_attempt_done {
     my $was_top = ($cipher_depth == 1);
     $cipher_depth--;
