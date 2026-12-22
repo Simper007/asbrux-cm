@@ -894,11 +894,22 @@ sub _getCMDSnapshot {
         unless ref $cfg->{'environments'}{$uuid} eq 'HASH';
 
     my %snap;
-    $snap{'defaults'} = dclone($cfg->{'defaults'})
-        if ref $cfg->{'defaults'} eq 'HASH';
-    $snap{'environments'}{$uuid} = dclone($cfg->{'environments'}{$uuid});
-    $snap{'tmp'} = dclone($cfg->{'tmp'})
-        if ref $cfg->{'tmp'} eq 'HASH';
+    my $copy_ok = eval {
+        $snap{'defaults'} = dclone($cfg->{'defaults'})
+            if ref $cfg->{'defaults'} eq 'HASH';
+        $snap{'environments'}{$uuid} = dclone($cfg->{'environments'}{$uuid});
+        $snap{'tmp'} = dclone($cfg->{'tmp'})
+            if ref $cfg->{'tmp'} eq 'HASH';
+        1;
+    };
+    if (!$copy_ok) {
+        # dclone() can throw (e.g. blessed/circular structures); log the text
+        # only and fail closed - never hand a half-built snapshot to asbru_conn.
+        my $err = $@;
+        chomp $err;
+        print STDERR "ERROR: Get Command line: snapshot failed for '$uuid': <$err>\n";
+        return (undef, 'snapshot');
+    }
 
     my $ok = eval { PACCryptStore::decrypt_all(\%snap); 1 };
     if (!$ok) {
@@ -930,11 +941,16 @@ sub _getCommandLine {
     my ($snap, $why) = $self->_getCMDSnapshot($uuid);
     if (!defined $snap) {
         print STDERR "ERROR: Get Command line: no decrypted snapshot for '$uuid' ($why)\n";
-        _wMessage($$self{_WINDOWEDIT},
-            $why eq 'missing_env'
-                ? _t('ERROR: Could not find the connection configuration - the command line was not generated.')
-                : _t('ERROR: Could not decrypt the connection secrets - the command line was not generated. Please try again.'),
-            1, 1, 'w-error');
+        my $msg;
+        if ($why eq 'missing_env') {
+            $msg = _t('ERROR: Could not find the connection configuration - the command line was not generated.');
+        } elsif ($why eq 'decrypt') {
+            $msg = _t('ERROR: Could not decrypt the connection secrets - the command line was not generated. Please try again.');
+        } else {
+            # 'snapshot' (or anything unknown): generic retry message
+            $msg = _t('ERROR: Could not get the command line. Please try again.');
+        }
+        _wMessage($$self{_WINDOWEDIT}, $msg, 1, 1, 'w-error');
         return 1;
     }
 

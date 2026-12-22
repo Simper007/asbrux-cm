@@ -467,4 +467,33 @@ like($WMESSAGES[0]{msg}, qr/Could not decrypt the connection secrets/,
 like($stderr, qr/decrypt_all failed for 'uuid-die-all': <stub decrypt_all die>/,
     'decrypt_all die: exception text logged to STDERR');
 
+# ---------------------------------------------------------------------------
+# 11. snapshot copy dies (dclone): logged to STDERR, generic retry message
+#     (not the decrypt-specific one), nothing spawned, live cfg untouched
+# ---------------------------------------------------------------------------
+
+reset_captures();
+my $cfg_clone_die = base_cfg('uuid-dclone-die');
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    no warnings 'once';   # the real dclone calls live in PACEdit.pm
+    local *PACEdit::dclone = sub { die "stub dclone die\n" };
+    is(editor_for($cfg_clone_die, 'uuid-dclone-die')->_getCommandLine(), 1,
+        'dclone die: handler returns 1');
+}
+is(scalar @RUNS, 0, 'dclone die: asbru_conn NOT spawned');
+is(scalar tmp_entries(), 0, 'dclone die: no temp file created');
+is(scalar @WMESSAGES, 1, 'dclone die: one user message');
+is($WMESSAGES[0]{class}, 'w-error', 'dclone die: error class');
+like($WMESSAGES[0]{msg}, qr/Could not get the command line/,
+    'dclone die: generic retry user message');
+unlike($WMESSAGES[0]{msg}, qr/Could not decrypt/,
+    'dclone die: not the decrypt-specific message');
+like($stderr, qr/snapshot failed for 'uuid-dclone-die': <stub dclone die>/,
+    'dclone die: exception text logged to STDERR');
+is($cfg_clone_die->{environments}{'uuid-dclone-die'}{pass}, $CT_PASS,
+    'dclone die: live cfg still ciphertext');
+
 done_testing();
