@@ -5,6 +5,10 @@ name: GitVerse Release
 # AppImage as-is) because the GitVerse asset whitelist rejects .deb/.rpm.
 # GitHub Actions also reads this file (both repos stay in sync), so the job
 # is guarded by the ON_GITVERSE repository variable and stays a no-op there.
+#
+# Optional secret GH_PAT (a GitHub personal access token) authenticates the
+# GitHub API call below; without it the call is anonymous and may hit the
+# 60-requests/hour rate limit from a shared cloud runner IP.
 on:
   push:
     tags:
@@ -33,33 +37,48 @@ jobs:
         env:
           DISPATCH_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
-          REF: ${{ github.ref }}
         run: |
           tag="$DISPATCH_TAG"
           [ -n "$tag" ] || tag="$REF_NAME"
-          [ -n "$tag" ] || tag="$REF"
           tag="${tag#refs/tags/}"
           [ -n "$tag" ] || { echo "::error::could not resolve the tag"; exit 1; }
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error::not a version tag: $tag"; exit 1 ;;
+          esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
       - name: Tool and token diagnostics (values are never printed)
         env:
           GV: ${{ secrets.GV_API_TOKEN }}
+          GH: ${{ secrets.GH_PAT }}
         run: |
           command -v python3 >/dev/null 2>&1 || { echo "::error::python3 is missing on the runner"; exit 1; }
           if [ -n "$GV" ]; then echo "GV_API_TOKEN secret: present"; else echo "GV_API_TOKEN secret: absent"; fi
-          if [ -n "${GITHUB_TOKEN:-}" ]; then echo "built-in GITHUB_TOKEN: present"; else echo "built-in GITHUB_TOKEN: absent"; fi
-          curl -sS -o /dev/null -w 'github api reachable: %{http_code}\n' "https://api.github.com/repos/Simper007/asbrux-cm"
+          if [ -n "$GH" ]; then echo "GH_PAT secret: present"; else echo "GH_PAT secret: absent (anonymous GitHub API)"; fi
+          curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w 'github api reachable: %{http_code}\n' "https://api.github.com/repos/Simper007/asbrux-cm"
 
       - name: Download the GitHub release assets
         env:
           TAG: ${{ steps.meta.outputs.tag }}
+          GH: ${{ secrets.GH_PAT }}
         run: |
           set -eu
           mkdir -p dl
           cd dl
-          curl -sS "https://api.github.com/repos/Simper007/asbrux-cm/releases/tags/$TAG" -o release.json
+          gh_auth=()
+          if [ -n "${GH:-}" ]; then gh_auth=(-H "Authorization: Bearer $GH"); fi
+          code=$(curl -sS --connect-timeout 15 --max-time 120 --retry 3 --retry-delay 5 \
+            -o release.json -w '%{http_code}' \
+            ${gh_auth[@]+"${gh_auth[@]}"} \
+            "https://api.github.com/repos/Simper007/asbrux-cm/releases/tags/$TAG")
+          echo "github api releases/tags/$TAG: http=$code"
+          if [ "$code" != "200" ]; then
+            cat release.json
+            echo "::error::GitHub API returned $code (rate limit or missing release)"
+            exit 1
+          fi
           python3 - <<'PY'
           import json, sys
           rel = json.load(open('release.json', encoding='utf-8'))
@@ -73,19 +92,37 @@ jobs:
           PY
           while IFS=$'\t' read -r name url; do
             echo "downloading $name"
-            curl -sSL --fail -o "$name" "$url"
+            curl -sSL --fail --connect-timeout 20 --max-time 900 --retry 3 --retry-delay 5 -o "$name" "$url"
           done < assets.tsv
           ls -l
 
-      - name: Wrap DEB/RPM in ZIP archives (GitVerse whitelist)
+      - name: Build the upload manifest (ZIP DEB/RPM for the GitVerse whitelist)
         run: |
           set -eu
           cd dl
-          for f in *.deb *.rpm; do
-            [ -e "$f" ] || continue
-            python3 -m zipfile -c "$f.zip" "$f"
-            echo "packed $f -> $f.zip"
-          done
+          : > manifest.tsv
+          while IFS=$'\t' read -r name url; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              *.deb|*.rpm)
+                python3 -m zipfile -c "$name.zip" "$name"
+                printf '%s\t%s\n' "$name.zip" "$name" >> manifest.tsv
+                echo "packed $name -> $name.zip"
+                ;;
+              *.AppImage)
+                printf '%s\t%s\n' "$name" "$name" >> manifest.tsv
+                echo "passthrough $name"
+                ;;
+              *)
+                echo "::error::unsupported asset type: $name (extend the manifest logic)"
+                exit 1
+                ;;
+            esac
+          done < assets.tsv
+          if [ ! -s manifest.tsv ]; then
+            echo "::error::manifest is empty - nothing to upload"
+            exit 1
+          fi
           ls -l
 
       - name: Compose the release body (committed file + mirror note)
@@ -127,8 +164,7 @@ jobs:
         run: |
           set -eu
           token="$GV"
-          [ -n "$token" ] || token="${GITHUB_TOKEN:-}"
-          [ -n "$token" ] || { echo "::error::no API token (set the GV_API_TOKEN secret)"; exit 1; }
+          [ -n "$token" ] || { echo "::error::GV_API_TOKEN secret is empty"; exit 1; }
           api="https://api.gitverse.ru/repos/simper/asbrux-cm"
           AUTH="Authorization: Bearer $token"
           ACCEPT="Accept: application/vnd.gitverse.object+json;version=1"
@@ -149,16 +185,20 @@ jobs:
           with open('release_payload.json', 'w', encoding='utf-8') as f:
               json.dump(payload, f, ensure_ascii=False)
           PY
-          code=$(curl -sS -o resp.json -w '%{http_code}' -X POST "$api/releases" \
+          code=$(curl -sS --connect-timeout 15 --max-time 120 -o resp.json -w '%{http_code}' -X POST "$api/releases" \
             -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' \
             --data-binary @release_payload.json)
           echo "create release: http=$code"
           rel_id=""
           if [ "$code" = "200" ] || [ "$code" = "201" ]; then
-            rel_id=$(python3 -c 'import json;print(json.load(open("resp.json", encoding="utf-8"))["id"])')
+            rel_id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); sys.stdout.write(str(d.get("id","")))' resp.json)
+            [ -n "$rel_id" ] || { echo "::error::release response has no id"; cat resp.json; exit 1; }
           elif [ "$code" = "409" ]; then
-            curl -sS -o rel_tag.json -H "$AUTH" -H "$ACCEPT" "$api/releases/tags/$TAG"
-            rel_id=$(python3 -c 'import json;print(json.load(open("rel_tag.json", encoding="utf-8"))["id"])')
+            gcode=$(curl -sS --connect-timeout 15 --max-time 120 -o rel_tag.json -w '%{http_code}' -H "$AUTH" -H "$ACCEPT" "$api/releases/tags/$TAG")
+            echo "lookup by tag: http=$gcode"
+            [ "$gcode" = "200" ] || { echo "::error::could not fetch the existing release"; cat rel_tag.json; exit 1; }
+            rel_id=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); sys.stdout.write(str(d.get("id","")))' rel_tag.json)
+            [ -n "$rel_id" ] || { echo "::error::existing release response has no id"; exit 1; }
           else
             cat resp.json
             echo "::error::release creation failed"
@@ -166,21 +206,52 @@ jobs:
           fi
           echo "release id: $rel_id"
 
-          curl -sS -o assets_existing.json -H "$AUTH" -H "$ACCEPT" "$api/releases/$rel_id/assets" || echo '[]' > assets_existing.json
+          gcode=$(curl -sS --connect-timeout 15 --max-time 120 -o assets_existing.json -w '%{http_code}' -H "$AUTH" -H "$ACCEPT" "$api/releases/$rel_id/assets")
+          echo "list assets: http=$gcode"
+          [ "$gcode" = "200" ] || { echo "::error::could not list existing assets"; cat assets_existing.json; exit 1; }
 
-          cd dl
-          for f in *.AppImage *.deb.zip *.rpm.zip; do
-            [ -e "$f" ] || continue
-            already=$(python3 -c "import json,sys; data=json.load(open('../assets_existing.json', encoding='utf-8')); items=data if isinstance(data,list) else data.get('assets',[]); print('yes' if any(a.get('name')==sys.argv[1] for a in items) else 'no')" "$f")
-            if [ "$already" = "yes" ]; then
-              echo "skip existing asset: $f"
-              continue
-            fi
-            enc=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$f")
-            code=$(curl -sS -o upload_resp.json -w '%{http_code}' -X POST \
+          python3 - <<'PY' > to_upload.tsv
+          import json
+          data = json.load(open('assets_existing.json', encoding='utf-8'))
+          existing = data if isinstance(data, list) else data.get('assets', [])
+          have = set(a.get('name') for a in existing)
+          for line in open('dl/manifest.tsv', encoding='utf-8'):
+              line = line.rstrip('\n')
+              if not line:
+                  continue
+              upload_name, local = line.split('\t')
+              if upload_name not in have:
+                  print(upload_name + '\t' + local)
+          PY
+
+          while IFS=$'\t' read -r upload_name local; do
+            [ -n "$upload_name" ] || continue
+            enc=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$upload_name")
+            code=$(curl -sS --connect-timeout 20 --max-time 900 -o upload_resp.json -w '%{http_code}' -X POST \
               "$api/releases/$rel_id/assets?name=$enc" -H "$AUTH" -H "$ACCEPT" \
-              -F "attachment=@$f")
-            echo "upload $f: http=$code"
+              -F "attachment=@dl/$local")
+            echo "upload $upload_name: http=$code"
             case "$code" in 2*) ;; *) cat upload_resp.json; echo "::error::asset upload failed"; exit 1 ;; esac
-          done
+          done < to_upload.tsv
+
+          gcode=$(curl -sS --connect-timeout 15 --max-time 120 -o assets_final.json -w '%{http_code}' -H "$AUTH" -H "$ACCEPT" "$api/releases/$rel_id/assets")
+          echo "verify list: http=$gcode"
+          [ "$gcode" = "200" ] || { echo "::error::could not verify the uploaded assets"; exit 1; }
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open('assets_final.json', encoding='utf-8'))
+          assets = data if isinstance(data, list) else data.get('assets', [])
+          have = set(a.get('name') for a in assets)
+          missing = []
+          for line in open('dl/manifest.tsv', encoding='utf-8'):
+              line = line.rstrip('\n')
+              if not line:
+                  continue
+              upload_name = line.split('\t')[0]
+              if upload_name not in have:
+                  missing.append(upload_name)
+          if missing:
+              sys.exit('missing assets after upload: ' + ', '.join(missing))
+          print('verified: all manifest assets are present')
+          PY
           echo "GITVERSE_RELEASE_DONE $TAG"
