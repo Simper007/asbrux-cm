@@ -70,27 +70,41 @@ like($helper, qr/__delete_hidden_fields__/,
     'the gate covers the hidden-field deletion flag');
 is(count_matches($main,
         qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$_\) for keys %affected;/),
-    2, 'bulk edit and node export decrypt exactly the affected envs');
+    1, 'bulk edit decrypts exactly the affected envs in place (the export decrypts its copy instead)');
 
 # Both global-variables context menus in _bulkEdit() decipher the GV values.
 is(count_matches($main,
         qr/PACCryptStore::decrypt_global_variables\(\$\$self\{_CFG\}\);/),
     2, 'both _bulkEdit GV menus decrypt the global variables');
 
-# Node export: whole-cfg backup, gated decipher, marker-free dump copy and
-# an in-place restore that keeps the top-level cfg hashref identity.
+# Node export: copy-first contract (crypt review #2, MAJOR).  The payload
+# is built with _copyNodes()/dclone() BEFORE any transformation and every
+# transformation runs on that private copy, so the live cfg is never
+# mutated and the old backup/restore round-trip is gone.  The _cipherCFG()
+# result is checked (a failure cancels the write) and the wait window is
+# destroyed on every exit path.
 my $export = extract_sub($main, '__exportNodes');
 ok(defined $export, '__exportNodes body extracted');
-like($export, qr/my \$backup = dclone\(\$\$self\{_CFG\}\);/,
-    'the whole cfg (not just environments) is backed up');
+like($export, qr/\$self->_copyNodes\(0, '__PAC__EXPORTED__', \$sel\);/,
+    'the export copies the selection into the export vault first');
+like($export, qr/my \$cfg = dclone\(\$\$self\{_COPY\}\{'data'\}\);/,
+    'the export payload is a dclone of the vault (a private copy)');
+unlike($export, qr/dclone\(\$\$self\{_CFG\}\)/,
+    'the live cfg is never dcloned (no backup needed anymore)');
+unlike($export, qr/\$backup/,
+    'the old backup/restore round-trip is gone');
 like($export, qr/if \(\(!\$cipher\) \|\| _bulkListTouchesSecrets\(\$list\)\) \{/,
     'export decrypts when the cipher box is unchecked or the list touches secrets');
+like($export, qr/PACCryptStore::decrypt_env\(\$flat, \$uuid\);/,
+    'the gated decrypt runs on the copied nodes, not the live cfg');
 like($export, qr/PACCryptStore::strip\(\$cfg\);/,
     'the dumped copy is stripped of _crypt markers');
-like($export, qr/\%\{\s*\$\$self\{_CFG\}\s*\}\s*=\s*\%\{\s*\$backup\s*\};/,
-    'the backup is restored in place (cfg hashref identity preserved)');
-unlike($export, qr/\$\$self\{_CFG\}\{'environments'\} = \$backup_cfg;/,
-    'the old environments-only ref-replace restore is gone');
+like($export, qr/\$ex_cipher_ok = _cipherCFG\(\{ environments => \$cfg \}\);/,
+    'the cipher of the copy is checked, not fired and forgotten');
+like($export, qr/unless \(\$ex_cipher_ok\) \{/,
+    'a cipher failure cancels the export (fail closed)');
+like($export, qr/\$w->destroy\(\);/,
+    'the wait window is destroyed on every exit path');
 unlike($main, qr/dclone\(\$\$self\{_CFG\}\{'environments'\}\)/,
     'no environments-only dclone backup left in PACMain');
 

@@ -6029,59 +6029,87 @@ sub __exportNodes {
     my $w = _wMessage($$self{_WINDOWCONFIG}, sprintf(_t('Please, wait while file <b>%s</b> is being exported...'), $file), 0);
     Gtk3::main_iteration() while Gtk3::events_pending();
 
-    # Make a backup of the original CFG (the whole cfg, not just the
-    # environments, so that every mutation below is fully undone)
-    my $backup = dclone($$self{_CFG});
-
-    # Lazy-crypt: _substCFG() needs plaintext when the list touches secret
-    # fields, and the exported file must hold plaintext when the cipher box
-    # is unchecked (legacy parity).  Decrypt the selected nodes and their
-    # children in place first; the backup restore below puts the original
-    # lazy state (ciphertext + _crypt markers) back after the dump.
-    if ((!$cipher) || _bulkListTouchesSecrets($list)) {
-        my %affected;
-        my $collect;
-        $collect = sub {
-            my ($uuid) = @_;
-            return if $affected{$uuid}++;
-            my $env = $$self{_CFG}{'environments'}{$uuid};
-            return unless ref $env eq 'HASH';
-            $collect->($_) for keys %{ $env->{'children'} // {} };
-        };
-        $collect->($_) for @$sel;
-        PACCryptStore::decrypt_env($$self{_CFG}, $_) for keys %affected;
-    }
-
-    # Modify the config (_substCFG) based on the provided list (_bulkEdit)
-    foreach my $uuid (keys %{ $$self{_CFG}{'environments'} }) {
-        _substCFG($$self{_CFG}{'environments'}{$uuid}, $list);
-    }
-
-    # Cipher the configuration
-    $cipher and _cipherCFG($$self{_CFG});
-
-    # Copy the selected nodes
+    # Copy-first export (crypt review #2, MAJOR): _copyNodes() dclone()s the
+    # selected nodes and their descendants into the copy vault.  Every
+    # transformation below runs on that private copy only - the live config is
+    # never mutated - so any failure (bad regexp in the bulk list, cipher
+    # error, YAML error) leaves the live configuration exactly as the user
+    # left it: secrets still ciphertext with their _crypt markers.  No
+    # backup/restore round-trip is needed anymore.
     $self->_copyNodes(0, '__PAC__EXPORTED__', $sel);
     my $cfg = dclone($$self{_COPY}{'data'});
     delete $$self{_COPY}{'data'}{'children'};
 
-    # Lazy-crypt: the exported file must not carry the in-memory _crypt
-    # markers; on import the pasted nodes are re-marked from their content
-    # (mark_all), so stripped ciphertext still round-trips safely.
-    PACCryptStore::strip($cfg);
+    # Export outcome: $ex_ok = the file was written, $ex_err = its error text
+    # ($! or an exception message), $ex_cipher_ok = 0 means at least one
+    # secret field failed to encrypt and the export must be cancelled.
+    my $ex_ok        = 0;
+    my $ex_err       = '';
+    my $ex_cipher_ok = 1;
+    eval {
+        # Lazy-crypt: the copy carries the in-memory _crypt markers (dclone
+        # moves them with the records).  When the cipher box is unchecked - or
+        # when the bulk list touches secret fields and _substCFG() needs
+        # plaintext on both sides - decrypt the copied nodes first, so the
+        # substitutions work and, with the box unchecked, the file holds
+        # plaintext (legacy parity).  The live config keeps its lazy state.
+        if ((!$cipher) || _bulkListTouchesSecrets($list)) {
+            my $flat = { environments => $cfg };
+            foreach my $uuid (grep { $_ ne '__PAC__EXPORTED__' } keys %$cfg) {
+                PACCryptStore::decrypt_env($flat, $uuid);
+            }
+        }
 
-    # Restore the original configuration (in place: the top-level cfg
-    # hashref keeps its identity; the backup carries the original lazy
-    # state - secret ciphertext plus _crypt markers - back into the cfg)
-    %{ $$self{_CFG} } = %{ $backup };
+        # Apply the bulk changes to the copy (never to the live config).
+        foreach my $uuid (grep { $_ ne '__PAC__EXPORTED__' } keys %$cfg) {
+            _substCFG($cfg->{$uuid}, $list);
+        }
 
-    require YAML;
-    if (YAML::DumpFile($file, $cfg)) {
-        $w->destroy();
+        if ($cipher) {
+            # _cipherCFG() encrypts the pending secrets of the copy and
+            # strips the _crypt markers; it returns 0 when any field failed
+            # to encrypt (crypt review #1 mechanics).  Fail closed: a file
+            # mixing ciphertext with plaintext secrets is never written.
+            $ex_cipher_ok = _cipherCFG({ environments => $cfg });
+        } else {
+            # Plaintext export by user choice: no _crypt marker may reach the
+            # file either (decrypt_env() already removed the markers it
+            # cleared; strip() catches any left behind).
+            PACCryptStore::strip($cfg);
+        }
+
+        if ($ex_cipher_ok) {
+            require YAML;
+            $ex_ok  = YAML::DumpFile($file, $cfg) ? 1 : 0;
+            $ex_err = "$!" unless $ex_ok;
+        }
+        1;
+    } or do {
+        $ex_err = "$@" unless length $ex_err;
+        print STDERR "ERROR: export failed: $@";
+    };
+
+    # Guaranteed cleanup (crypt review #2): the wait window is destroyed on
+    # every exit path, including an exception from any transformation above.
+    $w->destroy();
+
+    unless ($ex_cipher_ok) {
+        print STDERR 'ERROR: export cancelled - '
+            . PACCryptStore::cipher_error_count()
+            . " secret field(s) could not be encrypted\n";
+        _wMessage($$self{_WINDOWCONFIG},
+            _t('ERROR: Could not encrypt all secrets - nothing has been exported. Please try again.'));
+        return 0;
+    }
+
+    if ($ex_ok) {
         _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("Connection(s) succesfully exported to:\n\n%s"), $file));
     } else {
-        $w->destroy();
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not export connection(s) to file <b>%s</b>:\n\n%s"), $file, $!));
+        # $ex_err may carry an exception message containing user data (e.g. a
+        # bad regexp from the bulk list): _wMessage() renders markup, so the
+        # dynamic parts are escaped with __() as elsewhere (AGENTS.md markup
+        # rule).
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not export connection(s) to file <b>%s</b>:\n\n%s"), $file, __($ex_err)));
     }
 
     return 1;
@@ -7423,6 +7451,19 @@ Calls _pasteNodes for each children
 =head2 sub __exportNodes
 
 Exporst current nodes to file
+
+Copy-first contract (crypt review #2): the payload is built with
+_copyNodes()/dclone() BEFORE any transformation, and every transformation
+(bulk substitution, decrypt/cipher, marker strip, YAML dump) runs on that
+private copy only - the live configuration is never mutated, so a failure
+anywhere leaves it exactly as it was (secrets still ciphertext with their
+_crypt markers).  The whole transform/serialize/write section runs inside
+an eval and the wait window is destroyed on every exit path.  When the bulk
+dialog's "Cipher secure strings" box is checked, the _cipherCFG() result
+is checked: on an encryption failure the export is cancelled (no file is
+written) and the user is notified; with the box unchecked the file holds
+plaintext secrets by user choice (legacy parity).  Neither mode ever writes
+_crypt markers into the file.
 
 =head2 sub __importNodes
 
