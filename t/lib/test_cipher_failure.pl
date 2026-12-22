@@ -287,4 +287,36 @@ is(pending_count($cfg_nd), 7, 'nothing in the outer cfg was encrypted before the
     is(cipher_error_count(), 1, 'its own failure is counted (no leaked depth or stale slot)');
 }
 
+# ---------------------------------------------------------------------------
+# A die inside the crypto init (_cipher() failing - the header's "crypto init
+# failure" case) hands the counter slot back like every other path: the die
+# propagates, nothing is encrypted, and the next attempt starts from a clean
+# counter.  The last assertion is the regression guard: with the slot leaked
+# (the pre-fix behaviour), the next attempt's failures would be popped against
+# the dead zero slot and cipher_error_count() would report 0 - letting
+# plaintext secrets reach disk.
+# ---------------------------------------------------------------------------
+{
+    no warnings 'redefine';
+    local *PACCryptStore::_cipher = sub { die "init boom\n" };
+    my $cfg_i = make_cfg();
+    my $ok = eval { cipher_pending($cfg_i); 1 };
+    ok(!$ok, 'a crypto init die propagates out of cipher_pending()');
+    like($@, qr/init boom/, 'the init die message survives the unwinds');
+    is(pending_count($cfg_i), 7, 'nothing was encrypted before the init die');
+}
+{
+    no warnings 'redefine';
+    local *PACCryptStore::_encrypt = sub {
+        my ($v, $cipher) = @_;
+        return undef if $v eq 'pass-plain';
+        return $cipher->encrypt_hex(encode('UTF-8', $v));
+    };
+    my $cfg_i2 = make_cfg();
+    my $enc_i = cipher_pending($cfg_i2);
+    is($enc_i, 6, 'the attempt after the init die encrypts the healthy fields');
+    is(cipher_error_count(), 1,
+        'its own failure is counted (the dead init slot did not leak)');
+}
+
 done_testing();

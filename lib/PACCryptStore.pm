@@ -569,7 +569,10 @@ sub _cipher_attempt_done {
 # from a clean count).  0 means every pending field was encrypted; a non-zero
 # count means those fields are still plaintext, so callers must NOT write the
 # configuration to disk yet - a retry re-encrypts them (failed fields stay
-# pending by design).
+# pending by design).  After a die (crypto init failure, a progress callback
+# dying) the slot is handed back as the top-level result, so this reports the
+# dead attempt's tally - the die itself is the failure signal: callers must
+# abort the write on it and must not consult the count (no caller does).
 sub cipher_error_count {
     return @CIPHER_ERRORS ? $CIPHER_ERRORS[-1] : 0;
 }
