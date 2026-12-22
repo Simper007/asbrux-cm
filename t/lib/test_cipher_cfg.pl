@@ -215,4 +215,58 @@ subtest 'failed decryption keeps ciphertext and logs ERROR' => sub {
         'ERROR logged on failed decrypt');
 };
 
+# ---------------------------------------------------------------------------
+# Failure mode (encryption): _cipherCFG returns 0 when a secret field cannot
+# be encrypted, so the caller cancels the write instead of storing plaintext.
+# The failed field stays plaintext with no marker; the healthy fields are
+# still encrypted and every _crypt marker is stripped (strip() only removes
+# markers, so it leaves the plaintext failures untouched).
+# ---------------------------------------------------------------------------
+
+subtest '_cipherCFG returns 0 and keeps plaintext when encryption fails' => sub {
+    my $cfg = {
+        defaults => {
+            'sudo password'    => 'sudo-p',
+            'keepass'          => { password => 'kp-p' },
+            'global variables' => {},
+        },
+        environments => {
+            u1 => {
+                name => 'C1', pass => 'p1', passphrase => 'ph1',
+                expect => [], variables => [],
+            },
+        },
+    };
+
+    my $enc;
+    {
+        no warnings 'redefine';
+        local *PACCryptStore::_encrypt = sub {
+            my ($v, $cipher) = @_;
+            return undef if $v eq 'p1';    # only this one field fails
+            return $cipher->encrypt_hex(encode('UTF-8', $v));
+        };
+        $enc = PACUtils::_cipherCFG($cfg);
+    }
+
+    is($enc, 0, '_cipherCFG returns 0 when a field fails to encrypt');
+    is(PACCryptStore::cipher_error_count(), 1, 'the single failure is counted');
+
+    # The failed field stays plaintext and gets no marker.
+    is($cfg->{environments}{u1}{pass}, 'p1', 'failed field stays plaintext');
+
+    # The healthy fields are still encrypted (ciphertext, not plaintext).
+    ok(PACCryptStore::looks_cipher($cfg->{defaults}{'sudo password'}),
+        'healthy sudo password still encrypted');
+    ok(PACCryptStore::looks_cipher($cfg->{environments}{u1}{passphrase}),
+        'healthy passphrase still encrypted');
+    ok(PACCryptStore::looks_cipher($cfg->{defaults}{keepass}{password}),
+        'healthy keepass password still encrypted');
+
+    # strip() ran: no _crypt markers anywhere in the structure that would go
+    # to disk, even though one field is still plaintext.
+    ok(!exists $cfg->{environments}{u1}{_crypt}, 'no env markers left after strip');
+    ok(!exists $cfg->{defaults}{_crypt}, 'no defaults markers left after strip');
+};
+
 done_testing();

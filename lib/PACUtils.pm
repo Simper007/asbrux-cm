@@ -3682,7 +3682,15 @@ sub _cipherCFG {
     PACCryptStore::cipher_pending($cfg, %opt);
     PACCryptStore::strip($cfg);
 
-    return 1;
+    # Report encryption failures: cipher_pending() counts every secret field
+    # whose _encrypt() returned undef (cipher_error_count()).  A non-zero
+    # count means those fields are still plaintext with no _crypt marker, so
+    # the caller must cancel the disk write instead of storing plaintext.
+    # Failed fields stay pending, so a retry re-encrypts them; strip() above
+    # only removed the markers from the fields that DID encrypt and leaves the
+    # plaintext failures untouched.  The success path still returns 1 exactly
+    # as before (byte-for-byte compatible); 0 means "do not write this cfg".
+    return PACCryptStore::cipher_error_count() > 0 ? 0 : 1;
 }
 
 sub _decipherDefaults {
