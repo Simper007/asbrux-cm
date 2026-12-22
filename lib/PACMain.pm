@@ -3501,7 +3501,7 @@ sub _treeConnections_menu_lite {
             label => _t('Wake On LAN...') . ($$self{_CFG}{'environments'}{$sel[0]}{'use proxy'} || $$self{_CFG}{'defaults'}{'use proxy'} ? _t('(can\'t, PROXY configured!!)') : ''),
             stockicon => 'asbru-wol',
             sensitive => ! ($$self{_CFG}{'environments'}{$sel[0]}{'use proxy'} || $$self{_CFG}{'defaults'}{'use proxy'}) && (scalar(@sel) >= 1) && (scalar(@sel) == 1) && (! ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__')),
-            code => sub { $self->_setCFGChanged(_wakeOnLan($$self{_CFG}{'environments'}{$sel[0]}, $sel[0])); }
+            code => sub { $self->_setCFGChanged(1) if _wakeOnLan($$self{_CFG}{'environments'}{$sel[0]}, $sel[0]); }
         });
     }
 
@@ -3873,7 +3873,7 @@ sub _treeConnections_menu {
         label => _t('Wake On LAN...') . ($$self{_CFG}{'environments'}{$sel[0]}{'use proxy'} || $$self{_CFG}{'defaults'}{'use proxy'} ? _t('(can\'t, PROXY configured!!)') : ''),
         stockicon => 'asbru-wol',
         sensitive => ! ($$self{_CFG}{'environments'}{$sel[0]}{'use proxy'} || $$self{_CFG}{'defaults'}{'use proxy'}) && (scalar(@sel) >= 1) && (scalar(@sel) == 1) && (! ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__')),
-        code => sub { $self->_setCFGChanged(_wakeOnLan($$self{_CFG}{'environments'}{$sel[0]}, $sel[0])); }
+        code => sub { $self->_setCFGChanged(1) if _wakeOnLan($$self{_CFG}{'environments'}{$sel[0]}, $sel[0]); }
     });
 
     # Start various instances of this connection
@@ -6752,10 +6752,11 @@ sub _setCFGChanged {
         # save re-runs once when it completes, and the tail keeps the
         # dirty flag while that re-run is still owed.  Only a DIRTY
         # marking ($stat) is pending-worthy - a $stat=0 reset landing
-        # mid-save must not schedule a re-run of nothing.  Not merely
-        # defensive: the Wake On LAN callers pass _wakeOnLan()'s return
-        # value, which is 0 when the dialog is cancelled (review pass,
-        # minor).
+        # mid-save must not schedule a re-run of nothing.  The Wake On LAN
+        # actions guard the call themselves (_setCFGChanged(1) only when
+        # _wakeOnLan() was confirmed; it returns 0 on cancel), so a
+        # cancelled dialog leaves the dirty flag untouched and every
+        # current caller passes 1 - the $stat guard is a defensive backstop.
         $$self{_SAVE_PENDING} = 1 if $stat && $$self{_SAVING};
     }
     $self->_syncSaveButtonState();
