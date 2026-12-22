@@ -442,4 +442,29 @@ like($WMESSAGES[0]{msg}, qr/Could not prepare the connection configuration/,
 like($stderr, qr/ERROR: Get Command line: cannot write temp cfg/,
     'partial write: details only on STDERR');
 
+# ---------------------------------------------------------------------------
+# 10. decrypt_all dies: the exception is logged to STDERR (text only, no field
+#     values), fail closed with the generic decrypt error, nothing spawned
+# ---------------------------------------------------------------------------
+
+reset_captures();
+my $cfg_died = base_cfg('uuid-die-all');
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    no warnings 'once';   # the real decrypt_all call lives in PACEdit.pm
+    local *PACCryptStore::decrypt_all = sub { die "stub decrypt_all die\n" };
+    is(editor_for($cfg_died, 'uuid-die-all')->_getCommandLine(), 1,
+        'decrypt_all die: handler returns 1');
+}
+is(scalar @RUNS, 0, 'decrypt_all die: asbru_conn NOT spawned');
+is(scalar tmp_entries(), 0, 'decrypt_all die: no temp file created');
+is(scalar @WMESSAGES, 1, 'decrypt_all die: one user message');
+is($WMESSAGES[0]{class}, 'w-error', 'decrypt_all die: error class');
+like($WMESSAGES[0]{msg}, qr/Could not decrypt the connection secrets/,
+    'decrypt_all die: generic user message');
+like($stderr, qr/decrypt_all failed for 'uuid-die-all': <stub decrypt_all die>/,
+    'decrypt_all die: exception text logged to STDERR');
+
 done_testing();

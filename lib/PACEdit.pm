@@ -901,6 +901,14 @@ sub _getCMDSnapshot {
         if ref $cfg->{'tmp'} eq 'HASH';
 
     my $ok = eval { PACCryptStore::decrypt_all(\%snap); 1 };
+    if (!$ok) {
+        # Log the real reason (exception text only, never field values) so the
+        # handler's STDERR line is diagnosable; the user still gets the generic
+        # decrypt error and the call fails closed.
+        my $err = $@;
+        chomp $err;
+        print STDERR "ERROR: Get Command line: decrypt_all failed for '$uuid': <$err>\n";
+    }
     return (undef, 'decrypt')
         if !$ok || PACCryptStore::has_markers(\%snap);
 
