@@ -3268,11 +3268,6 @@ sub _cfgSanityCheck {
             @{$$cfg{'environments'}{$uuid}{'screenshots'}} = @screenshots;
             $$cfg{'environments'}{$uuid}{'_protected'}  = $protected;
 
-            # TODO : Remove, this is from a previous migration path
-            #foreach (@{$$cfg{'environments'}{$uuid}{'screenshots'}}) {
-            #    $_ =~ s/\/\.pac\//\/\.config\/asbru\//g;
-            #}
-
             next;
         }
 
@@ -3411,10 +3406,6 @@ sub _cfgSanityCheck {
             }
             delete $$cfg{'environments'}{$uuid}{'screenshot'};
         } else {
-            # TODO : Remove, this is from a previous migration path
-            #foreach (@{$$cfg{'environments'}{$uuid}{'screenshots'}}) {
-            #    $_ =~ s/\/\.pac\//\/\.config\/asbru\//g;
-            #}
             if (defined $$cfg{'environments'}{$uuid}{'screenshot'}) {
                 delete $$cfg{'environments'}{$uuid}{'screenshot'};
             }
