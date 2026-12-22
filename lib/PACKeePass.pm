@@ -725,7 +725,7 @@ sub _buildKeePassGUI {
     $w{hboxDbFile} = Gtk3::HBox->new(0, 8);
     $w{vboxMain}->pack_start($w{hboxDbFile}, 0, 0, 0);
 
-    $w{lblDbFile} = Gtk3::Label->new('Database file:');
+    $w{lblDbFile} = Gtk3::Label->new();
     $w{lblDbFile}->set_size_request($width, -1);
     $w{lblDbFile}->set_xalign(0);
     $w{lblDbFile}->set_markup(_t('<b>Database file:</b>'));
@@ -925,11 +925,14 @@ sub _updateUsage {
     } else {
         my $warn = '';
         # Only the static labels and the Yes/No values go through _t(); the
-        # paths, the version and $CLI stay as-is (they are not translatable).
-        # The markup tags must survive in the translations (set_markup parses
-        # them), same contract as the '<b>Master Password:</b>' labels above.
-        $capabilities  = _t('<b>Location</b>') . "\t\t$CLI  $$self{kpxc_cli}\n$warn";
-        $capabilities .= _t('<b>Version</b>') . "\t\t\t$$self{kpxc_version}\n";
+        # paths, the version and $CLI are not translatable, but they are
+        # dynamic values going into set_markup(), so they pass through __()
+        # to stay markup-safe (review pass, minor): a '<' or '&' inside a
+        # path must not break the markup.  The markup tags must survive in
+        # the translations (set_markup parses them), same contract as the
+        # '<b>Master Password:</b>' labels above.
+        $capabilities  = _t('<b>Location</b>') . "\t\t" . __($CLI) . '  ' . __($$self{kpxc_cli}) . "\n$warn";
+        $capabilities .= _t('<b>Version</b>') . "\t\t\t" . __($$self{kpxc_version}) . "\n";
         $capabilities .= _t('<b>Support key file</b>') . "\t" . ($$self{kpxc_keyfile} ? _t('Yes') : _t('No (update to latest version)')) . "\n";
         $capabilities .= _t('<b>Show protected</b>') . "\t" . ($$self{kpxc_show_protected} ? _t('Yes') : _t('No')) . "\n";
     }
