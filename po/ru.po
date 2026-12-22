@@ -470,6 +470,14 @@ msgstr ""
 "\n"
 "%s"
 
+#: lib/PACConfig.pm:863
+msgid ""
+"ERROR: Could not encrypt all secrets - configuration has not been "
+"exported. Please try again."
+msgstr ""
+"ОШИБКА: не удалось зашифровать все секреты - конфигурация не "
+"экспортирована. Пожалуйста, попробуйте ещё раз."
+
 #: lib/PACConfig.pm:976
 msgid "Traditional"
 msgstr "Классический"
@@ -597,6 +605,36 @@ msgstr ""
 "Если выбрано, использовать промежуточный SSH-хост для этого подключения.\n"
 "\n"
 "Альтернатива SSH-туннелированию для доступа к внутренним машинам через шлюз."
+
+#: lib/PACEdit.pm:954
+msgid ""
+"ERROR: Could not find the connection configuration - the command line was "
+"not generated."
+msgstr ""
+"ОШИБКА: не удалось найти конфигурацию подключения - командная строка не "
+"сформирована."
+
+#: lib/PACEdit.pm:956
+msgid ""
+"ERROR: Could not decrypt the connection secrets - the command line was not "
+"generated. Please try again."
+msgstr ""
+"ОШИБКА: не удалось расшифровать секреты подключения - командная строка не "
+"сформирована. Пожалуйста, попробуйте ещё раз."
+
+#: lib/PACEdit.pm:959 lib/PACEdit.pm:1034 lib/PACEdit.pm:1050
+msgid "ERROR: Could not get the command line. Please try again."
+msgstr ""
+"ОШИБКА: не удалось получить командную строку. Пожалуйста, попробуйте ещё "
+"раз."
+
+#: lib/PACEdit.pm:1007
+msgid ""
+"ERROR: Could not prepare the connection configuration - the command line "
+"was not generated. Please try again."
+msgstr ""
+"ОШИБКА: не удалось подготовить конфигурацию подключения - командная строка "
+"не сформирована. Пожалуйста, попробуйте ещё раз."
 
 #: lib/PACEdit.pm:463 lib/PACEdit.pm:479 lib/PACEdit.pm:1030
 #: lib/PACEdit.pm:1038
@@ -1764,6 +1802,23 @@ msgstr ""
 msgid "%s (v%s): Migrating config..."
 msgstr "%s (v%s): перенос конфигурации..."
 
+#: lib/PACMain.pm:4618
+#, perl-format
+msgid "%s (v%s) : Saving configuration"
+msgstr "%s (v%s) : сохранение конфигурации"
+
+#: lib/PACMain.pm:4619
+msgid "Encrypting connection secrets..."
+msgstr "Шифрование секретов подключения..."
+
+#: lib/PACMain.pm:4651
+msgid ""
+"ERROR: Could not encrypt all secrets - the configuration was NOT saved. "
+"Please try again."
+msgstr ""
+"ОШИБКА: не удалось зашифровать все секреты - конфигурация НЕ сохранена. "
+"Пожалуйста, попробуйте ещё раз."
+
 #: lib/PACMain.pm:4652
 #, perl-format
 msgid "%s (v%s): Checking config..."
@@ -2106,6 +2161,14 @@ msgstr "Подстановка во время выполнения (<ASK:change
 #: lib/PACMain.pm:6152
 msgid " <b><span foreground=\"orange\">EXPECT</span></b> entries: "
 msgstr " <b><span foreground=\"orange\">EXPECT</span></b> записи: "
+
+#: lib/PACMain.pm:6190
+msgid ""
+"ERROR: Could not encrypt all secrets - nothing has been exported. Please "
+"try again."
+msgstr ""
+"ОШИБКА: не удалось зашифровать все секреты - ничего не экспортировано. "
+"Пожалуйста, попробуйте ещё раз."
 
 #: lib/PACMain.pm:6276
 msgid "Remove strings checked 'Hide' from the 'Expect' configuration"
@@ -2465,6 +2528,10 @@ msgstr "Вы уверены, что хотите ЗАКРЫТЬ <b>каждый<
 #: lib/PACPCC.pm:908
 msgid "Are you sure you want to CLOSE <b>every</b> terminal?"
 msgstr "Вы уверены, что хотите ЗАКРЫТЬ <b>каждый</b> терминал?"
+
+#: lib/PACPCC.pm:991
+msgid "The PCC text could not be saved; see the log for details."
+msgstr "Не удалось сохранить текст PCC; подробности смотрите в журнале."
 
 #: lib/PACPipe.pm:114
 msgid "Pipe output"
@@ -2999,6 +3066,15 @@ msgstr "ОШИБКА: невозможно открыть файл «%s» для
 #, perl-format
 msgid "%s (v.%s) Choose a text file to Import"
 msgstr "%s (v.%s) Выберите текстовый файл для импорта"
+
+#: lib/PACScripts.pm:1102
+#, perl-format
+msgid ""
+"ERROR: Invalid script name '%s': only letters, digits, '_' and '-' are "
+"allowed (no path separators)"
+msgstr ""
+"ОШИБКА: недопустимое имя скрипта «%s»: разрешены только буквы, цифры, '_' "
+"и '-' (без разделителей пути)"
 
 #: lib/PACScripts.pm:1131
 #, perl-format
