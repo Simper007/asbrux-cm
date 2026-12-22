@@ -731,7 +731,7 @@ sub _buildKeePassGUI {
     $w{lblDbFile}->set_markup(_t('<b>Database file:</b>'));
     $w{hboxDbFile}->pack_start($w{lblDbFile}, 0, 0, 0);
 
-    $w{fcbKeePassFile} = Gtk3::FileChooserButton->new('Select KeePass database', 'GTK_FILE_CHOOSER_ACTION_OPEN');
+    $w{fcbKeePassFile} = Gtk3::FileChooserButton->new(_t('Select KeePass database'), 'GTK_FILE_CHOOSER_ACTION_OPEN');
     $w{fcbKeePassFile}->set_show_hidden(0);
     $w{hboxDbFile}->pack_start($w{fcbKeePassFile}, 1, 1, 0);
 
@@ -751,7 +751,7 @@ sub _buildKeePassGUI {
 
     $w{entryKeePassPassword} = Gtk3::Entry->new();
     $w{entryKeePassPassword}->set_visibility(0);
-    $w{entryKeePassPassword}->set_placeholder_text('Enter master password');
+    $w{entryKeePassPassword}->set_placeholder_text(_t('Enter master password'));
     $w{hboxPassword}->pack_start($w{entryKeePassPassword}, 1, 1, 0);
 
     # Key file selection row
@@ -764,7 +764,7 @@ sub _buildKeePassGUI {
     $w{lblKeyFile}->set_xalign(0);
     $w{hboxKeyFile}->pack_start($w{lblKeyFile}, 0, 0, 0);
 
-    $w{fcbKeePassKeyFile} = Gtk3::FileChooserButton->new('Select key file (optional)', 'GTK_FILE_CHOOSER_ACTION_OPEN');
+    $w{fcbKeePassKeyFile} = Gtk3::FileChooserButton->new(_t('Select key file (optional)'), 'GTK_FILE_CHOOSER_ACTION_OPEN');
     $w{fcbKeePassKeyFile}->set_show_hidden(0);
     $w{hboxKeyFile}->pack_start($w{fcbKeePassKeyFile}, 1, 1, 0);
 
@@ -794,7 +794,7 @@ sub _buildKeePassGUI {
     $w{lblCliBinary}->set_tooltip_text(_t("Specify the keepassxc-cli binary file to use.\nIf not specified, the system wide keepassxc-cli will be used."));
     $w{hboxCliBinary}->pack_start($w{lblCliBinary}, 0, 0, 0);
 
-    $w{fcbCliFile} = Gtk3::FileChooserButton->new('Select keepassxc-cli binary (optional)', 'GTK_FILE_CHOOSER_ACTION_OPEN');
+    $w{fcbCliFile} = Gtk3::FileChooserButton->new(_t('Select keepassxc-cli binary (optional)'), 'GTK_FILE_CHOOSER_ACTION_OPEN');
     $w{fcbCliFile}->set_show_hidden(0);
     $w{hboxCliBinary}->pack_start($w{fcbCliFile}, 1, 1, 0);
 
@@ -921,13 +921,17 @@ sub _updateUsage {
         print "DEBUG:KEEPASS: Update usage\n";
     }
     if ($$self{disable_keepassxc}) {
-        $capabilities = "<span color='red'><b>keepassxc-cli</b> Not installed, choose a working keepassxc-cli or AppImage</span>";
+        $capabilities = _t("<span color='red'><b>keepassxc-cli</b> Not installed, choose a working keepassxc-cli or AppImage</span>");
     } else {
         my $warn = '';
-        $capabilities  = "<b>Location</b>\t\t$CLI  $$self{kpxc_cli}\n$warn";
-        $capabilities .= "<b>Version</b>\t\t\t$$self{kpxc_version}\n";
-        $capabilities .= "<b>Support key file</b>\t" . ($$self{kpxc_keyfile} ? "Yes" : "No (update to latest version)") . "\n";
-        $capabilities .= "<b>Show protected</b>\t" . ($$self{kpxc_show_protected} ? "Yes" : "No") . "\n";
+        # Only the static labels and the Yes/No values go through _t(); the
+        # paths, the version and $CLI stay as-is (they are not translatable).
+        # The markup tags must survive in the translations (set_markup parses
+        # them), same contract as the '<b>Master Password:</b>' labels above.
+        $capabilities  = _t('<b>Location</b>') . "\t\t$CLI  $$self{kpxc_cli}\n$warn";
+        $capabilities .= _t('<b>Version</b>') . "\t\t\t$$self{kpxc_version}\n";
+        $capabilities .= _t('<b>Support key file</b>') . "\t" . ($$self{kpxc_keyfile} ? _t('Yes') : _t('No (update to latest version)')) . "\n";
+        $capabilities .= _t('<b>Show protected</b>') . "\t" . ($$self{kpxc_show_protected} ? _t('Yes') : _t('No')) . "\n";
     }
     if ($uncheck) {
         # Remove checkbox if there is not an available keepassxc-cli

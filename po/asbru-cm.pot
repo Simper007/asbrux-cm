@@ -676,6 +676,10 @@ msgstr ""
 msgid "<b>Database file:</b>"
 msgstr ""
 
+#: lib/PACKeePass.pm:734
+msgid "Select KeePass database"
+msgstr ""
+
 #: lib/PACKeePass.pm:700 lib/PACKeePass.pm:733 lib/PACKeePass.pm:763
 msgid "Clear"
 msgstr ""
@@ -688,8 +692,16 @@ msgstr ""
 msgid "<b>Master Password:</b>"
 msgstr ""
 
+#: lib/PACKeePass.pm:754
+msgid "Enter master password"
+msgstr ""
+
 #: lib/PACKeePass.pm:724
 msgid "<b>Key file:</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:767
+msgid "Select key file (optional)"
 msgstr ""
 
 #: lib/PACKeePass.pm:734
@@ -698,6 +710,10 @@ msgstr ""
 
 #: lib/PACKeePass.pm:753
 msgid "<b>CLI Binary:</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:797
+msgid "Select keepassxc-cli binary (optional)"
 msgstr ""
 
 #: lib/PACKeePass.pm:756
@@ -712,6 +728,32 @@ msgstr ""
 
 #: lib/PACKeePass.pm:795
 msgid "<b>Information about <i>keepassxc-cli</i> currently in use:</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:924
+msgid ""
+"<span color='red'><b>keepassxc-cli</b> Not installed, choose a working "
+"keepassxc-cli or AppImage</span>"
+msgstr ""
+
+#: lib/PACKeePass.pm:931
+msgid "<b>Location</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:932
+msgid "<b>Version</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:933
+msgid "<b>Support key file</b>"
+msgstr ""
+
+#: lib/PACKeePass.pm:933
+msgid "No (update to latest version)"
+msgstr ""
+
+#: lib/PACKeePass.pm:934
+msgid "<b>Show protected</b>"
 msgstr ""
 
 #: lib/PACKeePass.pm:972
