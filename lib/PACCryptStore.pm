@@ -34,6 +34,9 @@ package PACCryptStore;
 #             connection (or the defaults) on demand and clear the markers;
 #   - save:   cipher_pending() encrypts ONLY the fields that are not marked
 #             (plaintext entered by the user, imported values, bulk edits);
+#             a field whose encryption fails keeps its value, stays pending
+#             and is counted (cipher_error_count()) so callers can cancel
+#             the write instead of storing plaintext;
 #             then the write sequence is
 #                 cipher_pending($cfg) -> strip($cfg) -> write -> mark_all($cfg)
 #             (strip() removes the markers so nothing leaks to disk; the
@@ -100,6 +103,7 @@ our @EXPORT_OK = qw(
     mark_env
     pending_count
     cipher_pending
+    cipher_error_count
     strip
     decrypt_env
     decrypt_defaults
@@ -113,6 +117,15 @@ our @EXPORT_OK = qw(
 # a compatibility no-op in PACCryptoCompat (salts are random and per-field),
 # but the call is kept so both paths configure the cipher object identically.
 my $CIPHER;
+
+# Failure counter of the most recent cipher_pending() call: how many secret
+# fields could not be encrypted (their _encrypt() returned undef).  Each
+# cipher_pending() call is an independent attempt and resets the counter on
+# entry; cipher_error_count() reports the outcome of that attempt, so a
+# caller can cancel a write instead of putting plaintext on disk.
+# Assumption: one cipher_pending() runs per attempt - a nested call would
+# reset the counter (full reentrancy support is a separate follow-up).
+my $CIPHER_ERRORS = 0;
 
 sub _cipher {
     return $CIPHER if $CIPHER;
@@ -422,6 +435,10 @@ sub _env_pending_count {
 
 sub cipher_pending {
     my ($cfg, %opt) = @_;
+
+    # This call is a fresh attempt: start from a clean failure count.
+    $CIPHER_ERRORS = 0;
+
     return 0 unless ref $cfg eq 'HASH';
 
     my $progress = $opt{progress};
@@ -448,6 +465,8 @@ sub cipher_pending {
                     $kp->{password} = $out;
                     _set_marker_at($d, '_crypt', 'keepass password');
                     $on_cipher->();
+                } else {
+                    $CIPHER_ERRORS++;
                 }
             }
         }
@@ -465,6 +484,8 @@ sub cipher_pending {
                     $h->{value} = $out;
                     _set_marker_at($d, '_crypt', 'global variables', $var);
                     $on_cipher->();
+                } else {
+                    $CIPHER_ERRORS++;
                 }
             }
         }
@@ -493,6 +514,15 @@ sub cipher_pending {
     return $done;
 }
 
+# Number of secret fields whose encryption failed during the most recent
+# cipher_pending() call (the counter resets on every call's entry).  0 means
+# every pending field was encrypted; a non-zero count means those fields are
+# still plaintext, so callers must NOT write the configuration to disk yet -
+# a retry re-encrypts them (failed fields stay pending by design).
+sub cipher_error_count {
+    return $CIPHER_ERRORS;
+}
+
 sub _cipher_env {
     my ($env, $cipher, $on_cipher) = @_;
 
@@ -510,7 +540,12 @@ sub _cipher_field {
     my $v = $record->{$field};
     return 0 unless _needs_cipher(_marker_at($record, '_crypt', $field), $v);
     my $out = _encrypt($v, $cipher);
-    return 0 unless defined $out;
+    if (!defined $out) {
+        # Keep the current value and set no marker: the field stays pending,
+        # so the next attempt retries it (retry-safe by construction).
+        $CIPHER_ERRORS++;
+        return 0;
+    }
     $record->{$field} = $out;
     _set_marker_at($record, '_crypt', $field);
     $on_cipher->() if $on_cipher;
@@ -531,7 +566,10 @@ sub _cipher_indexed {
         next unless _needs_cipher(_marker_at($env, '_crypt', $arr_key, $i),
                                   $h->{$field});
         my $out = _encrypt($h->{$field}, $cipher);
-        next unless defined $out;
+        if (!defined $out) {
+            $CIPHER_ERRORS++;
+            next;
+        }
         $h->{$field} = $out;
         _set_marker_at($env, '_crypt', $arr_key, $i);
         $on_cipher->() if $on_cipher;
