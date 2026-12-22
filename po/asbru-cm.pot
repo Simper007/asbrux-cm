@@ -431,6 +431,10 @@ msgid ""
 "%s"
 msgstr ""
 
+#: lib/PACConfig.pm:863
+msgid "ERROR: Could not encrypt all secrets - configuration has not been exported. Please try again."
+msgstr ""
+
 #: lib/PACConfig.pm:976
 msgid "Traditional"
 msgstr ""
@@ -546,6 +550,22 @@ msgid ""
 "If selected, use a SSH jump host for this connection.\n"
 "\n"
 "An alternative to SSH tunneling to access internal machines through gateway."
+msgstr ""
+
+#: lib/PACEdit.pm:954
+msgid "ERROR: Could not find the connection configuration - the command line was not generated."
+msgstr ""
+
+#: lib/PACEdit.pm:956
+msgid "ERROR: Could not decrypt the connection secrets - the command line was not generated. Please try again."
+msgstr ""
+
+#: lib/PACEdit.pm:959 lib/PACEdit.pm:1034 lib/PACEdit.pm:1050
+msgid "ERROR: Could not get the command line. Please try again."
+msgstr ""
+
+#: lib/PACEdit.pm:1007
+msgid "ERROR: Could not prepare the connection configuration - the command line was not generated. Please try again."
 msgstr ""
 
 #: lib/PACEdit.pm:463 lib/PACEdit.pm:479 lib/PACEdit.pm:1030
@@ -1618,6 +1638,19 @@ msgstr ""
 msgid "%s (v%s): Migrating config..."
 msgstr ""
 
+#: lib/PACMain.pm:4618
+#, perl-format
+msgid "%s (v%s) : Saving configuration"
+msgstr ""
+
+#: lib/PACMain.pm:4619
+msgid "Encrypting connection secrets..."
+msgstr ""
+
+#: lib/PACMain.pm:4651
+msgid "ERROR: Could not encrypt all secrets - the configuration was NOT saved. Please try again."
+msgstr ""
+
 #: lib/PACMain.pm:4652
 #, perl-format
 msgid "%s (v%s): Checking config..."
@@ -1875,6 +1908,10 @@ msgstr ""
 
 #: lib/PACMain.pm:6152
 msgid " <b><span foreground=\"orange\">EXPECT</span></b> entries: "
+msgstr ""
+
+#: lib/PACMain.pm:6190
+msgid "ERROR: Could not encrypt all secrets - nothing has been exported. Please try again."
 msgstr ""
 
 #: lib/PACMain.pm:6276
@@ -2201,6 +2238,10 @@ msgstr ""
 
 #: lib/PACPCC.pm:908
 msgid "Are you sure you want to CLOSE <b>every</b> terminal?"
+msgstr ""
+
+#: lib/PACPCC.pm:991
+msgid "The PCC text could not be saved; see the log for details."
 msgstr ""
 
 #: lib/PACPipe.pm:114
@@ -2680,6 +2721,11 @@ msgstr ""
 #: lib/PACScripts.pm:1100
 #, perl-format
 msgid "%s (v.%s) Choose a text file to Import"
+msgstr ""
+
+#: lib/PACScripts.pm:1102
+#, perl-format
+msgid "ERROR: Invalid script name '%s': only letters, digits, '_' and '-' are allowed (no path separators)"
 msgstr ""
 
 #: lib/PACScripts.pm:1131
