@@ -226,8 +226,10 @@ like($edit_getcmd, qr/chmod\(0600, \$path\)/,
     'the temp snapshot is owner-only (0600)');
 like($edit_getcmd, qr/lib\/asbru_conn", \$path,/,
     'asbru_conn is spawned on the temp snapshot path');
-like($edit_getcmd, qr/unlink \$path if defined \$path;/,
+like($edit_getcmd, qr/defined \$path && !unlink \$path/,
     'the temp snapshot is removed after the synchronous run');
+like($edit_getcmd, qr/\$ccode != 0/,
+    'a non-zero asbru_conn exit code fails closed (generic error, not empty info)');
 unlike($edit_getcmd, qr/asbru\.nfreeze/,
     'the GetCMD path no longer references the raw on-disk cfg');
 

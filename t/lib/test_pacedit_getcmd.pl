@@ -58,7 +58,8 @@ my @WMESSAGES;    # { msg, class } in call order
 my @RUNS;         # argv lists in call order
 my @SNAPSHOTS;    # snapshots read back from the temp file, in call order
 my @SNAP_MODES;   # st_mode of the temp file, captured while it still exists
-my $RUN_MODE = 'ok';
+my $RUN_MODE = 'ok';       # 'ok' | 'die' | 'fail-ccode'
+my $NSTORE_MODE = 'ok';    # 'ok' | 'partial-die'
 
 {
     no warnings qw(redefine once);
@@ -74,11 +75,29 @@ my $RUN_MODE = 'ok';
         my $path = $args->{argv}[2];
         my @st = stat($path);
         push @SNAP_MODES, defined $st[2] ? $st[2] & 07777 : -1;
+        # fail-ccode: asbru_conn ran but exited non-zero with stderr - the
+        # handler must surface a generic error, not an empty info box.
+        if ($RUN_MODE eq 'fail-ccode') {
+            return ("", "stub asbru_conn: Unable to find entry\n", 1);
+        }
         open my $fh, '<', $path or die "cannot open snapshot $path: $!";
         my $snap = fd_retrieve($fh);
         close $fh;
         push @SNAPSHOTS, $snap;
         return ("COMMAND-LINE-FOR-$args->{argv}[3]", '', 0);
+    };
+    # nstore is imported from Storable into PACEdit; stub it so a mid-store
+    # failure (partial plaintext on disk) can be exercised without a real
+    # Storable failure. 'ok' delegates to the real nstore.
+    *PACEdit::nstore = sub {
+        my ($snap, $path) = @_;
+        if ($NSTORE_MODE eq 'partial-die') {
+            open my $fh, '>>', $path or die "cannot open $path: $!";
+            print $fh 'partial-plaintext';
+            close $fh;
+            die "stub nstore: died mid-store\n";
+        }
+        return Storable::nstore($snap, $path);
     };
 }
 
@@ -152,6 +171,7 @@ sub editor_for {
 sub reset_captures {
     @WMESSAGES = (); @RUNS = (); @SNAPSHOTS = (); @SNAP_MODES = ();
     $RUN_MODE = 'ok';
+    $NSTORE_MODE = 'ok';
 }
 
 # Entries left in $CFG_DIR/tmp (the directory may not exist yet).
@@ -370,5 +390,58 @@ like($RUNS[1][2], qr/getcmd_/, 'unique: second temp name');
 isnt($RUNS[0][2], $RUNS[1][2], 'unique: two different temp names');
 ok(!-e $RUNS[0][2] && !-e $RUNS[1][2], 'unique: both temp snapshots removed');
 is(scalar tmp_entries(), 0, 'unique: nothing left in $CFG_DIR/tmp');
+
+# ---------------------------------------------------------------------------
+# 8. asbru_conn exits non-zero: generic error (not an empty info box), its
+#    stderr only on STDERR, temp snapshot still removed
+# ---------------------------------------------------------------------------
+
+reset_captures();
+$RUN_MODE = 'fail-ccode';
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    is(editor_for(base_cfg('uuid-ccode'), 'uuid-ccode')->_getCommandLine(), 1,
+        'non-zero exit: handler returns 1');
+}
+is(scalar @RUNS, 1, 'non-zero exit: asbru_conn was spawned');
+my $cc_path = $RUNS[0][2];
+ok(defined $cc_path && !-e $cc_path,
+    'non-zero exit: temp snapshot removed after the failed run');
+is(scalar tmp_entries(), 0, 'non-zero exit: no temp file left in $CFG_DIR/tmp');
+is(scalar @WMESSAGES, 1, 'non-zero exit: one user message');
+is($WMESSAGES[0]{class}, 'w-error', 'non-zero exit: error class (not empty info)');
+like($WMESSAGES[0]{msg}, qr/Could not get the command line/,
+    'non-zero exit: generic user message');
+like($stderr, qr/ERROR: Get Command line: asbru_conn exited with code 1/,
+    'non-zero exit: exit code logged to STDERR');
+like($stderr, qr/Unable to find entry/,
+    'non-zero exit: asbru_conn stderr logged to STDERR');
+unlike($WMESSAGES[0]{msg}, qr/Unable to find entry/,
+    'non-zero exit: asbru_conn stderr NOT leaked into the user dialog');
+
+# ---------------------------------------------------------------------------
+# 9. partial temp write (nstore dies mid-store): the half-written plaintext
+#    snapshot is removed, nothing spawned, generic error
+# ---------------------------------------------------------------------------
+
+reset_captures();
+$NSTORE_MODE = 'partial-die';
+$stderr = '';
+{
+    local *STDERR;
+    open STDERR, '>', \$stderr or die "cannot redirect STDERR: $!";
+    is(editor_for(base_cfg('uuid-partial'), 'uuid-partial')->_getCommandLine(), 1,
+        'partial write: handler returns 1');
+}
+is(scalar @RUNS, 0, 'partial write: asbru_conn NOT spawned');
+is(scalar tmp_entries(), 0, 'partial write: partial temp file removed');
+is(scalar @WMESSAGES, 1, 'partial write: one user message');
+is($WMESSAGES[0]{class}, 'w-error', 'partial write: error class');
+like($WMESSAGES[0]{msg}, qr/Could not prepare the connection configuration/,
+    'partial write: generic user message');
+like($stderr, qr/ERROR: Get Command line: cannot write temp cfg/,
+    'partial write: details only on STDERR');
 
 done_testing();

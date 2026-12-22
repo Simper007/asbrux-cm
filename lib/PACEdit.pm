@@ -959,7 +959,11 @@ sub _getCommandLine {
         my $err = $@;
         chomp $err;
         print STDERR "ERROR: Get Command line: cannot write temp cfg: $err\n";
-        unlink $path if defined $path;
+        # tempfile() already created the file, so a defined $path means there
+        # is something to remove; say so loudly if it survives (plaintext).
+        if (defined $path && !unlink $path) {
+            warn "WARN: Get Command line: could not remove temp cfg '$path': $!\n";
+        }
         _wMessage($$self{_WINDOWEDIT},
             _t('ERROR: Could not prepare the connection configuration - the command line was not generated. Please try again.'),
             1, 1, 'w-error');
@@ -978,8 +982,11 @@ sub _getCommandLine {
     my $run_exc = $@;
 
     # run_cmd is synchronous, so asbru_conn has exited and the plaintext temp
-    # file can be removed before anything is shown.
-    unlink $path if defined $path;
+    # file can be removed before anything is shown. If the unlink fails the
+    # snapshot (plaintext secrets) would linger on disk - warn loudly.
+    if (defined $path && !unlink $path) {
+        warn "WARN: Get Command line: could not remove temp snapshot '$path': $!\n";
+    }
 
     if (!$run_ok) {
         chomp $run_exc;
@@ -990,7 +997,23 @@ sub _getCommandLine {
         return 1;
     }
 
-    _wMessage($$self{_WINDOWEDIT}, $cmd // $cerr, 1, 1, 'w-info');
+    # run_cmd() does not die when the child fails; it returns its exit status.
+    # A non-zero code means asbru_conn could not build the command line (e.g.
+    # 'Unable to find entry'). Show the generic error rather than an empty or
+    # ciphertext-risk info box, and keep asbru_conn's stderr - which can carry
+    # connection details - on STDERR only, never in the user dialog.
+    if (!defined $ccode || $ccode != 0) {
+        my $why = (defined $cerr && length $cerr) ? $cerr : 'no stderr from asbru_conn';
+        chomp $why;
+        print STDERR "ERROR: Get Command line: asbru_conn exited with code "
+            . (defined $ccode ? $ccode : 'undef') . ": $why\n";
+        _wMessage($$self{_WINDOWEDIT},
+            _t('ERROR: Could not get the command line. Please try again.'),
+            1, 1, 'w-error');
+        return 1;
+    }
+
+    _wMessage($$self{_WINDOWEDIT}, $cmd // '', 1, 1, 'w-info');
     return 1;
 }
 
