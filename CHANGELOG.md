@@ -1,50 +1,28 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 - 2026-12-22
+
+A performance, reliability and security update on top of 1.0.0: secrets are
+decrypted on demand so large profiles load and save fast, configuration saves
+are atomic and cancellable, and the default profile directory is split away
+from upstream asbru-cm.
+
+### 📁 Configuration directory split
 
 - Default configuration directory is now `~/.config/asbrux-cm`, so the fork no
   longer shares `~/.config/asbru` with upstream asbru-cm. On first start with a
   pre-split profile the app offers to copy it into the new directory (the old
   directory is never moved, modified or deleted); `--fresh-profile` (or
   `ASBRU_MIGRATE=0`) skips the prompt. `ASBRU_CFG`, `--config-dir`, the `PAC*`
-  names and the gettext domain `asbru-cm` are unchanged.
-- RDP method tabs (xfreerdp and rdesktop) now pre-fill a default disk
-  redirect in the editor: the `~/RDP` folder, shared under the current user
-  name (truncated to 8 characters, the RDP share-name limit). The folder is
-  created on first open (mode 0700); an explicit redirect saved in the
-  connection always takes precedence, and the default record can be deleted
-  per connection (it reappears the next time the editor opens).
-- Fixed the rdesktop option parser dropping `-r disk:` records whose quoted
-  path contains a dash (e.g. `/home/john-doe/RDP`): such tokens are now
-  extracted before the generic tokenizer splits them.
-- `asbru_conn` now sets `NO_AT_BRIDGE=1` before GTK initialises, so a broken
-  session accessibility bus no longer prints `dbind-WARNING ... Couldn't
-  connect to accessibility bus` into the terminal on every connection. An
-  explicit `NO_AT_BRIDGE` in the environment still wins, and the spawned
-  connection command receives the original value.
-- `PACUtils::run_cmd()` no longer deadlocks on children that fill the stderr
-  pipe: stdout and stderr are drained concurrently (`IO::Select`), stdin is
-  written in non-blocking chunks and `SIGPIPE` from an early-exiting child is
-  ignored. An optional `timeout` (SIGTERM → grace → SIGKILL, exit code 124)
-  and a 10 MiB per-stream output cap were added; the default stays unlimited
-  so long-lived callers (`ssh -f` tunnels, interactive sessions) are not cut.
-  Children killed by a signal now report 128+signo instead of 0.
-- Session log file names are validated against path traversal: the
-  substituted `session log pattern` goes through
-  `PACUtils::_sessionLogPath()` (PACSafe name check), so a crafted pattern
-  or connection name can no longer write outside the configured logs
-  folder, and the "New script" name is validated with
-  `PACSafe::valid_script_name()` before the `.pl` file is created (BUG-06,
-  BUG-07).
-- The "invalid script name" error dialog escapes the rejected name before
-  rendering it as markup, so a crafted name can no longer distort the
-  dialog (review follow-up on the BUG-07 wiring).
-- The Power Cluster Controller text (`asbru.pcc`) is now saved through a
-  checked, atomic write (temp file + rename, mode 0600): a failing save no
-  longer silently loses the text — the reason goes to the log and a dialog
-  informs the user. Loading an unreadable PCC file reports the problem
-  instead of starting from an empty buffer, and the language combo is
-  checked before its value is read (BUG-08, BUG-10).
+  names and the gettext domain `asbru-cm` are unchanged. The TLS certificate
+  store, the security configuration, the encryption migration and the
+  `asbru2pac`/`pac2asbru` tools all honour `ASBRU_CFG` again.
+- The interactive migration copy is hardened against partial and misplaced
+  copies, only names a leftover tree that actually exists, and the Compact
+  migration auto-save keeps the session clean.
+
+### ⚡ Performance
+
 - Startup and saving are much faster on large profiles: configuration
   secrets are now decrypted on demand - only the connection or preference
   page a screen actually shows - instead of running one PBKDF2-100k call
@@ -57,6 +35,108 @@
   restores the old eager behaviour. A secret that cannot be decrypted is
   now kept as ciphertext with an `ERROR:` log line instead of being
   silently wiped to an empty value.
+- Config load, save and export stages report millisecond-precision `DIAG`
+  timings, and a headless crypto benchmark is available behind
+  `ASBRU_BENCH` for tuning.
+
+### 🛡️ Security hardening
+
+- New `PACSafe` primitives back the hardening below; the launcher no longer
+  shell-interpolates its arguments and configuration directories are created
+  mode 0700.
+- The KeePass master password stays out of `%ENV`, and `keepassxc-cli` is
+  spawned with argv lists.
+- The legacy dumper configuration is loaded inside a `Safe` compartment with
+  a size cap, operator denies and an eval timeout.
+- The session command file is created atomically and owner-only (BUG-01);
+  keyring passwords are never written to predictable `/tmp` temp files, and
+  scripts receive plaintext secrets through `$COMMON{cfg}`/`$COMMON{subst}`
+  instead of the environment.
+- Session log file names are validated against path traversal: the
+  substituted `session log pattern` goes through
+  `PACUtils::_sessionLogPath()` (PACSafe name check), so a crafted pattern
+  or connection name can no longer write outside the configured logs
+  folder, and the "New script" name is validated with
+  `PACSafe::valid_script_name()` before the `.pl` file is created (BUG-06,
+  BUG-07). The "invalid script name" error dialog escapes the rejected name
+  before rendering it as markup, so a crafted name can no longer distort the
+  dialog.
+
+### 🧱 Reliability
+
+- Command substitution no longer hangs the GUI or the connection:
+  substitution loops are bounded, token matching is fixed, and the
+  `_wEnterValue` option lists work again (a crafted pattern could spin
+  forever before).
+- Configuration saves are atomic and run on a copy, so a failed save can
+  never corrupt or truncate the live config. A save is cancelled when
+  secret encryption fails, re-entrant saves are skipped, mid-save changes
+  are persisted with a bounded re-run, and a failed pass is not re-run as
+  if it succeeded. Whole-config and single-node export run entirely on a
+  private decrypted copy and never touch the live config.
+- The connection editor's "Get Command line" works on a decrypted private
+  snapshot, cleans up its temp file and reports failures instead of showing
+  wrong output.
+- The Save button state is synced at startup (READ ONLY / auto save /
+  manual) and the auto-save startup guards are hardened.
+- The Power Cluster Controller text (`asbru.pcc`) is now saved through a
+  checked, atomic write (temp file + rename, mode 0600): a failing save no
+  longer silently loses the text — the reason goes to the log and a dialog
+  informs the user. Loading an unreadable PCC file reports the problem
+  instead of starting from an empty buffer, and the language combo is
+  checked before its value is read (BUG-08, BUG-10).
+- A cancelled Wake-on-LAN dialog no longer clears the unsaved-changes flag.
+
+### 🖥️ Connections and terminal
+
+- RDP method tabs (xfreerdp and rdesktop) now pre-fill a default disk
+  redirect in the editor: the `~/RDP` folder, shared under the current user
+  name (truncated to 8 characters, the RDP share-name limit). The folder is
+  created on first open (mode 0700); an explicit redirect saved in the
+  connection always takes precedence, and the default record can be deleted
+  per connection (it reappears the next time the editor opens).
+- Fixed the rdesktop option parser dropping `-r disk:` records whose quoted
+  path contains a dash (e.g. `/home/john-doe/RDP`): such tokens are now
+  extracted before the generic tokenizer splits them.
+- When the `xfreerdp` client is missing, the editor suggests FreeRDP 3.x;
+  the README recommends it for RDP connections too.
+- `PACUtils::run_cmd()` no longer deadlocks on children that fill the stderr
+  pipe: stdout and stderr are drained concurrently (`IO::Select`), stdin is
+  written in non-blocking chunks and `SIGPIPE` from an early-exiting child is
+  ignored. An optional `timeout` (SIGTERM → grace → SIGKILL, exit code 124)
+  and a 10 MiB per-stream output cap were added; the default stays unlimited
+  so long-lived callers (`ssh -f` tunnels, interactive sessions) are not cut.
+  Children killed by a signal now report 128+signo instead of 0.
+- `asbru_conn` now sets `NO_AT_BRIDGE=1` before GTK initialises, so a broken
+  session accessibility bus no longer prints `dbind-WARNING ... Couldn't
+  connect to accessibility bus` into the terminal on every connection. An
+  explicit `NO_AT_BRIDGE` in the environment still wins, and the spawned
+  connection command receives the original value.
+
+### 🎨 Themes
+
+- The follow-system theme now applies dark only when the GTK theme actually
+  provides a dark variant - at startup and when switching back to `default`
+  at runtime; theme detection exposes and caches `dark_capable`.
+- The tree theme CSS provider is replaced instead of stacked, so repeated
+  theme switches no longer accumulate providers on the style context.
+- `asbru-dark` polish: disabled+checked toggles stay recessed, and the
+  focus, disabled and trough states were fixed.
+
+### 📦 Packaging
+
+- RPM builds pin the gzip payload and the legacy fmt4 header so one package
+  installs on ALT 10/11 and el7-era rpm readers; scriptlets are POSIX-sh
+  safe, and the CI fails the build when the payload/header contract is
+  violated.
+- The AppImage bundles `Locale::gettext` so translations load, passes
+  `XAUTHORITY` to child processes, and follows the configured theme.
+
+### 🌍 Localization
+
+- Refreshed the translation template and the Russian catalog for this
+  release's user-visible strings; the KeePass settings tab is fully
+  translated and its dynamic capability values are markup-escaped.
 
 ## 1.0.0 - 2026-12-19
 

@@ -1,3 +1,45 @@
+asbrux-cm (1.0.1-1) unstable; urgency=medium
+
+  * Configuration directory split: the default profile directory is now
+    ~/.config/asbrux-cm, so the fork no longer shares ~/.config/asbru
+    with upstream asbru-cm; on first start with a pre-split profile the
+    app offers an interactive copy migration (the old directory is never
+    moved or modified); --fresh-profile / ASBRU_MIGRATE=0 skips the prompt.
+  * Performance: secrets are decrypted on demand (lazy-crypt store), so
+    startup and saving are much faster on large profiles; the on-disk
+    format is unchanged and ASBRU_LAZY_DECRYPT=0 restores eager mode.
+    Saving shows a progress dialog when bulk-encrypting many secrets and
+    cancels the write when encryption fails.
+  * Reliability: fixed the substitution infinite loop and regex injection
+    that could hang the GUI; configuration saves are atomic, run on a
+    copy and are no longer re-entrant; a failed save pass is not re-run
+    as if it succeeded.
+  * Security hardening: KeePassXC master password out of %ENV and
+    argv-list spawning; legacy dumper loading confined in a Safe
+    compartment with a size limit and timeout; session command file
+    created atomically owner-only; keyring passwords never written to
+    predictable temp files; config directories created 0700; shell
+    interpolation removed from the launcher.
+  * RDP: the editor pre-fills a default ~/RDP disk redirect (xfreerdp
+    and rdesktop); fixed rdesktop dropping -r disk: records whose path
+    contains a dash.
+  * Terminal: run_cmd() no longer deadlocks on children that fill the
+    stderr pipe; optional timeout and output cap; session log patterns
+    and new script names validated against path traversal; NO_AT_BRIDGE
+    set before GTK init to silence broken accessibility buses.
+  * The Power Cluster Controller text is saved atomically with failure
+    reporting.
+  * Packaging: RPM builds pin the gzip payload and the legacy fmt4
+    header so one package installs on ALT 10/11 and el7-era rpm; the CI
+    enforces both contracts. The AppImage bundles Locale::gettext,
+    passes XAUTHORITY to children and follows the configured theme.
+  * Themes: follow-system applies dark only when the GTK theme is dark
+    capable; the tree theme CSS provider is replaced instead of stacked.
+  * i18n: refreshed the pot and the Russian catalog for this release's
+    user-visible strings; the KeePass settings tab is fully translated.
+
+ -- Artem Naumov <simper@outlook.com>  Tue, 22 Dec 2026 12:00:00 +0000
+
 asbrux-cm (1.0.0-1) unstable; urgency=medium
 
   * First release of AsbruX Connection Manager, an independent fork of
