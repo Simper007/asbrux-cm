@@ -1014,6 +1014,16 @@ sub _updateGUIPreferences {
     # $$self{_CFG} rather than $cfg: this method is also called with a
     # temporary defaults-only cfg (see checkCFG), and the KeePass/GV widgets
     # below are fed from $$self{_CFG} anyway.
+    #
+    # Trade-off (crypt review #7): decrypting in place leaves plaintext secrets
+    # in the live _CFG while the preferences window is open. That is deliberate -
+    # the KeePass/GV widgets are fed straight from _CFG (the sudo widget from
+    # $cfg, normally the same hash), so serving them from a decrypted copy
+    # instead would mean rewiring every widget (a larger, GUI-regression-prone
+    # change; kept as a follow-up idea, NOT done here). The
+    # _updating_gui_preferences guard above prevents recursion. Order matters:
+    # _initGUI() runs decrypt_defaults() BEFORE PACKeePass->new(), so $KPXC_MP is
+    # seeded from the plaintext master password - keep that sequence.
     PACCryptStore::decrypt_defaults($$self{_CFG});
     PACCryptStore::decrypt_global_variables($$self{_CFG});
     
