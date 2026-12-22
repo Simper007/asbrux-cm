@@ -295,6 +295,80 @@ sub fixture_self {
 }
 
 #####################################################################
+# A pass that FAILS after a change arrived (cipher failure) does not
+# re-run: re-running would repeat the same error dialog instead of
+# persisting anything, so the change stays pending and rides the next
+# trigger (review pass, major - functional coverage of the guard)
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    my $self = fixture_self($cfg);
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    local *PACMain::_wProgress = sub { return 1; };
+    local *PACSafe::atomic_nstore = sub { $nstore++; return (1, undef); };
+    # A change arrives mid-save AND this pass fails to cipher it: the
+    # wrapper must NOT re-run a failed pass.
+    local *PACMain::_cipherCFG = sub {
+        $self->_setCFGChanged(1);
+        return 0;    # cipher failure
+    };
+
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        PACMain::_saveConfiguration($self, $cfg);
+    }
+    is($nstore, 0, 'the cipher failure wrote nothing');
+    like($stderr, qr/save re-run skipped/,
+        'the failed pass did not re-run the pending change');
+    unlike($stderr, qr/save re-run - a change arrived/,
+        'no actual re-run was attempted (it would repeat the error dialog)');
+    is($$self{_SAVE_FAILED}, 1, 'the failure is recorded');
+    is($$self{_SAVE_PENDING}, 1,
+        'the change stays pending (it rides the next trigger)');
+    is($$self{_SAVING}, 0, 'the guard flag is released');
+}
+
+#####################################################################
+# The same skip applies when the WRITE itself fails (atomic_nstore
+# returns 0): the pass messaged the user, so it is not re-run either
+#####################################################################
+{
+    my $cfg = fixture_cfg();
+    my $self = fixture_self($cfg);
+    my $nstore = 0;
+
+    local *PACMain::_wMessage = sub { return 1; };
+    local *PACMain::_syncSaveButtonState = sub { return 1; };
+    local *PACMain::_wProgress = sub { return 1; };
+    local *PACSafe::atomic_nstore = sub { $nstore++; return (0, 'disk on fire'); };
+    # The cipher succeeds but a change arrives during it, then the write
+    # fails: the wrapper must not re-run the failed write.
+    local *PACMain::_cipherCFG = sub {
+        $self->_setCFGChanged(1);
+        return 1;    # cipher succeeds; the write is what fails
+    };
+
+    my $stderr = '';
+    {
+        local *STDERR;
+        open(STDERR, '>', \$stderr) or die "cannot capture STDERR: $!";
+        PACMain::_saveConfiguration($self, $cfg);
+    }
+    is($nstore, 1, 'the failing write was attempted exactly once');
+    like($stderr, qr/save re-run skipped/,
+        'the write failure did not re-run the pending change');
+    unlike($stderr, qr/save re-run - a change arrived/,
+        'no actual re-run was attempted');
+    is($$self{_SAVE_FAILED}, 1, 'the failure is recorded');
+    is($$self{_SAVING}, 0, 'the guard flag is released');
+}
+
+#####################################################################
 # _wProgress(): the singleton window is reused on normal exit, and on an
 # exception (a dying callback during the event pump) it is destroyed, all
 # %WINDOWPROGRESS slots are freed and the next call rebuilds cleanly
