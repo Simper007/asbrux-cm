@@ -4148,10 +4148,20 @@ sub _wSelectChain {
     # Empty the connections tree
     @{$ppe{window}{gui}{treeview}{data}} = ();
 
+    # Lazy-crypt (crypt review #3): the dialog lists the chain's expect
+    # patterns and commands.  Hidden entries carry their send value as
+    # ciphertext with a _crypt marker in the live cfg, so the dialog would
+    # show ciphertext and _chain() would rebuild the payload from it.
+    # Decrypt a copy for display only - the live configuration keeps its
+    # lazy state.
+    my $view_node = dclone($$self{_CFG}{'environments'}{$drop_uuid});
+    PACCryptStore::decrypt_env({ environments => { $drop_uuid => $view_node } },
+        $drop_uuid);
+
     # Populate the local executions tree
     my $total = 0;
     my $sfce = $$self{_CFG}{'defaults'}{'skip first chain expect'};
-    foreach my $hash (@{$$self{_CFG}{'environments'}{$drop_uuid}{'expect'}}) {
+    foreach my $hash (@{ $view_node->{'expect'} }) {
         my $pattern = $$hash{'expect'}  // '';
         my $command = $$hash{'send'}  // '';
         my $hide = $$hash{'hidden'}  // 0;
@@ -4227,6 +4237,18 @@ sub _wSelectChain {
             });
             ++$total;
         }
+
+        # Lazy-crypt (crypt review #3): %new_cfg is a private copy (built
+        # with dclone() above), but it still carries the live cfg's
+        # ciphertext secrets and _crypt markers - the defaults' sudo
+        # password, the chained node's pass/passphrase and hidden variables.
+        # asbru_conn consumes the payload verbatim (it neither decipheres
+        # nor expects markers), so decrypt and strip the copy here - exactly
+        # like the launch path does for its temporal config - and send the
+        # plaintext copy over the socket; the live configuration is never
+        # mutated.
+        PACCryptStore::decrypt_all(\%new_cfg);
+        PACCryptStore::strip(\%new_cfg);
 
         if ($ppe{window}{gui}{cbExecInCluster}->get_active) {
             foreach my $cluster_uuid (keys %PACMain::RUNNING) {
@@ -5157,10 +5179,18 @@ sub _pasteConnectionPassword {
     my $self = shift;
     my $pass = '';
 
-    if ($$self{_CFG}{environments}{$$self{_UUID}}{'passphrase'} ne '') {
-        $pass = $$self{_CFG}{environments}{$$self{_UUID}}{'passphrase'};
+    # Lazy-crypt (crypt review #3): pass/passphrase may still be ciphertext
+    # with a _crypt marker in the live cfg.  Work on a decrypted copy so the
+    # terminal receives the plaintext and the KeePass mask check compares
+    # against the real value; the live configuration keeps its lazy state.
+    my $uuid = $$self{_UUID};
+    my $env  = dclone($$self{_CFG}{environments}{$uuid});
+    PACCryptStore::decrypt_env({ environments => { $uuid => $env } }, $uuid);
+
+    if ($env->{'passphrase'} ne '') {
+        $pass = $env->{'passphrase'};
     } else {
-        $pass = $$self{_CFG}{environments}{$$self{_UUID}}{'pass'};
+        $pass = $env->{'pass'};
     }
     if ($$self{_CFG}{defaults}{'keepass'}{'use_keepass'} && PACKeePass->isKeePassMask($pass)) {
         my $kpxc = $PACMain::FUNCS{_KEEPASS};

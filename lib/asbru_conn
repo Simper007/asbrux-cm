@@ -2624,6 +2624,10 @@ $SIG{'HUP'} = sub {
     }
 
     # Second, retrieve the 'serialized' configuration to be used
+    # (crypt review #3, confirmed: PACTerminal::_chain sends a decrypted,
+    # marker-free copy of the config over this socket - the values below are
+    # consumed verbatim, e.g. send_slow() writes the expect 'send' bytes
+    # literally, so no deciphering happens here and none is expected.)
     $rin = '';
     vec($rin, fileno($SOCKET), 1) = 1;
     select($rin, undef, undef, 2) or return 1;
