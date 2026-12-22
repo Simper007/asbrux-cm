@@ -790,44 +790,92 @@ sub _exporter {
     }
 
     my $ex_t0 = Time::HiRes::time();
-    _cfgSanityCheck($$self{_CFG});
-    # Lazy-crypt: dump a private, fully ciphered copy instead of ciphering the
-    # live cfg in place.  cipher_pending() encrypts only the fields that are
-    # not ciphertext yet (marked ones are preserved as-is); strip() removes the
-    # in-memory _crypt markers so no service key reaches the exported file.
-    # The live cfg keeps its lazy state: no crypto on load, no decipher
-    # round-trip after the dump, and no marker loss.
-    my $dumpcfg = dclone($$self{_CFG});
-    PACCryptStore::cipher_pending($dumpcfg);
-    PACCryptStore::strip($dumpcfg);
-    $$dumpcfg{'__PAC__EXPORTED__FULL__'} = 1;
+    # Copy-first export (crypt review #4, MAJOR): everything below runs on a
+    # private dclone, so an export never mutates the live cfg:
+    #   - _cfgSanityCheck() normalizes the COPY only - the export no longer
+    #     "fixes" the live configuration (repairing the live cfg is an
+    #     explicit save operation, not a side effect of exporting);
+    #   - cipher_pending() encrypts the pending secrets of the copy and its
+    #     failure counter (batch-1 mechanics) decides whether the export may
+    #     proceed at all: on a failure the file is NOT written;
+    #   - strip() removes the in-memory _crypt markers, so no service key
+    #     ever reaches the exported file.
+    # The whole preparation is inside one eval: an exception here cancels
+    # the export too, and the cleanup below still runs.
+    my $dumpcfg;
+    my $ex_err       = '';
+    my $ex_cipher_ok = 1;
+    eval {
+        $dumpcfg = dclone($$self{_CFG});
+        _cfgSanityCheck($dumpcfg);
+        PACCryptStore::cipher_pending($dumpcfg);
+        $ex_cipher_ok = 0 if PACCryptStore::cipher_error_count();
+        PACCryptStore::strip($dumpcfg) if $ex_cipher_ok;
+        $$dumpcfg{'__PAC__EXPORTED__FULL__'} = 1;
+        1;
+    } or do {
+        $ex_err = "$@";
+        print STDERR "ERROR: config export preparation failed: $ex_err";
+    };
     my $ex_t1 = Time::HiRes::time();
 
-    {
-        # $func dumps $$self{_CFG}; temporarily point the slot at the copy so
-        # the live configuration is never ciphered nor touched by the export.
-        # (Localise the slot itself - $self->{_CFG} - not its dereference.)
-        local $self->{_CFG} = $dumpcfg;
-        eval "$func";
+    my $ex_ok = 0;
+    if (!$ex_err && $ex_cipher_ok) {
+        {
+            # $func dumps $$self{_CFG}; temporarily point the slot at the copy so
+            # the live configuration is never ciphered nor touched by the export.
+            # (Localise the slot itself - $self->{_CFG} - not its dereference.)
+            local $self->{_CFG} = $dumpcfg;
+            eval "$func";
+            $ex_err = "$@" if $@;
+        }
+        $ex_ok = 1 unless $ex_err;
     }
-    if ((!$@) && (defined $w)) {
+
+    # Guaranteed cleanup (crypt review #4): the wait window and the watch
+    # cursor are reset on EVERY exit path - success, dump failure, cipher
+    # cancellation, or an exception during preparation.  (The full
+    # %WINDOWPROGRESS singleton state machine is a separate follow-up; this
+    # is the exporter-local guarantee.)
+    $w->destroy() if defined $w;
+    if (defined $$self{_WINDOWCONFIG}->get_window()) {
+        $$self{_WINDOWCONFIG}->get_window()->set_cursor(Gtk3::Gdk::Cursor->new('left-ptr'));
+    }
+
+    if (!$ex_ok) {
+        # No success is ever reported and the file stays untouched on this
+        # path.  The return value remains $file for legacy caller parity
+        # (scripts ignore it or pass it through; the message carries the
+        # failure).
+        if (!$ex_cipher_ok) {
+            print STDERR 'ERROR: config export cancelled - '
+                . PACCryptStore::cipher_error_count()
+                . " secret field(s) could not be encrypted\n";
+            _wMessage($$self{_WINDOWCONFIG},
+                _t('ERROR: Could not encrypt all secrets - configuration has not been exported. Please try again.'));
+        } elsif (defined $w) {
+            # $ex_err may carry the file name or an exception text:
+            # _wMessage() renders markup, so the dynamic part is escaped
+            # with __() as elsewhere.
+            _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), $file, __($ex_err)));
+        }
+        # !$w (explicit file argument): legacy behaviour - silent failure,
+        # diagnostics only on STDERR.
+        return $file;
+    }
+
+    if (defined $w) {
         if ($format eq 'debug') {
             $file = cleanUpPersonalData($file);
         }
-        $w->destroy();
         _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("'%s' file succesfully saved to:\n\n%s"), $format, $file));
-    } elsif (defined $w) {
-        $w->destroy();
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("ERROR: Could not save AsbruX Config file '%s':\n\n%s"), $file, $@));
     }
+
     my $ex_t2 = Time::HiRes::time();
     print STDERR sprintf(
         "DIAG: exporter internals: sanity+cipher(copy)=%.3fs dump=%.3fs\n",
         $ex_t1 - $ex_t0, $ex_t2 - $ex_t1
     ) if $ENV{ASBRU_CRYPT_PROFILE};
-    if (defined $$self{_WINDOWCONFIG}->get_window()) {
-        $$self{_WINDOWCONFIG}->get_window()->set_cursor(Gtk3::Gdk::Cursor->new('left-ptr'));
-    }
 
     return $file;
 }

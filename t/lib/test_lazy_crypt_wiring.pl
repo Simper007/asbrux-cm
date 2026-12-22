@@ -153,16 +153,24 @@ like($prefs, qr/PACCryptStore::decrypt_global_variables\(\$\$self\{_CFG\}\);/,
 
 my $exporter = extract_sub($config, '_exporter');
 ok(defined $exporter, 'PACConfig _exporter body extracted');
-like($exporter, qr/my \$dumpcfg = dclone\(\$\$self\{_CFG\}\);/,
+like($exporter, qr/\$dumpcfg = dclone\(\$\$self\{_CFG\}\);/,
     'the export dumps a dcloned copy of the cfg');
+like($exporter, qr/_cfgSanityCheck\(\$dumpcfg\);/,
+    'the sanity check normalizes the dump copy');
+unlike($exporter, qr/_cfgSanityCheck\(\$\$self\{_CFG\}\)/,
+    'the export never sanity-checks the live cfg (copy-first, review #4)');
 like($exporter, qr/PACCryptStore::cipher_pending\(\$dumpcfg\);/,
     'the dump copy is ciphered (pending fields only)');
-like($exporter, qr/PACCryptStore::strip\(\$dumpcfg\);/,
-    'the dump copy is stripped of _crypt markers');
+like($exporter, qr/\$ex_cipher_ok = 0 if PACCryptStore::cipher_error_count\(\);/,
+    'a cipher failure cancels the export (batch-1 failure counter)');
+like($exporter, qr/PACCryptStore::strip\(\$dumpcfg\) if \$ex_cipher_ok;/,
+    'the dump copy is stripped of _crypt markers, only when ciphering succeeded');
 like($exporter, qr/\$\$dumpcfg\{'__PAC__EXPORTED__FULL__'\} = 1;/,
     'the full-export flag is present in the dumped copy');
 like($exporter, qr/local \$self->\{_CFG\} = \$dumpcfg;/,
     'the dumper sees the dump copy, not the live cfg');
+like($exporter, qr/\$w->destroy\(\) if defined \$w;/,
+    'the wait window is destroyed on every exit path');
 unlike($exporter, qr/_decipherCFG/,
     'no post-export _decipherCFG on the live cfg (it stays lazy)');
 
