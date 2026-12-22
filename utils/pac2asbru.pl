@@ -27,12 +27,15 @@ binmode STDOUT, ":utf8";
 binmode STDERR, ":utf8";
 
 use FindBin qw ($RealBin $Bin $Script);
-use lib "$RealBin/lib", "$RealBin/lib/ex", "$RealBin/lib/edit";
+use lib "$RealBin/../lib", "$RealBin/lib", "$RealBin/lib/ex", "$RealBin/lib/edit";
 
 use Config;
+use PACConfigDir;
 
 our $VERBOSE        = $ARGV[2];
-our $CFG_DIR        = $ENV{"ASBRU_CFG"};
+# config_dir(): $ENV{ASBRU_CFG} when set (env or --config-dir), else the fork
+# default ~/.config/asbrux-cm (1.0.1 config-dir split).
+our $CFG_DIR        = PACConfigDir::config_dir();
 our $BACKUP_DIR     = "bak";
 our $CFG_FILE_NAME  = "asbru.yml";
 
