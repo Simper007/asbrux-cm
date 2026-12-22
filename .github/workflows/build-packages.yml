@@ -214,6 +214,10 @@ jobs:
     if: always() && needs.build.result != 'cancelled' && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout the tag (for the release body file)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
       - name: Download build artifacts (docker leg only)
         uses: actions/download-artifact@v8
         with:
@@ -235,7 +239,4 @@ jobs:
             collected/**/asbrux-cm-*.rpm
             collected/**/AsbruX-CM*.AppImage
           generate_release_notes: true
-          body: |
-            Automated release for ${{ github.ref_name }}.
-            This tag triggers DEB, RPM and AppImage builds.
-            Refer to CHANGELOG.md for detailed changes.
+          body_path: dist/release/RELEASE_BODY_1.0.1.md
