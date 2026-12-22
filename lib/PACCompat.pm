@@ -1416,6 +1416,21 @@ sub _applyTreeTheme {
         return 0;
     }
     
+    # A theme change re-runs this function on the same widget, so drop the
+    # provider from the previous run before attaching the new one:
+    # add_provider() stacks providers on the style context, and the stale ones
+    # (same priority) would keep applying their old rules on top of the new
+    # theme and leak.  Same removal idiom as unregisterTreeWidgetFromThemeUpdates().
+    # Placed after the CSS loaded so a failed load leaves the working old theme
+    # in place instead of stripping it.
+    if (my $old_provider = $tree_widget->{_asbru_tree_css_provider}) {
+        my $style_context = $tree_widget->get_style_context();
+        if ($style_context) {
+            $style_context->remove_provider($old_provider);
+        }
+        delete $tree_widget->{_asbru_tree_css_provider};
+    }
+
     # Apply CSS to the tree widget
     add_css_provider_to_widget($tree_widget, $css_provider, STYLE_PROVIDER_PRIORITY_APPLICATION());
     
