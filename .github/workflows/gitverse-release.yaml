@@ -1,0 +1,186 @@
+name: GitVerse Release
+
+# Publishes a release on GitVerse: creates it from the committed release body
+# and mirrors the GitHub release assets (DEB/RPM wrapped in ZIP archives,
+# AppImage as-is) because the GitVerse asset whitelist rejects .deb/.rpm.
+# GitHub Actions also reads this file (both repos stay in sync), so the job
+# is guarded by the ON_GITVERSE repository variable and stays a no-op there.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g. v1.0.1)'
+        required: true
+        type: string
+
+jobs:
+  publish:
+    # GitVerse only: the ON_GITVERSE variable is set there, not on GitHub,
+    # where releases are built by build-packages.yml instead.
+    if: vars.ON_GITVERSE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master (release bodies live on the default branch)
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Resolve the tag
+        id: meta
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+        run: |
+          tag="$DISPATCH_TAG"
+          [ -n "$tag" ] || tag="$REF_NAME"
+          [ -n "$tag" ] || tag="$REF"
+          tag="${tag#refs/tags/}"
+          [ -n "$tag" ] || { echo "::error::could not resolve the tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Tool and token diagnostics (values are never printed)
+        env:
+          GV: ${{ secrets.GV_API_TOKEN }}
+        run: |
+          command -v python3 >/dev/null 2>&1 || { echo "::error::python3 is missing on the runner"; exit 1; }
+          if [ -n "$GV" ]; then echo "GV_API_TOKEN secret: present"; else echo "GV_API_TOKEN secret: absent"; fi
+          if [ -n "${GITHUB_TOKEN:-}" ]; then echo "built-in GITHUB_TOKEN: present"; else echo "built-in GITHUB_TOKEN: absent"; fi
+          curl -sS -o /dev/null -w 'github api reachable: %{http_code}\n' "https://api.github.com/repos/Simper007/asbrux-cm"
+
+      - name: Download the GitHub release assets
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -eu
+          mkdir -p dl
+          cd dl
+          curl -sS "https://api.github.com/repos/Simper007/asbrux-cm/releases/tags/$TAG" -o release.json
+          python3 - <<'PY'
+          import json, sys
+          rel = json.load(open('release.json', encoding='utf-8'))
+          assets = rel.get('assets') or []
+          if not assets:
+              sys.exit('no assets on the GitHub release; push the tag to GitHub first')
+          with open('assets.tsv', 'w', encoding='utf-8') as f:
+              for a in assets:
+                  f.write(a['name'] + '\t' + a['browser_download_url'] + '\n')
+          print('assets:', ', '.join(a['name'] for a in assets))
+          PY
+          while IFS=$'\t' read -r name url; do
+            echo "downloading $name"
+            curl -sSL --fail -o "$name" "$url"
+          done < assets.tsv
+          ls -l
+
+      - name: Wrap DEB/RPM in ZIP archives (GitVerse whitelist)
+        run: |
+          set -eu
+          cd dl
+          for f in *.deb *.rpm; do
+            [ -e "$f" ] || continue
+            python3 -m zipfile -c "$f.zip" "$f"
+            echo "packed $f -> $f.zip"
+          done
+          ls -l
+
+      - name: Compose the release body (committed file + mirror note)
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -eu
+          body="dist/release/RELEASE_BODY_${VERSION}.md"
+          [ -f "$body" ] || { echo "::error::missing $body on master"; exit 1; }
+          gh_url="https://github.com/Simper007/asbrux-cm/releases/tag/$TAG"
+          {
+            cat "$body"
+            cat <<EOF
+
+          ---
+
+          **Примечание зеркала.** GitVerse принимает к загрузке только определённые
+          форматы файлов-ассетов (см.
+          [документацию](https://gitverse.ru/docs/artifactory/releases-uc)), поэтому
+          пакеты DEB/RPM выложены ZIP-архивами с исходными именами файлов внутри:
+          распакуйте и установите как обычно. AppImage — оригинальный файл без
+          изменений. Все файлы также доступны в
+          [релизе на GitHub]($gh_url).
+
+          **Mirror note.** GitVerse only accepts certain release asset formats (see its
+          [docs](https://gitverse.ru/docs/artifactory/releases-uc)), so the DEB/RPM
+          packages are provided as ZIP archives containing the original filenames:
+          unzip and install as usual. The AppImage is the unmodified original. All
+          files are also available in the [GitHub release]($gh_url).
+          EOF
+          } > release_body.md
+          wc -c release_body.md
+
+      - name: Create the GitVerse release and upload the assets
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          GV: ${{ secrets.GV_API_TOKEN }}
+        run: |
+          set -eu
+          token="$GV"
+          [ -n "$token" ] || token="${GITHUB_TOKEN:-}"
+          [ -n "$token" ] || { echo "::error::no API token (set the GV_API_TOKEN secret)"; exit 1; }
+          api="https://api.gitverse.ru/repos/simper/asbrux-cm"
+          AUTH="Authorization: Bearer $token"
+          ACCEPT="Accept: application/vnd.gitverse.object+json;version=1"
+
+          python3 - "$TAG" <<'PY'
+          import json, sys
+          tag = sys.argv[1]
+          body = open('release_body.md', encoding='utf-8').read()
+          payload = {
+              "tag_name": tag,
+              "name": "AsbruX-CM " + tag,
+              "target_commitish": "master",
+              "body": body,
+              "draft": False,
+              "prerelease": False,
+              "is_authorized_only": False,
+          }
+          with open('release_payload.json', 'w', encoding='utf-8') as f:
+              json.dump(payload, f, ensure_ascii=False)
+          PY
+          code=$(curl -sS -o resp.json -w '%{http_code}' -X POST "$api/releases" \
+            -H "$AUTH" -H "$ACCEPT" -H 'Content-Type: application/json' \
+            --data-binary @release_payload.json)
+          echo "create release: http=$code"
+          rel_id=""
+          if [ "$code" = "200" ] || [ "$code" = "201" ]; then
+            rel_id=$(python3 -c 'import json;print(json.load(open("resp.json", encoding="utf-8"))["id"])')
+          elif [ "$code" = "409" ]; then
+            curl -sS -o rel_tag.json -H "$AUTH" -H "$ACCEPT" "$api/releases/tags/$TAG"
+            rel_id=$(python3 -c 'import json;print(json.load(open("rel_tag.json", encoding="utf-8"))["id"])')
+          else
+            cat resp.json
+            echo "::error::release creation failed"
+            exit 1
+          fi
+          echo "release id: $rel_id"
+
+          curl -sS -o assets_existing.json -H "$AUTH" -H "$ACCEPT" "$api/releases/$rel_id/assets" || echo '[]' > assets_existing.json
+
+          cd dl
+          for f in *.AppImage *.deb.zip *.rpm.zip; do
+            [ -e "$f" ] || continue
+            already=$(python3 -c "import json,sys; data=json.load(open('../assets_existing.json', encoding='utf-8')); items=data if isinstance(data,list) else data.get('assets',[]); print('yes' if any(a.get('name')==sys.argv[1] for a in items) else 'no')" "$f")
+            if [ "$already" = "yes" ]; then
+              echo "skip existing asset: $f"
+              continue
+            fi
+            enc=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$f")
+            code=$(curl -sS -o upload_resp.json -w '%{http_code}' -X POST \
+              "$api/releases/$rel_id/assets?name=$enc" -H "$AUTH" -H "$ACCEPT" \
+              -F "attachment=@$f")
+            echo "upload $f: http=$code"
+            case "$code" in 2*) ;; *) cat upload_resp.json; echo "::error::asset upload failed"; exit 1 ;; esac
+          done
+          echo "GITVERSE_RELEASE_DONE $TAG"
