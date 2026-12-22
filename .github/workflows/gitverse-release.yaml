@@ -55,9 +55,27 @@ jobs:
           GH: ${{ secrets.GH_PAT }}
         run: |
           command -v python3 >/dev/null 2>&1 || { echo "::error::python3 is missing on the runner"; exit 1; }
-          if [ -n "$GV" ]; then echo "GV_API_TOKEN secret: present"; else echo "GV_API_TOKEN secret: absent"; fi
+          # Tokens are masked in the log, but a sha256 fingerprint lets us compare
+          # the secret against the expected value without ever exposing it.
+          gv_trimmed="$(printf '%s' "$GV" | tr -d '[:space:]')"
+          if [ -z "$gv_trimmed" ]; then
+            echo "GV_API_TOKEN secret: absent"
+            echo "::error::GV_API_TOKEN secret is empty"
+            exit 1
+          fi
+          echo "GV_API_TOKEN secret: present"
+          printf 'GV fingerprint: %s\n' "$(printf '%s' "$gv_trimmed" | sha256sum | cut -c1-12)"
           if [ -n "$GH" ]; then echo "GH_PAT secret: present"; else echo "GH_PAT secret: absent (anonymous GitHub API)"; fi
           curl -sS --connect-timeout 15 --max-time 60 -o /dev/null -w 'github api reachable: %{http_code}\n' "https://api.github.com/repos/Simper007/asbrux-cm"
+          # Fail fast on a rejected token instead of burning the ~8-minute asset
+          # download before the release step discovers the same 401.
+          gcode=$(curl -sS --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 3 \
+            -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $gv_trimmed" \
+            -H 'Accept: application/vnd.gitverse.object+json;version=1' \
+            'https://api.gitverse.ru/repos/simper/asbrux-cm')
+          echo "gitverse api auth probe: http=$gcode"
+          [ "$gcode" = "200" ] || { echo "::error::GV_API_TOKEN rejected by the GitVerse API (http=$gcode)"; exit 1; }
 
       - name: Download the GitHub release assets
         env:
@@ -189,7 +207,9 @@ jobs:
           GV: ${{ secrets.GV_API_TOKEN }}
         run: |
           set -eu
-          token="$GV"
+          # Strip whitespace so a trailing newline from the secrets UI cannot
+          # corrupt the Authorization header (same normalization as diagnostics).
+          token="$(printf '%s' "$GV" | tr -d '[:space:]')"
           [ -n "$token" ] || { echo "::error::GV_API_TOKEN secret is empty"; exit 1; }
           api="https://api.gitverse.ru/repos/simper/asbrux-cm"
           AUTH="Authorization: Bearer $token"
