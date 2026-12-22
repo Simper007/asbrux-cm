@@ -1441,9 +1441,10 @@ sub _applyTreeTheme {
         delete $tree_widget->{_asbru_tree_css_provider};
     }
 
-    # Apply CSS to the tree widget (the context exists - checked above - so
-    # add_css_provider_to_widget() attaches the provider)
-    add_css_provider_to_widget($tree_widget, $css_provider, STYLE_PROVIDER_PRIORITY_APPLICATION());
+    # Apply CSS through the already-resolved style context (fetched and
+    # checked above): attaching directly keeps the detach and the attach on
+    # the SAME context object and matches the remove_provider() idiom above.
+    $style_context->add_provider($css_provider, STYLE_PROVIDER_PRIORITY_APPLICATION());
 
     # Store reference for cleanup
     $tree_widget->{_asbru_tree_css_provider} = $css_provider;
