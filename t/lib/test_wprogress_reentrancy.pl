@@ -136,8 +136,8 @@ sub fixture_self {
     is($cfg->{tmp}{changed}, 1,
         'auto-save mode leaves the live changed flag untouched');
     my @skips = $stderr =~ /configuration save skipped/g;
-    is(scalar @skips, 2,
-        'both re-entrant paths were skipped (cipher callback + tail _setCFGChanged(0))');
+    is(scalar @skips, 1,
+        'only the cipher-callback re-entry was skipped (the save tail no longer re-triggers)');
 
     # After the outer save completed, the next change trigger must save
     # again - the skip must not wedge later saves (no infinite skip loop).

@@ -10,7 +10,9 @@
 # user notified), and the crypt batch-3 re-entrancy guard: _saveConfiguration
 # is a thin wrapper that skips a nested call while another save is in flight,
 # releases its flag on every exit and re-raises the original exception; the
-# unchanged save body lives in _saveConfigurationLocked.
+# unchanged save body lives in _saveConfigurationLocked, and its tail clears
+# the dirty flag directly instead of going through _setCFGChanged() (which
+# would re-enter the guard and log a bogus skip on every auto-save).
 #
 # PACMain pulls Gtk3 '-init' at compile time, so a functional test would need
 # a display plus the whole crypto/GUI stack; this guard inspects the source
@@ -129,13 +131,15 @@ my $fail_pos   = index($body, 'unless ($saved)');
 my $saved_ret  = index($body, 'return $CFG_FILE_NFREEZE;', $fail_pos);
 ok($fail_pos >= 0 && $saved_ret > $fail_pos,
     "local-save failure branch returns early");
-my $set_flag = index($body, '_setCFGChanged(0)');
+my $set_flag = index($body, '{tmp}{changed} = 0');
 ok($set_flag >= 0 && $set_flag > $cipher_pos,
     "changed flag is cleared only after the save succeeded");
 ok($set_flag > $saved_ret,
     "changed flag is reset outside the failure branch (after the early return)");
-like($body, qr/\$normal and \$self->_setCFGChanged\(0\)/,
-    "changed flag still honours the \$normal contract");
+like($body, qr/if \(\$normal\) \{.*?\{tmp\}\{changed\} = 0/s,
+    "dirty-flag clearing still honours the \$normal contract");
+unlike($body, qr/_setCFGChanged/,
+    "the save tail never re-triggers a save (no bogus skip line on auto-save)");
 
 # 6. The return contract is unchanged: the file path comes back on the
 #    cipher-failure early return, on the write-failure early return and at

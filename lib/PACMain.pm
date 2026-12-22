@@ -4670,7 +4670,19 @@ sub _saveConfigurationLocked {
     # Save satistics
     $$self{_GUI}{statistics} && $$self{_GUI}{statistics}->saveStats();
 
-    $normal and $self->_setCFGChanged(0);
+    # Save committed: clear the dirty flag directly instead of going
+    # through the changed-flag setter - in auto-save mode that setter
+    # re-entered the save while this save still held the re-entrancy
+    # guard, logging a bogus 'configuration save skipped' line on every
+    # auto-save.  The flag handling mirrors the setter's: manual mode
+    # marks the config clean (0 = saved), READ ONLY and auto-save leave
+    # the live flag untouched, and the save button syncs either way.
+    # No save is triggered here: this save just completed.
+    if ($normal) {
+        $$self{_CFG}{tmp}{changed} = 0
+            if !$$self{_READONLY} && !$$self{_CFG}{defaults}{'auto save'};
+        $self->_syncSaveButtonState();
+    }
 
     # Prepare the .desktop file to contain list of favourites connections
     #_makeDesktopFile($cfg);
