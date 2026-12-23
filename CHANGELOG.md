@@ -35,6 +35,13 @@
   old value, and a regexp overwrite decrypts just the touched field, so
   editing one password across a large selection no longer pays the
   decryption cost for every stored secret of the selected nodes.
+- Changing an icon theme or another quick preference in Preferences now
+  saves the configuration exactly once: the preference handlers used to
+  trigger the auto-save and an explicit save back to back, which on
+  large profiles (more than 20 secrets still unencrypted) could show the
+  "Saving configuration" window twice in a row. A READ ONLY instance no
+  longer writes on such changes, and in manual mode a successful save of
+  a quick preference clears the unsaved-changes flag right away.
 
 ## 1.0.1 - 2026-12-22
 

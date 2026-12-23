@@ -412,7 +412,7 @@ sub _setupCallbacks {
             return if $self->{_updating_gui_preferences};
             my $on = $w->get_active() ? 1 : 0;
             $$self{_CFG}{'defaults'}{'ui emojis'} = $on;
-            eval { $PACMain::FUNCS{_MAIN}->_setCFGChanged(1); $PACMain::FUNCS{_MAIN}->_saveConfiguration($PACMain::FUNCS{_MAIN}->{_CFG},0); };
+            eval { $PACMain::FUNCS{_MAIN}->_persistPreferenceChange(); };
             # Refresh Welcome/About texts to apply emoji mode immediately
             eval { $PACMain::FUNCS{_MAIN}->_updateGUIWithUUID('__PAC__ROOT__'); };
         });
@@ -1222,7 +1222,7 @@ sub _updateGUIPreferences {
                     eval { $PACMain::FUNCS{_MAIN}->_apply_internal_theme($sel); };
                 }
                 # Persist selection (system override saved separately when chosen)
-                eval { $PACMain::FUNCS{_MAIN}->_setCFGChanged(1); $PACMain::FUNCS{_MAIN}->_saveConfiguration($PACMain::FUNCS{_MAIN}->{_CFG},0); };
+                eval { $PACMain::FUNCS{_MAIN}->_persistPreferenceChange(); };
             });
             $self->{_combo_theme_connected} = 1;
         }
@@ -1240,7 +1240,7 @@ sub _updateGUIPreferences {
                     $$self{_CFG}{'defaults'}{'force_internal_icons'} = $val;
                     # Icon cache clearing no longer needed with standard GTK icons
                     eval { $PACMain::FUNCS{_MAIN}->_refresh_all_icons(); };
-                    eval { $PACMain::FUNCS{_MAIN}->_setCFGChanged(1); $PACMain::FUNCS{_MAIN}->_saveConfiguration($PACMain::FUNCS{_MAIN}->{_CFG},0); };
+                    eval { $PACMain::FUNCS{_MAIN}->_persistPreferenceChange(); };
                 });
                 $chk->show_all();
             }
@@ -1295,7 +1295,7 @@ sub _updateGUIPreferences {
                     if ($sel ne '' && _validate_system_icon_theme($sel)) {
                         $$cfg{'defaults'}{'system icon theme override'} = $sel;
                         $$cfg{'defaults'}{'theme'} = 'system';
-                        eval { $PACMain::FUNCS{_MAIN}->_setCFGChanged(1); $PACMain::FUNCS{_MAIN}->_saveConfiguration($PACMain::FUNCS{_MAIN}->{_CFG},0); };
+                        eval { $PACMain::FUNCS{_MAIN}->_persistPreferenceChange(); };
                     }
                 });
                 # Create Preview button (declare before use)
@@ -1310,7 +1310,7 @@ sub _updateGUIPreferences {
                         eval { $PACMain::FUNCS{_MAIN}->_apply_system_icon_theme($sel); };
                         $$cfg{'defaults'}{'system icon theme override'} = $sel;
                         $$cfg{'defaults'}{'theme'} = 'system';
-                        eval { $PACMain::FUNCS{_MAIN}->_setCFGChanged(1); $PACMain::FUNCS{_MAIN}->_saveConfiguration($PACMain::FUNCS{_MAIN}->{_CFG},0); };
+                        eval { $PACMain::FUNCS{_MAIN}->_persistPreferenceChange(); };
                     } else {
                         _show_theme_warning($self, $sel eq '' ? _t('Select a theme first.') : sprintf(_t("Theme '%s' not found."), $sel));
                     }

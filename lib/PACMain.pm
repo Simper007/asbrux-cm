@@ -6888,6 +6888,33 @@ sub _setCFGChanged {
     return 1;
 }
 
+# Persist a quick preference change (icon theme, emoji UI, ...) with
+# exactly one save pass.  The five PACConfig quick-preference handlers
+# used to run _setCFGChanged(1) followed by an explicit
+# _saveConfiguration() in one breath: in auto-save mode _setCFGChanged()
+# already saves (see above), so the pair performed two full save passes
+# per change - and on builds without the save sync-back both passes saw
+# the same >20 pending secrets and showed the "Saving configuration"
+# dialog twice in a row.  _setCFGChanged() still owns the auto-save
+# trigger; the explicit save below covers manual mode only, where
+# _setCFGChanged() just flags the change.  $normal=1 is deliberate: a
+# successful manual save commits the config, so its tail clears
+# tmp.changed (on a failure the tail never runs and the flag stays
+# set).  READ ONLY instances never write.  Keep the auto-save condition
+# in sync with _setCFGChanged() above.  Return contract: always 1 - the
+# save pass's own outcome is not propagated (a pass skipped by the
+# re-entrancy guard returns undef, a failed pass is messaged to the user
+# and leaves the dirty flag set); only exceptions propagate, and callers
+# keep their eval wrapper.
+sub _persistPreferenceChange {
+    my $self = shift;
+
+    $self->_setCFGChanged(1);
+    $self->_saveConfiguration(undef, 1)
+        unless $$self{_READONLY} || $$self{_CFG}{defaults}{'auto save'};
+    return 1;
+}
+
 # Sends a message to the AsbruX application that is already running
 sub _sendAppMessage {
     my $app = shift;
@@ -7729,6 +7756,13 @@ Creates GUI for a bulk editing of common properties to all selected nodes
 =head2 sub _setCFGChanged
 
 Updates runtime Configuration changes that affect the Main GUI: Readonly, Auto Save
+
+=head2 sub _persistPreferenceChange
+
+Persists a quick preference change with exactly one save pass:
+_setCFGChanged() saves in auto-save mode, the explicit save covers
+manual mode only; READ ONLY instances never write.  Always returns 1;
+the save path reports its own failures, exceptions propagate.
 
 =head2 sub _sendAppMessage
 
