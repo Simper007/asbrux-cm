@@ -20,6 +20,22 @@
   AsbruX 1.0.1 or earlier before starting the new version, otherwise
   both instances would write the same profile.
 
+### 💾 Faster saves and bulk edits
+
+- The save progress window states explicitly that the configuration is
+  being saved and reports real progress while secrets are encrypted.
+- Saving no longer re-encrypts secrets that were already encrypted:
+  after a successful save the freshly encrypted values are mirrored back
+  into the in-memory configuration, so the next save skips the
+  key-derivation work (~0.15 s per field) for untouched secrets. A
+  secret edited while a save runs keeps its new value and rides the
+  next save.
+- Bulk edits decrypt only the secret fields they actually change: a
+  literal overwrite clears the encryption marker without decrypting the
+  old value, and a regexp overwrite decrypts just the touched field, so
+  editing one password across a large selection no longer pays the
+  decryption cost for every stored secret of the selected nodes.
+
 ## 1.0.1 - 2026-12-22
 
 A performance, reliability and security update on top of 1.0.0: secrets are
