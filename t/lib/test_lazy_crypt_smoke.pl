@@ -188,7 +188,8 @@ is($yaml_cfg->{'environments'}{'uuid2'}{'pass'}, 'parol-2',
 
 # ---------------------------------------------------------------------------
 # 5. Progress-callback contract (PACMain::_saveConfiguration's dialog):
-#    one tick per chunk plus a final 100% call
+#    one tick per chunk; the final 100% call fires only when the last chunk
+#    tick did not already report the total (no duplicate full refresh)
 # ---------------------------------------------------------------------------
 my $prog_cfg = {
     environments => {
@@ -208,7 +209,47 @@ my $done = cipher_pending($prog_cfg, chunk => 2, progress => sub {
     $last = [ $d, $t ];
 });
 is($done, 4, 'cipher_pending reports how many fields it encrypted');
-is($ticks, 3, 'chunked ticks (at 2 and 4) plus the final call');
-is_deeply($last, [ 4, 4 ], 'the final progress call reports 100%');
+is($ticks, 2, 'chunked ticks at 2 and 4; the final call is not duplicated');
+is_deeply($last, [ 4, 4 ], 'the last progress call reports 100%');
+
+# A chunk that does not divide the total: the last chunk tick stops before
+# the end, so the final 100% call is still required.
+my $prog_cfg3 = {
+    environments => {
+        u1 => {
+            pass       => 'p',
+            passphrase => 'ph',
+            expect     => [ { hidden => '1', send => 's' } ],
+            variables  => [ { hide => '1', txt => 'v' } ],
+        },
+    },
+};
+my ($ticks3, $last3) = (0, undef);
+cipher_pending($prog_cfg3, chunk => 3, progress => sub {
+    my ($d, $t) = @_;
+    $ticks3++;
+    $last3 = [ $d, $t ];
+});
+is($ticks3, 2, 'chunk 3 ticks at 3, then the final call reports the total');
+is_deeply($last3, [ 4, 4 ], 'the final call reports 100% for chunk 3');
+
+# chunk => 1 (the save path): one tick per field, no duplicated final call.
+my $prog_cfg1 = {
+    environments => {
+        u1 => {
+            pass       => 'p',
+            passphrase => 'ph',
+            expect     => [ { hidden => '1', send => 's' } ],
+            variables  => [ { hide => '1', txt => 'v' } ],
+        },
+    },
+};
+my @ticks1;
+cipher_pending($prog_cfg1, chunk => 1, progress => sub {
+    my ($d, $t) = @_;
+    push @ticks1, "$d/$t";
+});
+is_deeply(\@ticks1, [ '1/4', '2/4', '3/4', '4/4' ],
+    'chunk 1 ticks once per field and ends at 100% exactly once');
 
 done_testing();

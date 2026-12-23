@@ -405,13 +405,19 @@ sub fixture_self {
     for my $m (qw(set_position set_icon_name set_size_request
                   set_resizable set_transient_for set_modal add
                   pack_start signal_connect set_title set_markup
-                  set_text set_fraction show_all hide destroy
-                  set_image set_always_show_image)) {
+                  set_text set_fraction set_show_text show_all hide destroy
+                  set_image set_always_show_image get_visible)) {
         *{"WPFakeWidget::$m"} = sub {
             my ($self, @args) = @_;
             die "fake destroy died\n" if $m eq 'destroy' && $destroy_dies;
             $self->{_calls}{$m}++;
+            $self->{_last}{$m} = [@args];
             $self->{_destroyed}++ if $m eq 'destroy';
+            # visibility state, so _wProgress()'s show_all() guard behaves
+            # like the real GTK3 widget (hidden window -> shown again)
+            $self->{_visible} = 1 if $m eq 'show_all';
+            $self->{_visible} = 0 if $m eq 'hide';
+            return $self->{_visible} ? 1 : 0 if $m eq 'get_visible';
             # remember the handler so the pump fake can fire 'clicked'
             $self->{_handlers}{$args[0]} = $args[1] if $m eq 'signal_connect';
             return 1;
@@ -450,12 +456,62 @@ sub fixture_self {
     my $ret = PACUtils::_wProgress(undef, 'T1', 'm1', '1/2');
     is($ret, 1, '_wProgress returns the cancel flag (1 = not cancelled)');
     is(scalar $windows->(), 1, 'the first call builds one window');
+
+    # The bar runs in text mode (set_show_text) and carries the message
+    # plus the done/total counts; the label defaults to the generic
+    # "Please, wait..." headline.  Captured from the FIRST call - the
+    # singleton keeps only the latest values of each widget.
+    my ($pb) = grep { $_->{_pkg} eq 'Gtk3::ProgressBar' } @constructed;
+    my ($lbl) = grep { $_->{_pkg} eq 'Gtk3::Label' } @constructed;
+    is($pb->{_calls}{set_show_text}, 1,
+        'the progress bar is switched to text mode once at creation');
+    is_deeply($pb->{_last}{set_text}, ['m1  1/2'],
+        'the bar text is the message plus the done/total counts');
+    is_deeply($pb->{_last}{set_fraction}, [0.5],
+        'the bar fraction is partial/total');
+    is_deeply($lbl->{_last}{set_markup},
+        [PACUtils::_t('<b>Please, wait...</b>')],
+        'the default label is the generic "Please, wait..." headline');
+
     PACUtils::_wProgress(undef, 'T2', 'm2', '2/2');
     is(scalar $windows->(), 1, 'the second call reuses the singleton window');
     my ($gui) = $windows->();
-    ok(($gui->{_calls}{set_title} // 0) >= 2, 'each call updates the title');
-    ok(($gui->{_calls}{show_all} // 0) >= 2,
-        'each progress call shows the window');
+    is($gui->{_calls}{set_title}, 2,
+        'each call with a new title updates the title');
+    is($gui->{_calls}{show_all}, 1,
+        'the window is shown once; later refreshes skip show_all');
+
+    # Per-field refresh (chunk => 1) must not re-show the visible window
+    # nor re-set an identical title - only the bar text/fraction move.
+    my $show_before  = $gui->{_calls}{show_all};
+    my $title_before = $gui->{_calls}{set_title};
+    PACUtils::_wProgress(undef, 'T2', 'm2b', '2/2');
+    is($gui->{_calls}{show_all}, $show_before,
+        'a refresh of the visible window skips show_all');
+    is($gui->{_calls}{set_title}, $title_before,
+        'a refresh with the unchanged title skips set_title');
+    is_deeply($pb->{_last}{set_text}, ['m2b  2/2'],
+        'the refresh still updates the bar text');
+
+    # An explicit label overrides the default headline (save path), and a
+    # malformed 'k/0' progress string must not raise a division error.
+    my $frac_before = $pb->{_calls}{set_fraction};
+    my $ret_lbl = PACUtils::_wProgress(undef, 'TL', 'ml', '3/4',
+                                       '<b>Custom label</b>');
+    is($ret_lbl, 1, 'the explicit-label call returns the cancel flag');
+    is_deeply($lbl->{_last}{set_markup}, ['<b>Custom label</b>'],
+        'the explicit label replaces the default headline');
+    is_deeply($pb->{_last}{set_text}, ['ml  3/4'],
+        'the bar text keeps the message + counts with an explicit label');
+    is_deeply($pb->{_last}{set_fraction}, [0.75],
+        'the fraction is computed for the explicit-label call');
+    is($pb->{_calls}{set_fraction} - $frac_before, 1,
+        'the explicit-label call set the fraction exactly once');
+
+    $ret_lbl = PACUtils::_wProgress(undef, 'TZ', 'mz', '1/0');
+    is($ret_lbl, 1, 'a malformed k/0 progress string does not die');
+    is($pb->{_calls}{set_fraction}, $frac_before + 1,
+        'the malformed progress string skips set_fraction');
 
     # The closing call (no progress) hides the window; normal exit keeps the
     # singleton (no destroy) for the next operation.
@@ -463,6 +519,15 @@ sub fixture_self {
     is($ret2, 1, 'the closing call returns the cancel flag');
     ok(($gui->{_calls}{hide} // 0) >= 1, 'the closing call hides the window');
     is($gui->{_destroyed}, 0, 'normal exit keeps the singleton (no destroy)');
+    ok(!$gui->{_visible}, 'the window is hidden after the closing call');
+
+    # A later run shows the hidden window again: the show_all() guard keys
+    # off real visibility, so hide() re-arms it.
+    my $show_before3 = $gui->{_calls}{show_all};
+    PACUtils::_wProgress(undef, 'T3b', 'm3b', '1/1');
+    is($gui->{_calls}{show_all}, $show_before3 + 1,
+        'showing the hidden window calls show_all again');
+    ok($gui->{_visible}, 'the window is visible again after the re-show');
 
     # Exception during the event pump: cleanup (destroy the window + free
     # every %WINDOWPROGRESS slot) and re-die unchanged.

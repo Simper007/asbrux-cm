@@ -2800,6 +2800,11 @@ sub _wProgress {
     my $title = shift;
     my $msg = shift;
     my $progress = shift;
+    # Optional explicit headline (markup) for this run.  Without it the
+    # generic "Please, wait..." label is used; callers that know what they
+    # are doing (the save path) pass their own, so the window states the
+    # operation instead of just asking the user to wait.
+    my $label = shift;
 
     # Sentinel (review follow-up, batch 3): the eval BLOCK ends with "; 1"
     # (the closing return below became an assignment to $wp_ret), so success
@@ -2829,6 +2834,7 @@ sub _wProgress {
         $WINDOWPROGRESS{vbox}->pack_start($WINDOWPROGRESS{lbl1}, 0, 1, 5);
 
         $WINDOWPROGRESS{pb} = Gtk3::ProgressBar->new();
+        $WINDOWPROGRESS{pb}->set_show_text(1);
         $WINDOWPROGRESS{vbox}->pack_start($WINDOWPROGRESS{pb}, 1, 1, 5);
 
         $WINDOWPROGRESS{sep} = Gtk3::HSeparator->new();
@@ -2846,16 +2852,39 @@ sub _wProgress {
     }
 
     $WINDOWPROGRESS{_GUI}->set_icon_name('asbru-app-big');
-    $WINDOWPROGRESS{_GUI}->set_title("$APPNAME (v$APPVERSION) : $title");
+    # Cache the last title: the save path calls this per field with the
+    # same title, and re-setting an identical title is a wasted GTK
+    # refresh (review follow-up).  The cache lives in %WINDOWPROGRESS, so
+    # _wProgressCleanup() frees it together with the window.
+    my $full_title = "$APPNAME (v$APPVERSION) : $title";
+    if (!defined $WINDOWPROGRESS{_TITLE}
+        || $WINDOWPROGRESS{_TITLE} ne $full_title) {
+        $WINDOWPROGRESS{_GUI}->set_title($full_title);
+        $WINDOWPROGRESS{_TITLE} = $full_title;
+    }
 
     if ($progress) {
         my ($partial, $total) = split('/', $progress);
 
-        $WINDOWPROGRESS{lbl1}->set_markup(_t('<b>Please, wait...</b>'));
-        $WINDOWPROGRESS{pb}->set_text($msg);
-        $WINDOWPROGRESS{pb}->set_fraction($partial / $total);
+        $WINDOWPROGRESS{lbl1}->set_markup(
+            defined $label ? $label : _t('<b>Please, wait...</b>'));
+        # The bar carries the message plus the "done/total" counts: the
+        # fraction alone is too coarse to tell a slow-but-working save from
+        # a hung window.
+        $WINDOWPROGRESS{pb}->set_text(
+            defined $msg ? "$msg  $progress" : $progress);
+        # Guard the division: a malformed 'k/0' progress string must not
+        # raise "Illegal division by zero" inside the save path.
+        $WINDOWPROGRESS{pb}->set_fraction($partial / $total)
+            if defined $partial && defined $total && $total > 0;
 
-        $WINDOWPROGRESS{_GUI}->show_all();
+        # show_all() only when the window is not visible: with chunk => 1
+        # the save path refreshes the dialog per field, and re-showing an
+        # already visible window is pure overhead (review follow-up).  The
+        # closing call hides the window, so the next run shows it again.
+        $WINDOWPROGRESS{_GUI}->show_all()
+            unless $WINDOWPROGRESS{_GUI}->get_visible();
+
         while (Gtk3::events_pending()) {
             Gtk3::main_iteration();
         }
@@ -5315,9 +5344,22 @@ Support function to calculate the location of the popup menu
 
 Create a modal message to the user
 
-=head2 sub _wProgress
+=head2 sub _wProgress(window,title,msg,progress,label)
 
-Loading progress display in splash screen
+    window      parent window to be transient for
+    title       dialog title (plain text: the app name and version are
+                prefixed automatically - do not sprintf them in)
+    msg         status message shown on the progress bar
+    progress    "done/total" string: given = show the dialog and pump the
+                event loop, omitted = hide it (closing call; $label is
+                then ignored)
+    label       optional explicit headline markup for the dialog
+                (default '<b>Please, wait...</b>').  TRUSTED markup: it
+                goes to set_markup() verbatim, so escape any dynamic
+                fragment with __() before passing it in - never put raw
+                user data in a label.
+
+Loading progress display in a modal dialog
 
 =head2 sub _wConfirm
 

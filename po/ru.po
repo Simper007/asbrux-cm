@@ -1864,16 +1864,19 @@ msgstr ""
 msgid "%s (v%s): Migrating config..."
 msgstr "%s (v%s): перенос конфигурации..."
 
-#: lib/PACMain.pm:4618
-#, perl-format
-msgid "%s (v%s) : Saving configuration"
-msgstr "%s (v%s) : сохранение конфигурации"
+#: lib/PACMain.pm:4656
+msgid "Saving configuration"
+msgstr "Сохранение конфигурации"
 
-#: lib/PACMain.pm:4619
+#: lib/PACMain.pm:4658
+msgid "<b>Saving configuration...</b>"
+msgstr "<b>Идёт сохранение конфигурации...</b>"
+
+#: lib/PACMain.pm:4657
 msgid "Encrypting connection secrets..."
 msgstr "Шифрование секретов подключения..."
 
-#: lib/PACMain.pm:4651
+#: lib/PACMain.pm:4690
 msgid ""
 "ERROR: Could not encrypt all secrets - the configuration was NOT saved. "
 "Please try again."

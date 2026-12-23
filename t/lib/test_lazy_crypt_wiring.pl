@@ -129,8 +129,18 @@ like($save, qr/\$sc_pending > 20/,
     'the progress dialog kicks in above 20 pending fields');
 like($save, qr/_wProgress\(\$\$self\{_GUI\}\{main\}, \$sc_title, \$sc_msg/,
     'the dialog is the shared _wProgress window');
-like($save, qr/chunk => 5/,
-    'the ciphering reports progress in chunks of 5 fields');
+like($save, qr/my \$sc_title = _t\('Saving configuration'\);/,
+    'the dialog title is the plain msgid (_wProgress prefixes app+version itself)');
+like($save, qr/my \$sc_label = _t\('<b>Saving configuration\.\.\.<\/b>'\);/,
+    'the dialog headline explicitly says configuration is being saved');
+like($save, qr/'0\/' \. \$sc_pending, \$sc_label\)/,
+    'the opening call passes the label together with the initial count');
+like($save, qr/"\$done\/\$total", \$sc_label\)/,
+    'every chunk update keeps the explicit headline label');
+like($save, qr/chunk => 1/,
+    'the ciphering reports progress after every field (smooth bar)');
+unlike($save, qr/sprintf\(_t\('%s \(v%s\) : Saving configuration'\)/,
+    'the double app-name prefix is gone from the dialog title');
 like($save, qr/_cipherCFG\(\$save_cfg\) unless \$sc_dialoged;/,
     'a plain _cipherCFG fallback keeps the save complete when the dialog fails');
 

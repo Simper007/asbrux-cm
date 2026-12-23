@@ -548,7 +548,16 @@ sub _cipher_pending_body {
         }
     }
 
-    $progress->($total, $total) if $progress && $total;
+    # Final completion tick, but only when the last per-chunk callback did
+    # not already report the total.  With chunk => 1 (the save path) every
+    # save ends with $done == $total && $total % $chunk == 0, so the
+    # unconditional call below used to fire a duplicate 100% refresh of the
+    # progress dialog on EVERY save - each _wProgress() call re-sets the
+    # title, markup and bar text and drains the GTK event queue (review
+    # follow-up).  When encryption failures left $done < $total the final
+    # tick is still needed to bring the bar to the end.
+    $progress->($total, $total)
+        if $progress && $total && !($done == $total && $total % $chunk == 0);
     return $done;
 }
 

@@ -4649,18 +4649,23 @@ sub _saveConfigurationLocked {
     # failed and stayed plaintext, so the disk write below must be cancelled.
     my $sc_cipher_ok = 1;
     if ($sc_pending > 20) {
-        my $sc_title = sprintf(_t('%s (v%s) : Saving configuration'), $APPNAME, $APPVERSION);
+        # Plain title: _wProgress() prefixes "$APPNAME (v$APPVERSION) : "
+        # itself, so sprintf-ing the app name in here double-prefixed the
+        # old title.  The headline label states what is actually happening
+        # ("Saving configuration...") instead of a generic "please, wait".
+        my $sc_title = _t('Saving configuration');
         my $sc_msg = _t('Encrypting connection secrets...');
+        my $sc_label = _t('<b>Saving configuration...</b>');
         my $sc_dismissed = 0;
         $sc_dialoged = eval {
             $sc_dismissed = 1
-                unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, '0/' . $sc_pending);
+                unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, '0/' . $sc_pending, $sc_label);
             $sc_cipher_ok = _cipherCFG($save_cfg, progress => sub {
                 my ($done, $total) = @_;
                 return if $sc_dismissed;
                 $sc_dismissed = 1
-                    unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, "$done/$total");
-            }, chunk => 5);
+                    unless _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg, "$done/$total", $sc_label);
+            }, chunk => 1);
             _wProgress($$self{_GUI}{main}, $sc_title, $sc_msg) unless $sc_dismissed;
             1;
         };

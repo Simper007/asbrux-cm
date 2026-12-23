@@ -1792,6 +1792,22 @@ msgstr ""
 msgid "%s (v%s): Migrating config..."
 msgstr "%s (v%s): migrazione della configurazione..."
 
+#: lib/PACMain.pm:4656
+msgid "Saving configuration"
+msgstr "Salvataggio della configurazione"
+
+#: lib/PACMain.pm:4658
+msgid "<b>Saving configuration...</b>"
+msgstr "<b>Salvataggio della configurazione in corso...</b>"
+
+#: lib/PACMain.pm:4657
+msgid "Encrypting connection secrets..."
+msgstr "Crittografia dei segreti di connessione..."
+
+#: lib/PACMain.pm:4690
+msgid "ERROR: Could not encrypt all secrets - the configuration was NOT saved. Please try again."
+msgstr "ERRORE: Impossibile criptare tutti i segreti - la configurazione NON è stata salvata. Riprova."
+
 #: lib/PACMain.pm:4652
 #, perl-format
 msgid "%s (v%s): Checking config..."
