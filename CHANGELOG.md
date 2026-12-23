@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### 🌍 Migration prompt
+
+- The first-start profile-migration prompt is now translated (Russian,
+  Italian) and additionally warns that copying a large profile with many
+  connections may take some time.
+
+### 🔀 Parallel operation with upstream asbru-cm
+
+- AsbruX now owns its own D-Bus application id (`org.asbrux-cm.main`)
+  instead of sharing `org.asbru-cm.main` with upstream asbru-cm, so both
+  can run at the same time; previously AsbruX exited with "AsbruX is
+  already running." whenever upstream was up. The AsbruX single-instance
+  rule and the "allow more instances" option behave as before. Note:
+  AsbruX 1.0.1 and earlier and a newer AsbruX use different ids and
+  therefore do not detect each other while both run; quit a running
+  AsbruX 1.0.1 or earlier before starting the new version, otherwise
+  both instances would write the same profile.
+
 ## 1.0.1 - 2026-12-22
 
 A performance, reliability and security update on top of 1.0.0: secrets are
