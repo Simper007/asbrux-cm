@@ -123,8 +123,10 @@ unlike($import, qr/_decipherCFG/,
 # + the _saveConfigurationLocked body; the dialog wiring lives in the body).
 my $save = extract_sub($main, '_saveConfigurationLocked');
 ok(defined $save, '_saveConfigurationLocked body extracted');
-like($save, qr/my \$sc_pending = PACCryptStore::pending_count\(\$save_cfg\);/,
-    'the save counts the pending secret fields');
+like($save, qr/my \$sc_snapshot = PACCryptStore::pending_snapshot\(\$save_cfg\);/,
+    'the save snapshots the pending secret fields (paths + plaintexts)');
+like($save, qr/my \$sc_pending = scalar \@\$sc_snapshot;/,
+    'the progress-dialog count comes from the snapshot walk');
 like($save, qr/\$sc_pending > 20/,
     'the progress dialog kicks in above 20 pending fields');
 like($save, qr/_wProgress\(\$\$self\{_GUI\}\{main\}, \$sc_title, \$sc_msg/,
@@ -143,6 +145,8 @@ unlike($save, qr/sprintf\(_t\('%s \(v%s\) : Saving configuration'\)/,
     'the double app-name prefix is gone from the dialog title');
 like($save, qr/_cipherCFG\(\$save_cfg\) unless \$sc_dialoged;/,
     'a plain _cipherCFG fallback keeps the save complete when the dialog fails');
+like($save, qr/PACCryptStore::apply_encrypted\(\$\$self\{_CFG\}, \$save_cfg, \$sc_snapshot\);/,
+    'the committed save mirrors the ciphertext back into the live cfg (sync-back)');
 
 # --- PACConfig ---------------------------------------------------------------
 my $config = slurp('PACConfig.pm');

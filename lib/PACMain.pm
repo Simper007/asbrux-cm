@@ -4642,7 +4642,15 @@ sub _saveConfigurationLocked {
     # their marker and are skipped, so the saved copy always ends up fully
     # encrypted.  Dismissing the dialog only stops the GUI updates; the
     # encryption still runs to completion to keep the save consistent.
-    my $sc_pending = PACCryptStore::pending_count($save_cfg);
+    # Snapshot of the fields this pass is about to encrypt (plaintext values
+    # + exact paths; the walk mirrors pending_count() exactly, so its size IS
+    # the threshold number below).  After the write commits, apply_encrypted()
+    # mirrors the ciphertext back into the live configuration for the fields
+    # the user did not touch meanwhile, so the next save - or the re-run for a
+    # change that arrived mid-save - skips them instead of paying one PBKDF2
+    # call (~0.15 s) per field again.
+    my $sc_snapshot = PACCryptStore::pending_snapshot($save_cfg);
+    my $sc_pending = scalar @$sc_snapshot;
     my $sc_dialoged = 0;
     # Outcome of the encryption attempt (crypt review #1, CRITICAL): 1 =
     # every pending secret field could be encrypted, 0 = at least one field
@@ -4734,6 +4742,18 @@ sub _saveConfigurationLocked {
                 $envs->{$uuid}{'screenshots'} = \@kept if @kept != @$shots;
             }
         }
+        # Save sync-back: the copy just written holds the encrypted form of
+        # every secret that was pending at dclone time.  Mirroring it back
+        # for the fields whose live value still equals the snapshot restores
+        # the marked-ciphertext steady state, so the next save skips the
+        # PBKDF2 call for them; a field edited while this save ran keeps its
+        # new plaintext and rides the next trigger.  Same refaddr guard as
+        # the screenshot mirror: only ever touch the very hash this pass
+        # saved from (a config replaced underneath - a reload - keeps its own
+        # state).  Pure in-memory surgery, no eval wrapper needed.
+        my $sc_synced = PACCryptStore::apply_encrypted($$self{_CFG}, $save_cfg, $sc_snapshot);
+        print STDERR "INFO: save sync-back: $sc_synced secret field(s) back to ciphertext\n"
+            if $ENV{ASBRU_CRYPT_PROFILE};
     }
 
     # Save tree positions (guard: tree may not yet exist in early migrations or headless operations)

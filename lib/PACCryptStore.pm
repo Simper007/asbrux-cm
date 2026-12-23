@@ -38,10 +38,15 @@ package PACCryptStore;
 #             and is counted (cipher_error_count()) so callers can cancel
 #             the write instead of storing plaintext;
 #             then the write sequence is
-#                 cipher_pending($cfg) -> strip($cfg) -> write -> mark_all($cfg)
-#             (strip() removes the markers so nothing leaks to disk; the
-#             final mark_all() restores the ciphertext+marker invariant
-#             without any crypto, so the next save stays cheap).
+#                 pending_snapshot($cfg) -> cipher_pending($cfg)
+#                 -> strip($cfg) -> write -> apply_encrypted($live, $cfg, $snap)
+#             (strip() removes the markers so nothing leaks to disk;
+#             apply_encrypted() then mirrors the ciphertext of the fields
+#             that were untouched while the save ran back into the live
+#             configuration, restoring the marked-ciphertext steady state -
+#             so the next save, and the re-run for a change that arrived
+#             mid-save, skips them instead of paying one PBKDF2 call per
+#             field again).
 #
 # The markers live inside the configuration records themselves (key
 # '_crypt'), so they travel with dclone()/clone/paste operations and stay
@@ -100,6 +105,8 @@ our @EXPORT_OK = qw(
     mark_all
     mark_env
     pending_count
+    pending_snapshot
+    apply_encrypted
     cipher_pending
     cipher_error_count
     strip
@@ -435,6 +442,238 @@ sub _env_pending_count {
     }
 
     return $n;
+}
+
+# ---------------------------------------------------------------------------
+# Save sync-back: pending_snapshot() / apply_encrypted()
+# ---------------------------------------------------------------------------
+
+# Snapshot of every field pending_count() counts as pending, taken on the
+# save copy BEFORE cipher_pending() encrypts it.  Each entry records where
+# the field lives (rpath: the owning record, vpath: the value inside it,
+# mpath: its _crypt marker inside the record, flag: for the hidden/hide
+# fields, the location of that secrecy flag to re-check on apply) plus the
+# plaintext snapshot, so that after the write commits PACMain can call
+# apply_encrypted($$self{_CFG}, $save_cfg, $snapshot) and mirror the
+# ciphertext back into the live configuration.  Without this the live config
+# keeps its plaintext and every later save pays one PBKDF2 call (~0.15 s)
+# per field again - the eager ASBRU_LAZY_DECRYPT=0 path, or the window right
+# after a bulk edit decrypted the affected environments.
+#
+# The walk mirrors pending_count() exactly (same fields, same _needs_cipher()
+# predicate, same skips: legacy 'HASH*' junk keys and groups), so the
+# snapshot size equals the number of fields the next cipher_pending() will
+# encrypt - PACMain derives its progress-dialog threshold from it.
+#
+# Known exception: the 'sudo password' that _cfgSanityCheck() injects into
+# the save copy ('<<ASK_PASS>>') exists only in the copy - the live config
+# has no such key, so apply_encrypted() skips it and every save pays one
+# PBKDF2 call for it.  Writing it back would mean creating a key consumers
+# do not expect, so this stays a deliberate exception.
+sub pending_snapshot {
+    my ($cfg) = @_;
+    return [] unless ref $cfg eq 'HASH';
+
+    my @snap;
+    my $d = $cfg->{'defaults'};
+    if (ref $d eq 'HASH') {
+        _snap_field(\@snap, $d, ['defaults'], ['sudo password'],
+                    ['_crypt', 'sudo password']);
+        if (ref $d->{'keepass'} eq 'HASH') {
+            # The marker lives on the defaults record, the value one level
+            # down (keepass/password) - the classic marker-layout exception.
+            _snap_field(\@snap, $d, ['defaults'], ['keepass', 'password'],
+                        ['_crypt', 'keepass password']);
+        }
+        my $gv = $d->{'global variables'};
+        if (ref $gv eq 'HASH') {
+            foreach my $var (keys %$gv) {
+                my $h = $gv->{$var};
+                next unless ref $h eq 'HASH';
+                next unless ($h->{'hidden'} // '') eq '1';
+                _snap_field(\@snap, $d, ['defaults'],
+                            ['global variables', $var, 'value'],
+                            ['_crypt', 'global variables', $var],
+                            ['global variables', $var, 'hidden']);
+            }
+        }
+    }
+
+    my $envs = $cfg->{'environments'};
+    if (ref $envs eq 'HASH') {
+        foreach my $uuid (keys %$envs) {
+            my $env = $envs->{$uuid};
+            next unless ref $env eq 'HASH';
+            next if $uuid =~ /^HASH/;
+            next if $env->{'_is_group'};
+            my $rpath = ['environments', $uuid];
+            _snap_field(\@snap, $env, $rpath, ['pass'],
+                        ['_crypt', 'pass']);
+            _snap_field(\@snap, $env, $rpath, ['passphrase'],
+                        ['_crypt', 'passphrase']);
+            _snap_indexed(\@snap, $env, $rpath, 'expect', 'send', 'hidden');
+            _snap_indexed(\@snap, $env, $rpath, 'variables', 'txt', 'hide');
+        }
+    }
+
+    return \@snap;
+}
+
+# One snapshot entry: $rec is the record that owns the marker (the defaults
+# record or an environment), $rpath how to find that record again inside
+# another copy of the configuration, $vpath the value location inside $rec,
+# $mpath the marker location inside $rec (always starts with '_crypt'),
+# $flag (optional) the secrecy-flag location inside $rec ('hidden'/'hide')
+# that apply_encrypted() re-checks before writing.  Only fields
+# _needs_cipher() - exactly what pending_count() counts - are snapshotted;
+# marked ciphertext, empty values and non-secret fields are not.
+sub _snap_field {
+    my ($snap, $rec, $rpath, $vpath, $mpath, $flag) = @_;
+    my $v = _walk_node($rec, $vpath);
+    return unless _needs_cipher(_marker_at($rec, @{$mpath}), $v);
+    push @$snap, { rpath => $rpath, vpath => $vpath, mpath => $mpath,
+                   flag => $flag, value => $v };
+    return;
+}
+
+# Snapshot entries for the hidden-flagged entries of an array field
+# ('expect'/'send'/'hidden', 'variables'/'txt'/'hide'), mirroring
+# _cipher_indexed() and _env_pending_count().
+sub _snap_indexed {
+    my ($snap, $rec, $rpath, $arr_key, $field, $hide_key) = @_;
+    my $arr = $rec->{$arr_key};
+    return unless ref $arr eq 'ARRAY';
+    for my $i (0 .. $#$arr) {
+        my $h = $arr->[$i];
+        next unless ref $h eq 'HASH';
+        next unless ($h->{$hide_key} // '') eq '1';
+        _snap_field($snap, $rec, $rpath, [$arr_key, $i, $field],
+                    ['_crypt', $arr_key, $i], [$arr_key, $i, $hide_key]);
+    }
+    return;
+}
+
+# Mirror the ciphertext of a committed save copy back into the live
+# configuration.  For every snapshot entry ALL of these must hold:
+#   - the record still exists in both copies and is not a group;
+#   - the field's secrecy flag (hidden/hide, when the entry carries one) is
+#     still '1' - a flag toggled while the save ran would strand the
+#     ciphertext in a field no consumer decrypts, so it stays plaintext;
+#   - the live value still equals the snapshot plaintext - the field was not
+#     touched while the save ran; a mid-save edit keeps its new plaintext and
+#     rides the next save (the _SAVE_PENDING re-run re-encrypts it);
+#   - the saved value differs from the snapshot and looks like ciphertext -
+#     cipher_pending() really encrypted it in this pass.  A failed encryption
+#     keeps the plaintext (and sets no marker), so it is skipped and stays
+#     pending for the retry.
+# Markers cannot be read from the saved copy - _cipherCFG() strips them
+# before the write - so 'was encrypted' is judged by the value difference.
+# The live value becomes the saved ciphertext and its marker is set, which
+# restores the marked-ciphertext steady state: pending_count() no longer
+# sees the field, so the next save skips the PBKDF2 call.
+# Returns the number of fields synced back.  Pure in-memory hash surgery -
+# malformed snapshot entries and paths are silent no-ops, so callers need no
+# eval wrapper.
+sub apply_encrypted {
+    my ($live, $saved, $snap) = @_;
+    return 0 unless ref $live eq 'HASH' && ref $saved eq 'HASH'
+                   && ref $snap eq 'ARRAY';
+
+    my $applied = 0;
+    foreach my $e (@$snap) {
+        # Structurally malformed entries are silent no-ops: this is an
+        # exported function, so its junk-input contract is part of its API.
+        next unless ref $e eq 'HASH'
+                 && ref $e->{rpath} eq 'ARRAY' && ref $e->{vpath} eq 'ARRAY'
+                 && ref $e->{mpath} eq 'ARRAY' && @{$e->{mpath}}
+                 && defined $e->{value};
+
+        my $lrec = _walk_record($live, $e->{rpath});
+        my $srec = _walk_record($saved, $e->{rpath});
+        next unless ref $lrec eq 'HASH' && ref $srec eq 'HASH';
+
+        # Still a secret?  The record's group status and the field's
+        # hidden/hide flag may have been toggled while the save ran (the
+        # progress dialog pumps the GTK loop); the ciphertext would then
+        # strand in a field no consumer decrypts, so such entries are
+        # skipped - they stay plaintext, like a mid-save edit.
+        next if $lrec->{_is_group};
+        if (defined $e->{flag}) {
+            my $flag = _walk_node($lrec, $e->{flag});
+            next unless defined $flag && $flag eq '1';
+        }
+
+        # Untouched since the dclone?
+        my $lval = _walk_node($lrec, $e->{vpath});
+        next unless defined $lval && $lval eq $e->{value};
+
+        # Encrypted in this pass?  (A failure keeps the plaintext: skip.)
+        my $sval = _walk_node($srec, $e->{vpath});
+        next unless defined $sval && $sval ne $e->{value};
+        # Only hex ciphertext may ever land in the live config with a
+        # marker.  encrypt_hex() output always passes looks_cipher() (>= 96
+        # hex chars), so this never rejects a legitimate sync - it guards
+        # against a future copy-transform step changing values between
+        # cipher_pending() and the write.
+        next unless looks_cipher($sval);
+
+        next unless _set_node($lrec, $e->{vpath}, $sval);
+        _set_marker_at($lrec, @{$e->{mpath}});
+        $applied++;
+    }
+    return $applied;
+}
+
+# Follow a record path (['defaults'], ['environments', $uuid]) from the top
+# of a configuration.  Reads never autovivify: a missing key yields undef.
+sub _walk_record {
+    my ($cfg, $rpath) = @_;
+    my $node = $cfg;
+    foreach my $k (@$rpath) {
+        return undef unless ref $node eq 'HASH';
+        $node = $node->{$k};
+    }
+    return $node;
+}
+
+# Follow a value path inside a record (['pass'], ['keepass', 'password'],
+# ['global variables', $var, 'value'], ['expect', 3, 'send'], ...).  Array
+# indices must be plain decimal numbers; anything else yields undef.
+sub _walk_node {
+    my ($node, $path) = @_;
+    foreach my $k (@$path) {
+        return undef unless defined $node;
+        if (ref $node eq 'ARRAY') {
+            return undef unless defined $k && $k =~ /\A[0-9]+\z/;
+            $node = $node->[$k];
+        } elsif (ref $node eq 'HASH') {
+            $node = $node->{$k};
+        } else {
+            return undef;
+        }
+    }
+    return $node;
+}
+
+# Write $val at an existing path inside $node (apply_encrypted() only writes
+# where it just read the plaintext, so every intermediate node exists; the
+# guards keep a malformed path a silent no-op instead of a crash).  The path
+# array is copied, never mutated - it belongs to the snapshot.
+sub _set_node {
+    my ($node, $path, $val) = @_;
+    return 0 unless ref $path eq 'ARRAY' && @$path;
+    my @p      = @$path;
+    my $key    = pop @p;
+    my $parent = @p ? _walk_node($node, \@p) : $node;
+    if (ref $parent eq 'ARRAY') {
+        return 0 unless defined $key && $key =~ /\A[0-9]+\z/;
+        $parent->[$key] = $val;
+    } elsif (ref $parent eq 'HASH') {
+        $parent->{$key} = $val;
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 sub cipher_pending {
