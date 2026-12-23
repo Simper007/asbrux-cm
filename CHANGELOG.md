@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### 🎨 asbru-dark theme polish
+
+- The asbru-dark theme no longer paints a differently coloured patch
+  behind button captions and notebook tab names: a hovered, checked or
+  disabled button (for example "Auto saving ACTIVE" or Wake-on-LAN) now
+  fills its whole surface uniformly, and the gray rectangle behind tab
+  names that showed up as light strips around them is gone.
+- Notebook tabs also reset the gradient, frame, shadow and outline
+  decoration the desktop GTK theme may add to tab states: light and blue
+  strips around tab names were reported on ALT Linux 10.4, with the
+  system theme as the suspected source of the blue ones (final visual
+  confirmation pending on that machine).
+- The desktop theme's focus ring on notebook tabs is suppressed; the
+  active tab stays marked by its fill.
+
 ### 🌍 Migration prompt
 
 - The first-start profile-migration prompt is now translated (Russian,

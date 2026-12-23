@@ -198,8 +198,38 @@ modelbutton:hover {
     color: @asbru_dark_on_accent;
 }
 
+/* If a menu item ever packs an icon and a caption into an inner box
+   (the app's menu items are label-only today), keep that box
+   transparent so the accent hover fill covers the whole row instead of
+   leaving a gray strip around the caption. */
+menuitem box,
+menuitem eventbox,
+modelbutton box {
+    background-color: transparent;
+    background-image: none;
+}
+
 menuitem accelerator {
     color: @asbru_dark_dim;
+}
+
+/* Buttons that carry an icon and a caption (set_image +
+   set_always_show_image, e.g. Save or Wake-on-LAN) pack both into an
+   inner box. The generic 'box' rule near the top paints that box the
+   panel gray on top of the button's own fill, so a hovered, checked or
+   disabled button showed a darker or lighter patch behind its caption.
+   A transparent interior lets the button's state fill show through
+   everywhere. Placed after the 'combobox box' and 'popover box' rules
+   above: those selectors have the same specificity and a later rule
+   wins the tie, so a button's interior must stay transparent even
+   inside a combobox or a popover. */
+button box,
+button eventbox,
+button grid,
+button stack,
+button label {
+    background-color: transparent;
+    background-image: none;
 }
 
 notebook,
@@ -209,20 +239,56 @@ notebook > header > tabs {
     border-color: @asbru_dark_border;
 }
 
+/* Tabs are flat fills only. The desktop theme may add a gradient
+   (background-image), a frame (border-image), an accent underline or
+   ring (box-shadow) or an outline on hover/checked tabs; our rules
+   never set those properties, so the theme's decoration leaked through
+   and showed as light or blue strips around the active tab name on some
+   distributions (ALT Linux). Reset them explicitly for every tab
+   state. */
 notebook tab {
+    background-image: none;
     background-color: @asbru_dark_bg_alt;
     color: @asbru_dark_dim;
     border-color: @asbru_dark_border;
+    border-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
 }
 
 notebook tab:hover {
+    background-image: none;
     background-color: @asbru_dark_subtle;
+    box-shadow: none;
 }
 
 notebook tab:checked,
 notebook tab:active {
+    background-image: none;
     background-color: @asbru_dark_bg;
     color: @asbru_dark_fg;
+    border-color: @asbru_dark_border;
+    box-shadow: none;
+}
+
+/* The desktop theme may draw an outline ring around a focused tab; on
+   the flat fill it read as a blue frame. Tabs here are switched with
+   the mouse and the active one is already marked by its fill, so drop
+   the ring. */
+notebook tab:focus {
+    outline-style: none;
+    box-shadow: none;
+}
+
+/* Tab names are a box [label, icon] built in PACMain; the generic 'box'
+   rule would paint it the panel gray on top of the tab's recessed fill,
+   leaving a lighter frame around the name. */
+notebook tab box,
+notebook tab eventbox,
+notebook tab label {
+    background-color: transparent;
+    background-image: none;
 }
 
 paned,
