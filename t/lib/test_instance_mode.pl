@@ -123,4 +123,19 @@ ok( !PACMain::_isHeadlessDiagnosticOpts(['--dump-uuid']),
 ok( !PACMain::_isHeadlessDiagnosticOpts(['--list-uuids=x']),
     '--list-uuids=x is not headless (handler is exact match)' );
 
+###################################################################
+# _appId
+#
+# The D-Bus id must stay fork-specific: upstream asbru-cm owns
+# 'org.asbru-cm.main', and reusing it made AsbruX exit with
+# "AsbruX is already running." whenever upstream was running.
+###################################################################
+
+is(PACMain::_appId(0), 'org.asbrux-cm.main', 'base id is fork-specific');
+isnt(PACMain::_appId(0), 'org.asbru-cm.main', 'does not share the upstream id');
+like(PACMain::_appId(0), qr/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$/,
+     'base id is a valid D-Bus bus name');
+like(PACMain::_appId(1), qr/^org\.asbrux-cm\.main\.p\d+$/, 'allow-more suffix is per-PID');
+is(PACMain::_appId(undef), 'org.asbrux-cm.main', 'undef means single-instance id');
+
 done_testing();

@@ -181,6 +181,18 @@ sub _peekAllowMoreInstances {
     return ($cfg->{'defaults'}{'allow more instances'} // 0) ? 1 : 0;
 }
 
+# D-Bus application id.  Fork-specific on purpose: upstream asbru-cm owns
+# 'org.asbru-cm.main', and sharing it made AsbruX forward its launch to a
+# running upstream asbru-cm ("AsbruX is already running.") and exit.  The
+# 'allow more instances' path appends a per-PID suffix (any true value;
+# callers pass the 1/0 from _peekAllowMoreInstances(), see new()).
+sub _appId {
+    my ($allow_more) = @_;
+    my $app_id = 'org.asbrux-cm.main';
+    $app_id .= ".p$$" if $allow_more;
+    return $app_id;
+}
+
 # Map command line options to a single GApplication 'open' message for an
 # already running instance.  Returns ($command, $message); never undef -
 # with nothing actionable the running instance is simply asked to show its
@@ -288,13 +300,14 @@ sub new {
     $$self{_GUILOCKED} = 0;
 
     # Create application & register it
-    # This will let us know if another AsbruX instance is running.
+    # This will let us know if another AsbruX instance is running.  The id
+    # is fork-specific (see _appId()) so a running upstream asbru-cm, which
+    # owns 'org.asbru-cm.main', no longer blocks AsbruX from starting.
     # When the user allows multiple instances we must NOT share the
     # application id: with the same id GApplication would treat the second
     # launch as a remote message and the single-instance rule would still
     # apply.  A per-PID suffix gives every extra instance its own id.
-    my $app_id = 'org.asbru-cm.main';
-    $app_id .= ".p$$" if _peekAllowMoreInstances();
+    my $app_id = _appId(_peekAllowMoreInstances());
     $self->{_APP} = Gtk3::Application->new($app_id, 'handles-open');
     if (!$self->{_APP}->register()) {
         print("ERROR: Failed to register Gtk3 application.\n");
