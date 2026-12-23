@@ -58,8 +58,10 @@ is(count_matches($main, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/), 2,
 like($main, qr/\(\$ENV\{ASBRU_LAZY_DECRYPT\} \/\/ 1\) eq '0'/,
     'eager decrypt_all is opt-in (ASBRU_LAZY_DECRYPT=0)');
 
-# Bulk edit: the substitution gate decrypts the affected envs only when the
-# list touches encrypted fields.
+# Bulk edit: the substitution gate only prepares the secret fields the list
+# actually overwrites - per-field decrypt_env_field()/decrypt_expect_send()
+# for regexp changes, marker-only clear_env_marker() for literal overwrites -
+# instead of decrypt_env() on every marked field of the affected envs.
 like($main, qr/if \(_bulkListTouchesSecrets\(\$list\)\) \{/,
     'bulk edit gates the decipher on the secret-field list');
 my $helper = extract_sub($main, '_bulkListTouchesSecrets');
@@ -68,9 +70,25 @@ like($helper, qr/'pass', 'passphrase', 'EXPECT:expect', 'EXPECT:send'/,
     'the gate covers pass/passphrase/expect/send');
 like($helper, qr/__delete_hidden_fields__/,
     'the gate covers the hidden-field deletion flag');
+is(count_matches($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all\);/),
+    1, 'bulk edit prepares the secret fields via _prepareBulkSecrets');
+like($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all\);\s*\n\s*\}\s*\n\s*foreach my \$parent_uuid \(\@sel\) \{/,
+    'the plan runs before the _substCFG loop it prepares for');
 is(count_matches($main,
         qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$_\) for keys %affected;/),
-    1, 'bulk edit decrypts exactly the affected envs in place (the export decrypts its copy instead)');
+    0, 'bulk edit no longer blanket-decrypts the affected envs');
+my $prep = extract_sub($main, '_prepareBulkSecrets');
+ok(defined $prep, '_prepareBulkSecrets helper extracted');
+like($prep, qr/\$self->_bulkListAffectedEnvs\(\$sel, \$all\)/,
+    'the plan walks the same env expansion the _substCFG loop uses');
+like($prep, qr/PACCryptStore::decrypt_env_field\(\$cfg, \$uuid, \$field\);/,
+    'regexp changes decrypt the touched pass/passphrase');
+like($prep, qr/PACCryptStore::clear_env_marker\(\$cfg, \$uuid, \$field\);/,
+    'literal pass/passphrase changes only clear the marker');
+like($prep, qr/PACCryptStore::decrypt_expect_send\(\$cfg, \$uuid, \$i\);/,
+    'regexp EXPECT:send decrypts the touched expect entries');
+like($prep, qr/PACCryptStore::clear_env_marker\(\$cfg, \$uuid, 'expect', \$i\);/,
+    'literal EXPECT:send / hidden-field deletion only clear the marker');
 
 # Both global-variables context menus in _bulkEdit() decipher the GV values.
 is(count_matches($main,

@@ -2719,19 +2719,12 @@ sub _setupCallbacks {
             }
             # Lazy-crypt: _substCFG() works on raw field values, so when the
             # list touches encrypted fields (pass, passphrase, expect/send,
-            # hidden-field deletion) the affected environments must be
-            # decrypted first.  Idempotent; the save path re-encrypts the
+            # hidden-field deletion) exactly those fields are decrypted - or,
+            # when a literal change discards the old value, only their markers
+            # are cleared.  Idempotent; the save path re-encrypts the
             # unmarked plaintext via cipher_pending().
             if (_bulkListTouchesSecrets($list)) {
-                my %affected;
-                foreach my $parent_uuid (@sel) {
-                    if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
-                        $affected{$_} = 1 for $$self{_GUI}{treeConnections}->_getChildren($parent_uuid, 0, $all);
-                    } else {
-                        $affected{$parent_uuid} = 1;
-                    }
-                }
-                PACCryptStore::decrypt_env($$self{_CFG}, $_) for keys %affected;
+                $self->_prepareBulkSecrets(\@sel, $list, $all);
             }
             foreach my $parent_uuid (@sel) {
                 if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
@@ -6737,7 +6730,8 @@ sub _bulkEdit {
 # encrypted fields?  Those are 'pass', 'passphrase', 'EXPECT:expect' and
 # 'EXPECT:send' (hash entries with 'change' set) plus the scalar
 # '__delete_hidden_fields__' flag.  _substCFG() works on raw field values,
-# so the affected environments must be decrypted before substitution.
+# so the fields it overwrites must be decrypted (or unmarked) first - see
+# _prepareBulkSecrets().
 sub _bulkListTouchesSecrets {
     my ($list) = @_;
     return 0 unless ref $list eq 'HASH';
@@ -6746,6 +6740,97 @@ sub _bulkListTouchesSecrets {
     }
     return 1 if $$list{'__delete_hidden_fields__'};
     return 0;
+}
+
+# Lazy-crypt helper: the environments a bulk edit will actually substitute
+# into - the selected records themselves, or, for a group / the root node,
+# its children (the same expansion the _substCFG() loop uses).  Returns a
+# list of UUIDs (unordered; each affected env is prepared exactly once).
+sub _bulkListAffectedEnvs {
+    my ($self, $sel, $all) = @_;
+    my %affected;
+    foreach my $parent_uuid (@$sel) {
+        if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
+            $affected{$_} = 1 for $$self{_GUI}{treeConnections}->_getChildren($parent_uuid, 0, $all);
+        } else {
+            $affected{$parent_uuid} = 1;
+        }
+    }
+    return keys %affected;
+}
+
+# Lazy-crypt helper: decrypt exactly the env fields a bulk edit list is
+# going to overwrite, and clear the markers of the fields it is going to
+# discard.  decrypt_env() would pay one PBKDF2 call (~0.15 s) for EVERY
+# marked field of every affected environment; the list usually touches one
+# or two of them.  The plan mirrors _substCFG():
+#   - a regexp change runs s/// on the CURRENT value, so the field must be
+#     plaintext first: decrypt it (a no-op when the field is unmarked);
+#   - a literal change overwrites the value wholesale, so no decryption is
+#     needed - but the marker MUST be cleared first: a marked field whose
+#     new value happens to look like hex ciphertext would make
+#     _needs_cipher() skip encrypting it at save time (plaintext on disk).
+#     '__delete_hidden_fields__' is a literal overwrite with '' too;
+#   - 'EXPECT:expect' overwrites the non-secret 'expect' pattern and needs
+#     no crypto at all.
+# Idempotent; the save path re-encrypts the unmarked plaintext via
+# cipher_pending().
+sub _prepareBulkSecrets {
+    my ($self, $sel, $list, $all) = @_;
+    my $cfg = $$self{_CFG};
+
+    foreach my $uuid ($self->_bulkListAffectedEnvs($sel, $all)) {
+        my $env = $cfg->{'environments'}{$uuid};
+        next unless ref $env eq 'HASH';
+
+        foreach my $field ('pass', 'passphrase') {
+            next unless $$list{$field}{'change'};
+            if ($$list{$field}{'regexp'} // 0) {
+                PACCryptStore::decrypt_env_field($cfg, $uuid, $field);
+            } else {
+                PACCryptStore::clear_env_marker($cfg, $uuid, $field);
+            }
+        }
+
+        # expect/send: only marked entries can be secrets, and only
+        # EXPECT:send / '__delete_hidden_fields__' overwrite 'send'
+        # (EXPECT:expect alone touches the non-secret pattern).  The
+        # _crypt lookup stays one level at a time: a two-level chain
+        # would autovivify an empty _crypt on secret-less records.
+        my $crypt = ref $env->{_crypt} eq 'HASH' ? $env->{_crypt} : undef;
+        my $send_change = $$list{'EXPECT:send'}{'change'};
+        my $delete_hidden = ($$list{'__delete_hidden_fields__'} // 0);
+        if (($send_change || $delete_hidden)
+            && ref $crypt eq 'HASH' && ref $crypt->{expect} eq 'HASH') {
+            if ($send_change) {
+                my $send_re = $$list{'EXPECT:send'}{'regexp'} // 0;
+                foreach my $i (keys %{$crypt->{expect}}) {
+                    if ($send_re) {
+                        PACCryptStore::decrypt_expect_send($cfg, $uuid, $i);
+                    } else {
+                        PACCryptStore::clear_env_marker($cfg, $uuid, 'expect', $i);
+                    }
+                }
+            }
+            # '__delete_hidden_fields__' overwrites the hidden entries'
+            # 'send' with '' - another literal overwrite, so their markers
+            # must go even when EXPECT:send only failed to decrypt them
+            # (a marked empty value would break the marked<=>ciphertext
+            # invariant).  'hidden' is checked truthy, exactly like the
+            # _substCFG() branch it mirrors (not eq '1').
+            if ($delete_hidden && ref $crypt->{expect} eq 'HASH') {
+                my $arr = $env->{'expect'};
+                if (ref $arr eq 'ARRAY') {
+                    foreach my $i (keys %{$crypt->{expect}}) {
+                        next unless ref $arr->[$i] eq 'HASH'
+                                 && $arr->[$i]{'hidden'};
+                        PACCryptStore::clear_env_marker($cfg, $uuid, 'expect', $i);
+                    }
+                }
+            }
+        }
+    }
+    return;
 }
 
 # Set the Save button label / tooltip / sensitivity to match the current

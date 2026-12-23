@@ -112,6 +112,9 @@ our @EXPORT_OK = qw(
     strip
     has_markers
     decrypt_env
+    decrypt_env_field
+    decrypt_expect_send
+    clear_env_marker
     decrypt_defaults
     decrypt_global_variables
     decrypt_all
@@ -953,6 +956,75 @@ sub decrypt_env {
 
     _drop_empty_crypt($env);
     return $n;
+}
+
+# Decrypt ONE marked env field ('pass' or 'passphrase') and clear its
+# marker.  The bulk-edit path only needs the fields the list actually
+# touches; decrypt_env() pays one PBKDF2 call (~0.15 s) for EVERY marked
+# field of the environment instead.  A no-op (0) when the field is not
+# marked: plaintext values are left as they are.
+sub decrypt_env_field {
+    my ($cfg, $uuid, $field) = @_;
+    return 0 unless ref $cfg eq 'HASH'
+                 && defined $field
+                 && ($field eq 'pass' || $field eq 'passphrase');
+    my $env = $cfg->{'environments'}{$uuid};
+    return 0 unless ref $env eq 'HASH';
+    my $crypt = $env->{_crypt};
+    return 0 unless ref $crypt eq 'HASH' && $crypt->{$field};
+    return 0
+        unless _decrypt_field($env, $field, 'decode', "environments/$uuid/$field");
+    delete $crypt->{$field};
+    _drop_empty_crypt($env);
+    return 1;
+}
+
+# Decrypt the 'send' of ONE expect entry and clear its marker - the
+# per-entry counterpart of decrypt_env_field() for the bulk-edit path.
+# Only hidden entries are secrets (the same skip decrypt_env() applies);
+# a no-op (0) when the entry is not marked or the expect array is missing
+# (a marker left over from a removed array).
+sub decrypt_expect_send {
+    my ($cfg, $uuid, $i) = @_;
+    return 0 unless ref $cfg eq 'HASH';
+    my $env = $cfg->{'environments'}{$uuid};
+    return 0 unless ref $env eq 'HASH';
+    my $crypt = $env->{_crypt};
+    return 0 unless ref $crypt eq 'HASH'
+                 && ref $crypt->{expect} eq 'HASH'
+                 && $crypt->{expect}{$i};
+    my $arr = $env->{'expect'};
+    return 0 unless ref $arr eq 'ARRAY';
+    my $h = $arr->[$i];
+    return 0 unless ref $h eq 'HASH';
+    return 0 unless ($h->{'hidden'} // '') eq '1';
+    return 0
+        unless _decrypt_field($h, 'send', 'raw', "environments/$uuid/expect/$i/send");
+    delete $crypt->{expect}{$i};
+    delete $crypt->{expect} unless %{$crypt->{expect}};
+    _drop_empty_crypt($env);
+    return 1;
+}
+
+# Clear ONE _crypt marker WITHOUT decrypting, for a value that is about to
+# be overwritten with a literal: the old ciphertext is discarded, so no
+# crypto is needed - but the marker MUST go, because a marked field whose
+# new value happens to look like hex ciphertext would make _needs_cipher()
+# skip encrypting it at save time (plaintext on disk).  @mpath is the
+# marker path inside the record after '_crypt' ('pass', ('expect', $i)).
+# Returns 1 when a marker was removed.
+sub clear_env_marker {
+    my ($cfg, $uuid, @mpath) = @_;
+    return 0 unless ref $cfg eq 'HASH' && @mpath;
+    my $env = $cfg->{'environments'}{$uuid};
+    return 0 unless ref $env eq 'HASH';
+    return 0 unless _clear_marker_at($env, '_crypt', @mpath);
+    # Mirror decrypt_env()'s cleanup: drop the emptied sub-hash, then the
+    # _crypt key itself when the last marker is gone.
+    _prune_subhash($env, $mpath[0], undef)
+        if $mpath[0] =~ /\A(expect|variables)\z/;
+    _drop_empty_crypt($env);
+    return 1;
 }
 
 # Decrypts the sudo password and the keepass password - the parts
