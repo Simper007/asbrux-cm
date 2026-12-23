@@ -17,6 +17,17 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: asbrux-cm:352
+msgid ""
+"A configuration profile from a previous version of AsbruX Connection "
+"Manager was found.\n"
+"\n"
+"Copy it into the new configuration directory? The old directory will not be "
+"modified or deleted.\n"
+"\n"
+"With a large number of connections, the migration may take some time."
+msgstr ""
+
 #: lib/PACCluster.pm:120
 #, perl-format
 msgid "Cluster Administration : %s (v%s)"

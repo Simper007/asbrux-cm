@@ -327,7 +327,8 @@ if (!-d "$ENV{'HOME'}/.config") {
 # (1.0.1 config-dir split).  ~/.config/asbru belongs to upstream
 # asbru-cm / pre-split installs and is only ever READ here: with
 # explicit user consent its contents are copied into the new config
-# dir.  It is never moved, modified or deleted.
+# dir, which is never moved, modified or deleted.  The prompt is
+# static _t() text and warns that copying a large profile takes time.
 #
 # Known limit: the interface language is chosen in the BEGIN block
 # above, before this migration runs, so the very first start after
@@ -348,7 +349,7 @@ if ($migrate_ask) {
         # static text via _t() - no paths, no user data - so set_markup()
         # inside _wConfirm has nothing to inject; paths only go to the log.
         $copy = _wConfirm(undef,
-                          _t("A configuration profile from a previous version of AsbruX Connection Manager was found.\n\nCopy it into the new configuration directory? The old directory will not be modified or deleted."),
+                          _t("A configuration profile from a previous version of AsbruX Connection Manager was found.\n\nCopy it into the new configuration directory? The old directory will not be modified or deleted.\n\nWith a large number of connections, the migration may take some time."),
                           'yes');
         1;
     };

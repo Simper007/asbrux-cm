@@ -14,6 +14,24 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n"
 "%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
+#: asbrux-cm:352
+msgid ""
+"A configuration profile from a previous version of AsbruX Connection "
+"Manager was found.\n"
+"\n"
+"Copy it into the new configuration directory? The old directory will not be "
+"modified or deleted.\n"
+"\n"
+"With a large number of connections, the migration may take some time."
+msgstr ""
+"Обнаружен профиль конфигурации от предыдущей версии AsbruX Connection "
+"Manager.\n"
+"\n"
+"Скопировать его в новый каталог конфигурации? Старый каталог не будет "
+"изменён или удалён.\n"
+"\n"
+"При большом количестве соединений миграция займёт некоторое время."
+
 #: lib/PACCluster.pm:120
 #, perl-format
 msgid "Cluster Administration : %s (v%s)"
