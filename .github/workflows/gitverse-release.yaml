@@ -150,7 +150,10 @@ jobs:
             case "$name" in
               *.deb|*.rpm)
                 python3 -m zipfile -c "$name.zip" "$name"
-                printf '%s\t%s\n' "$name.zip" "$name" >> manifest.tsv
+                # Manifest columns: upload name <TAB> local file under dl/.
+                # The second column must be the ZIP itself; pointing it at the
+                # original $name would upload raw DEB/RPM bytes under a .zip name.
+                printf '%s\t%s\n' "$name.zip" "$name.zip" >> manifest.tsv
                 echo "packed $name -> $name.zip"
                 ;;
               *.AppImage)
@@ -284,20 +287,42 @@ jobs:
           echo "verify list: http=$gcode"
           [ "$gcode" = "200" ] || { echo "::error::could not verify the uploaded assets"; exit 1; }
           python3 - <<'PY'
-          import json, sys
+          import json, os, sys
           data = json.load(open('assets_final.json', encoding='utf-8'))
           assets = data if isinstance(data, list) else data.get('assets', [])
-          have = set(a.get('name') for a in assets)
-          missing = []
+          by_name = {a.get('name'): a for a in assets}
+          problems = []
+          lines = 0
           for line in open('dl/manifest.tsv', encoding='utf-8'):
               line = line.rstrip('\n')
               if not line:
                   continue
-              upload_name = line.split('\t')[0]
-              if upload_name not in have:
-                  missing.append(upload_name)
-          if missing:
-              sys.exit('missing assets after upload: ' + ', '.join(missing))
-          print('verified: all manifest assets are present')
+              lines += 1
+              parts = line.split('\t')
+              if len(parts) != 2:
+                  problems.append('malformed manifest line: ' + line)
+                  continue
+              upload_name, local = parts
+              a = by_name.get(upload_name)
+              if a is None:
+                  problems.append('missing after upload: ' + upload_name)
+                  continue
+              # The API reports sizes as integers, but treat that as a claim:
+              # an unparseable value is a verification failure, not a pass.
+              try:
+                  got = int(a.get('size'))
+              except (TypeError, ValueError):
+                  problems.append('unparseable size for %s: %r'
+                                  % (upload_name, a.get('size')))
+                  continue
+              want = os.path.getsize('dl/' + local)
+              if got != want:
+                  problems.append('size mismatch for %s: gitverse=%s local=%s'
+                                  % (upload_name, got, want))
+          if not lines:
+              sys.exit('manifest is empty - nothing verified')
+          if problems:
+              sys.exit('; '.join(problems))
+          print('verified: all manifest assets present with matching sizes')
           PY
           echo "GITVERSE_RELEASE_DONE $TAG"
