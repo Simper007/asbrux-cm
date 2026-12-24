@@ -12,7 +12,7 @@
 # this spec through the regular ALT gear/hasher workflow.
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
 %{!?_version:%global _version 1.0.1}
-%{!?_release:%global _release alt1}
+%{!?_release:%global _release alt4}
 # Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
 # 6 — a new header layout plus a zstd payload. rpm 4.13 on ALT p10/p11 (and
 # rpm 4.11 on el7) cannot read that header: 4.11.3 fails to unpack it with
@@ -94,6 +94,10 @@ Requires:   nmap
 
 Recommends: keepassxc
 Recommends: fonts-ttf-google-noto-emoji
+# DejaVu Sans and DejaVu Sans Mono (the default terminal font set in
+# PACUtils) cover Cyrillic; libgtk+3 pulls no Cyrillic font by itself, so
+# the localized (ru) UI renders as tofu boxes on a bare ALT install.
+Recommends: fonts-ttf-dejavu
 Recommends: wl-clipboard
 # Tray icon on SNI-capable desktops; the app falls back to Gtk3::StatusIcon
 Suggests:   libayatana-appindicator3-gir
@@ -200,6 +204,12 @@ fi
 
 
 %changelog
+* Thu Dec 24 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt4
+- Recommends: fonts-ttf-dejavu — на голой установке ALT без кириллического
+  шрифта локализованный (ru) интерфейс рисуется «квадратиками»: libgtk+3
+  сам кириллический шрифт не тянет, а дефолтный шрифт терминала приложения
+  — DejaVu Sans Mono (PACUtils). Имя пакета сверено по листингам p10 и p11
+  (fonts-ttf-dejavu 2.37-alt2, noarch) 2026-12-24.
 * Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt3
 - Версия 1.0.1: отдельный каталог конфигурации ~/.config/asbrux-cm с
   интерактивным переносом старого профиля; расшифровка секретов по
