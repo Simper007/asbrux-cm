@@ -3567,6 +3567,9 @@ sub _tabMenu {
     push(@vte_menu_items, {label => _t('Close all terminals'), logical_icon => 'close', stockicon => 'gtk-close', code => sub {
         return $self->_closeAllTerminals();
     }});
+    push(@vte_menu_items, {label => _t('Close terminals to the right'), logical_icon => 'close', stockicon => 'gtk-close', sensitive => ($self->_terminalsToRight ? 1 : 0), code => sub {
+        return $self->_closeRightTerminals();
+    }});
 
     _wPopUpMenu(\@vte_menu_items, $event);
 
@@ -5075,6 +5078,50 @@ sub _closeAllTerminals {
     return 1;
 }
 
+sub _terminalsToRight {
+    my $self = shift;
+    my $tabs = $$self{_NOTEBOOK};
+    return () unless defined $tabs;
+
+    # Page of the clicked terminal; a split pair shares a single page (_SPLIT_VPANE).
+    my $my_widget = $$self{_SPLIT} ? $$self{_GUI}{_SPLIT_VPANE} : $$self{_GUI}{_VBOX};
+    return () unless ref($my_widget);
+    my $my_page = $tabs->page_num($my_widget);
+    return () if ($my_page // -1) < 0;
+
+    my @right;
+    foreach my $uuid (keys %PACMain::RUNNING) {
+        my $terminal = $PACMain::RUNNING{$uuid}{'terminal'};
+        next unless ref($terminal) =~ /^PACTerminal|PACShell$/go;
+        next unless $terminal->{_TABBED};
+        next unless ref($terminal->{_NOTEBOOK}) && $terminal->{_NOTEBOOK} eq $$self{_NOTEBOOK};
+        next unless ref($terminal->{_GUI});
+        my $widget = $terminal->{_SPLIT} ? $terminal->{_GUI}{_SPLIT_VPANE} : $terminal->{_GUI}{_VBOX};
+        next unless ref($widget);
+        my $page = $tabs->page_num($widget);
+        next if ($page // -1) < 0;
+        push(@right, $uuid) if $page > $my_page;
+    }
+    return @right;
+}
+
+sub _closeRightTerminals {
+    my $self = shift;
+    my @list = $self->_terminalsToRight;
+
+    if (!(scalar(@list) && _wConfirm($$self{_PARENTWINDOW}, _t("Are you sure you want to close <b>all</b> terminals to the right?")))) {
+        return 1;
+    }
+    # Work on a snapshot: stop() removes the UUID from %PACMain::RUNNING (and
+    # with a split pair, both halves), so re-check each record before closing.
+    foreach my $uuid (@list) {
+        if (ref($PACMain::RUNNING{$uuid}{'terminal'}) =~ /^PACTerminal|PACShell$/go) {
+            $PACMain::RUNNING{$uuid}{'terminal'}->stop('force', 'deep');
+        }
+    }
+    return 1;
+}
+
 sub _hasOtherTerminals {
     my $self = shift;
     my $list_count = keys %PACMain::RUNNING;
@@ -5506,6 +5553,14 @@ Kill the terminal and restart again
 =head2 sub _closeAllTerminals
 
 Function to close all opened terminals
+
+=head2 sub _terminalsToRight
+
+List of UUIDs of the tabbed terminals in the same notebook positioned to the right of the current one
+
+=head2 sub _closeRightTerminals
+
+Close the terminals to the right of the current one (with confirmation)
 
 =head2 sub _hasOtherTerminals
 
