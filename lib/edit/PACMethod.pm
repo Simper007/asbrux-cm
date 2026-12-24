@@ -47,66 +47,85 @@ use PACUtils;
 ###################################################################
 # Define GLOBAL CLASS variables
 
-our $CONTAINER = Gtk3::VBox->new(0, 0);
-my %METHODS;
+our $CONTAINER;      # Shared method-widget VBox; built on first use (see _build_methods)
+my %METHODS;         # Method label -> method object; built on first use (see _build_methods)
+my $METHODS_BUILT = 0;
 
 no strict 'refs'; # Trick or treat!! ;)
 
-eval {require "$RealBin/lib/method/PACMethod_generic.pm";}; die $@ if $@;
-$METHODS{'Generic Command'} = "PACMethod_generic"->new($CONTAINER);
+# The shared container and every connection-method helper are built lazily on
+# first use instead of at module load. Instantiating the helpers creates a large
+# GTK widget tree, and doing that while this module is merely being compiled
+# (for example under `perl -c`, or where no display is connected yet) aborts the
+# process with a fatal GtkStyleContext error. PACEdit constructs a PACMethod
+# object before touching $PACMethod::CONTAINER, so the lazy build is always
+# complete by the time the container is used.
+sub _build_methods {
+    return if $METHODS_BUILT;
 
-eval {require "$RealBin/lib/method/PACMethod_ssh.pm";}; die $@ if $@;
-$METHODS{'SSH'} = "PACMethod_ssh"->new($CONTAINER);
+    $CONTAINER = Gtk3::VBox->new(0, 0);
 
-eval {require "$RealBin/lib/method/PACMethod_mosh.pm";}; die $@ if $@;
-$METHODS{'MOSH'} = "PACMethod_mosh"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_generic.pm";}; die $@ if $@;
+    $METHODS{'Generic Command'} = "PACMethod_generic"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_cadaver.pm";}; die $@ if $@;
-$METHODS{'WebDAV'} = "PACMethod_cadaver"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_ssh.pm";}; die $@ if $@;
+    $METHODS{'SSH'} = "PACMethod_ssh"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_sftp.pm";}; die $@ if $@;
-$METHODS{'SFTP'} = "PACMethod_sftp"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_mosh.pm";}; die $@ if $@;
+    $METHODS{'MOSH'} = "PACMethod_mosh"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_ftp.pm";}; die $@ if $@;
-$METHODS{'FTP'} = "PACMethod_ftp"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_cadaver.pm";}; die $@ if $@;
+    $METHODS{'WebDAV'} = "PACMethod_cadaver"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_telnet.pm";}; die $@ if $@;
-$METHODS{'Telnet'} = "PACMethod_telnet"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_sftp.pm";}; die $@ if $@;
+    $METHODS{'SFTP'} = "PACMethod_sftp"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_cu.pm";}; die $@ if $@;
-$METHODS{'Serial (cu)'} = "PACMethod_cu"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_ftp.pm";}; die $@ if $@;
+    $METHODS{'FTP'} = "PACMethod_ftp"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_remote_tty.pm";}; die $@ if $@;
-$METHODS{'Serial (remote-tty)'} = "PACMethod_remote_tty"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_telnet.pm";}; die $@ if $@;
+    $METHODS{'Telnet'} = "PACMethod_telnet"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_3270.pm";}; die $@ if $@;
-$METHODS{'IBM 3270/5250'} = "PACMethod_3270"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_cu.pm";}; die $@ if $@;
+    $METHODS{'Serial (cu)'} = "PACMethod_cu"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_rdesktop.pm";}; die $@ if $@;
-$METHODS{'RDP (rdesktop)'} = "PACMethod_rdesktop"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_remote_tty.pm";}; die $@ if $@;
+    $METHODS{'Serial (remote-tty)'} = "PACMethod_remote_tty"->new($CONTAINER);
 
-eval {require "$RealBin/lib/method/PACMethod_xfreerdp.pm";}; die $@ if $@;
-$METHODS{'RDP (xfreerdp)'} = "PACMethod_xfreerdp"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_3270.pm";}; die $@ if $@;
+    $METHODS{'IBM 3270/5250'} = "PACMethod_3270"->new($CONTAINER);
 
-my ($vhelp, $vherr, $vhcode) = PACUtils::run_cmd({ argv => ['vncviewer','--help'], env => PACUtils::_external_env_hash() });
-# TigerVNC prints its help to stderr and exits non-zero, so inspect both streams.
-my $vinfo = ($vhelp // '') . ($vherr // '');
-my $vflavor = PACUtils::vncviewer_flavor($vinfo);
-my $tigervnc = ($vflavor eq 'TigerVNC') ? $vinfo : '';
-my $realvnc = ($vflavor eq 'RealVNC') ? $vinfo : '';
+    eval {require "$RealBin/lib/method/PACMethod_rdesktop.pm";}; die $@ if $@;
+    $METHODS{'RDP (rdesktop)'} = "PACMethod_rdesktop"->new($CONTAINER);
 
-if ($tigervnc) {
-    # Use TigerVNC
-    eval {require "$RealBin/lib/method/PACMethod_tigervnc.pm";}; die $@ if $@;
-    $METHODS{'VNC'} = "PACMethod_tigervnc"->new($CONTAINER);
-} elsif ($realvnc) {
-    # Use RealVNC
-    eval {require "$RealBin/lib/method/PACMethod_realvnc.pm";}; die $@ if $@;
-    $METHODS{'VNC'} = "PACMethod_realvnc"->new($CONTAINER);
-} else {
-    # Other VNC
-    eval {require "$RealBin/lib/method/PACMethod_vncviewer.pm";}; die $@ if $@;
-    $METHODS{'VNC'} = "PACMethod_vncviewer"->new($CONTAINER);
+    eval {require "$RealBin/lib/method/PACMethod_xfreerdp.pm";}; die $@ if $@;
+    $METHODS{'RDP (xfreerdp)'} = "PACMethod_xfreerdp"->new($CONTAINER);
+
+    my ($vhelp, $vherr, $vhcode) = PACUtils::run_cmd({ argv => ['vncviewer','--help'], env => PACUtils::_external_env_hash() });
+    # TigerVNC prints its help to stderr and exits non-zero, so inspect both streams.
+    my $vinfo = ($vhelp // '') . ($vherr // '');
+    my $vflavor = PACUtils::vncviewer_flavor($vinfo);
+    my $tigervnc = ($vflavor eq 'TigerVNC') ? $vinfo : '';
+    my $realvnc = ($vflavor eq 'RealVNC') ? $vinfo : '';
+
+    if ($tigervnc) {
+        # Use TigerVNC
+        eval {require "$RealBin/lib/method/PACMethod_tigervnc.pm";}; die $@ if $@;
+        $METHODS{'VNC'} = "PACMethod_tigervnc"->new($CONTAINER);
+    } elsif ($realvnc) {
+        # Use RealVNC
+        eval {require "$RealBin/lib/method/PACMethod_realvnc.pm";}; die $@ if $@;
+        $METHODS{'VNC'} = "PACMethod_realvnc"->new($CONTAINER);
+    } else {
+        # Other VNC
+        eval {require "$RealBin/lib/method/PACMethod_vncviewer.pm";}; die $@ if $@;
+        $METHODS{'VNC'} = "PACMethod_vncviewer"->new($CONTAINER);
+    }
+
+    # Mark the build complete only after every helper is in place, so a failed
+    # build is retried by the next new() instead of exposing a half-built
+    # container.
+    $METHODS_BUILT = 1;
 }
 
 use strict 'refs'; # Here we go!
@@ -119,6 +138,8 @@ use strict 'refs'; # Here we go!
 
 sub new {
     my $class = shift;
+
+    _build_methods();
 
     my $self = {};
 
