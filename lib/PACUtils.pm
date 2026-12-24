@@ -4946,11 +4946,18 @@ sub encode_terminal_text {
 # terminals print as garbage before the Windows banner.  Strip them from the
 # displayed stream while leaving the data used for pattern matching intact.
 #
-# Conhost also echoes an early focus report back as caret notation ("^[[O",
-# "^[[I") when the sequence reaches it before Win32 input mode is enabled.
-# That race only happens in the stream prelude, right in front of the Windows
-# banner, so the caret cleanup is limited to the opening bytes of the session:
-# later output (for example "cat -v") must keep such text intact.
+# Conhost also enables DECSET 1004 focus reporting in the same burst.  VTE
+# then answers focus changes with three-byte ESC[I / ESC[O reports written to
+# the PTY, and while the connection process is still in its authentication
+# phase the PTY slave is in canonical mode with echo+echoctl (verified with
+# an stty probe on 2026-12-24): the line discipline echoes the control bytes
+# straight back onto the grid as caret text ("^[[O", "^[[I") - a path no
+# stream dump can see.  Stripping the enable/disable markers keeps VTE from
+# ever turning focus reporting on, so no report is sent and nothing is echoed
+# back.  The strip is unconditional: 1004h can precede the Win32 marker, and
+# console applications in an SSH session do not depend on focus events.
+# The prelude caret cleanup stays as a defensive removal of caret text that
+# reaches the stream itself.
 sub filter_console_sequences {
     my ($state, $data) = @_;
     $state ||= {};
@@ -4972,13 +4979,17 @@ sub filter_console_sequences {
     # Expect delivers bytes, so this is a byte count.
     $state->{seen} = $seen + length($data) if $seen < 65536;
 
-    # Complete conhost/Win32-input-mode sequences.
+    # Complete conhost/Win32-input-mode sequences and the focus-report
+    # markers that start the caret echo described above.
     $buf =~ s/\e\[\?9001[hl]//g;
+    $buf =~ s/\e\[\?1004[hl]//g;
     $buf =~ s/\e\[O//g;
 
     # Hold back an incomplete sequence until the next read.  The prelude
-    # scanner has already split off its own pending tail.
-    if (!$tail && $buf =~ /(\e(?:\[(?:\?(?:9(?:0(?:0(?:1)?)?)?)?|O)?)?)\z/) {
+    # scanner has already split off its own pending tail.  The 1004 branch
+    # keeps a focus marker split across reads from reaching VTE in pieces:
+    # the strip above only ever sees complete markers.
+    if (!$tail && $buf =~ /(\e(?:\[(?:\?(?:9(?:0(?:0(?:1)?)?)?|1(?:0(?:0(?:4)?)?)?)?|O)?)?)\z/) {
         $tail = $1;
         $buf = substr($buf, 0, length($buf) - length($tail));
     }

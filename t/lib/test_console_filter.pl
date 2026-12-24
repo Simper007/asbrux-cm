@@ -30,12 +30,13 @@ my $st = {};
 is(filt($st, "hello\r\n"), "hello\r\n", 'plain text passes through');
 is(filt($st, "\e[31mred\e[0m"), "\e[31mred\e[0m", 'SGR colours pass through');
 is(filt($st, "\e[?25hX"), "\e[?25hX", 'cursor visibility sequence passes through');
-is(filt($st, "\e[?1004hX"), "\e[?1004hX", 'focus reporting sequence passes through');
 
 # Known conhost sequences are removed.
 $st = {};
 is(filt($st, "A\e[?9001hB\e[?9001lC\e[OD"),
    'ABCD', 'complete conhost sequences are stripped');
+is(filt($st, "X\e[?1004hY\e[?1004lZ"), 'XYZ',
+   'focus reporting markers are stripped');
 
 # Sequences split across reads are held back and stripped.
 $st = {};
@@ -59,7 +60,7 @@ is(filt($st, '^[[I^[[Ox'), 'x',
 
 $st = {};
 is(filt($st, "^[[O\e[?9001h\e[?1004h\e[?25l\e[2J\e[m\e[HMicrosoft"),
-   "\e[?1004h\e[?25l\e[2J\e[m\e[HMicrosoft",
+   "\e[?25l\e[2J\e[m\e[HMicrosoft",
    'caret artifact before the conhost preamble is stripped');
 
 # The artifact can be split across reads; the prefix is held back.
@@ -71,7 +72,7 @@ is(filt($st, "[O\e[?9001hMicrosoft"), 'Microsoft',
 
 # The artifact may follow control sequences or whitespace in the prelude.
 $st = {};
-is(filt($st, "\e[?1004h^[[OMicrosoft"), "\e[?1004hMicrosoft",
+is(filt($st, "\e[?25l^[[OMicrosoft"), "\e[?25lMicrosoft",
    'caret artifact after a control sequence is stripped');
 
 $st = {};
@@ -113,7 +114,7 @@ is(filt($st, "J^[[OMicrosoft"), "\e[2JMicrosoft",
 
 # Already emitted prelude data must be kept when a tail is held back.
 $st = {};
-is(filt($st, "\e[?1004h^[["), "\e[?1004h",
+is(filt($st, "\e[?25l^[["), "\e[?25l",
    'prelude data is kept when a caret tail is held');
 is(filt($st, 'Ox'), 'x', 'the held caret tail is completed on the next read');
 
@@ -137,7 +138,7 @@ is(filt($st, "\e[>0;276c^[[OMicrosoft"), "\e[>0;276cMicrosoft",
 $st = {};
 my $raw_prelude = "^[[O\e[?9001h\e[?1004h\e[?25l\e[2J\e[m\e[HMicrosoft Windows\r\n";
 my $clean = join('', map { filt($st, $_) } split //, $raw_prelude);
-is($clean, "\e[?1004h\e[?25l\e[2J\e[m\e[HMicrosoft Windows\r\n",
+is($clean, "\e[?25l\e[2J\e[m\e[HMicrosoft Windows\r\n",
    'byte-by-byte conhost prelude is cleaned');
 
 # Once the session is running the same text is legitimate output.
@@ -145,6 +146,26 @@ $st = {};
 is(filt($st, "Banner\r\n"), "Banner\r\n", 'the banner passes through');
 is(filt($st, "cat -v: ^[[O\r\n"), "cat -v: ^[[O\r\n",
    'caret text after the prelude is left untouched');
+
+# Focus reporting markers are stripped at any point: leaving 1004 on would
+# make VTE answer focus changes with ESC[I/ESC[O, which the PTY echoes back
+# as caret text while the connection is still authenticating.
+$st = {};
+is(filt($st, "Banner\r\n\e[?1004hX\e[?1004lY"), "Banner\r\nXY",
+   'focus reporting markers are stripped after the prelude');
+
+# A focus marker split across reads must not reach VTE in pieces.
+$st = {};
+is(filt($st, "A\e[?100"), 'A', 'a partial focus marker is held');
+is(filt($st, '4hB'), 'B', 'a split focus marker is stripped');
+$st = {};
+is(filt($st, "\e[?1004"), '', 'a complete-prefix focus marker is held');
+is(filt($st, 'lX'), 'X', 'a split focus disable is stripped');
+
+# Mouse tracking and other private modes keep working.
+$st = {};
+is(filt($st, "\e[?1000h\e[?1006lM"), "\e[?1000h\e[?1006lM",
+   'mouse tracking sequences pass through');
 
 # State does not leak between streams.
 my $s1 = {};
