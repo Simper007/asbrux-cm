@@ -4084,7 +4084,13 @@ sub _showAboutWindow {
     $dialog->set_title(_t('About'));
     $dialog->set_program_name('');
     $dialog->set_version($version_txt);
-    $dialog->set_logo(_pixBufFromFile("$RES_DIR/asbru-logo-400.png"));
+    # program_name stays empty above, so the name is carried by the logo:
+    # use the with-text variant here (as on the splash screen).  Fall back
+    # to the plain mark when the with-text file is absent from an
+    # incomplete build.
+    my $logo = _pixBufFromFile("$RES_DIR/asbru-logo-text-400.png")
+            || _pixBufFromFile("$RES_DIR/asbru-logo-400.png");
+    $dialog->set_logo($logo) if ref $logo;
     $dialog->set_copyright($copyright);
     $dialog->set_website('https://github.com/Simper007/asbrux-cm');
     $dialog->set_website_label(_t('Website'));

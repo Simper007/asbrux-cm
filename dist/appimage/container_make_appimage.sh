@@ -17,7 +17,9 @@ ln -s ./opt/asbru-cm/dist/appimage/AppRun /var/appimage-dir/AppRun
 
 chmod a+x /var/appimage-dir/AppRun
 
-dos2unix /var/appimage-dir/opt/asbru-cm/res/asbrux-cm.desktop /var/appimage-dir/opt/asbru-cm/res/asbru-logo.svg /var/appimage-dir/opt/asbru-cm/dist/appimage/AppRun
+# NB: the SVG is NOT dos2unix'd - it is a single huge base64 line and the
+# repo already keeps it LF; old dos2unix builds choke on such lines.
+dos2unix /var/appimage-dir/opt/asbru-cm/res/asbrux-cm.desktop /var/appimage-dir/opt/asbru-cm/dist/appimage/AppRun
 
 # Ensure the desktop file references the icon key present in AppDir (asbrux-cm)
 sed -i 's/^Icon=.*/Icon=asbrux-cm/' /var/appimage-dir/opt/asbru-cm/res/asbrux-cm.desktop || true

@@ -821,7 +821,7 @@ if ($ARCH_TMP =~ /x86_64/gio) {
 }
 my $RES_DIR = "$RealBin/res";
 my $THEME_DIR = "$RES_DIR/themes/default";
-my $SPLASH_IMG = "$RES_DIR/asbru-logo-400.png";
+my $SPLASH_IMG = "$RES_DIR/asbru-logo-text-400.png";
 my $CFG_DIR = $ENV{"ASBRU_CFG"};
 my $CFG_FILE = "$CFG_DIR/asbru.yml";
 my $R_CFG_FILE = $PACMain::R_CFG_FILE;
