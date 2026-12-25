@@ -3687,20 +3687,24 @@ msgstr ""
 msgid "ERROR: Could not find the embedded RDP window"
 msgstr ""
 
-#: lib/PACTerminal.pm:5482
+#: lib/PACTerminal.pm:5495
 msgid "Send CTRL+ALT+DEL"
 msgstr ""
 
-#: lib/PACTerminal.pm:5485
+#: lib/PACTerminal.pm:5502
 msgid "Send text from clipboard"
 msgstr ""
 
-#: lib/PACTerminal.pm:5488
-msgid "Send text from clipboard with RU layout (experimental)"
+#: lib/PACTerminal.pm:5503
+msgid "as key presses"
 msgstr ""
 
-#: lib/PACTerminal.pm:5491
-msgid "Send text from clipboard with EN layout (experimental)"
+#: lib/PACTerminal.pm:5506
+msgid "as key presses (EN on remote PC)"
+msgstr ""
+
+#: lib/PACTerminal.pm:5509
+msgid "as key presses (RU on remote PC)"
 msgstr ""
 
 #: lib/PACTerminal.pm:5543 lib/PACTerminal.pm:5577 lib/PACTerminal.pm:5853

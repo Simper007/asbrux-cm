@@ -11,10 +11,13 @@
 #     layout-question dialog, the dialog's two labels and its
 #     "Russian layout"/"English layout" options) must be gone from the
 #     code and from the live catalog entries: the baseline now comes from
-#     the two inline menu items ("...with RU layout..."/"...with EN
-#     layout..."), so a lingering dialog string would be dead weight and
-#     the generic "Russian"/"English" pair must never come back (the
-#     gendered translations belong to the layout context only);
+#     the "Send text from clipboard" submenu items ("as key presses
+#     (EN/RU on remote PC)"), so a lingering dialog string would be dead
+#     weight and the generic "Russian"/"English" pair must never come back
+#     (the gendered translations belong to the layout context only);
+#   - the flat "...with RU/EN layout (experimental)" menu-item msgids must
+#     be gone too: the clipboard variants now live in that submenu, so the
+#     old wording is dead weight;
 #   - the pre-borrow skip warning ("...skipped %d character(s) the layout
 #     cannot type") must be gone too: the planner now borrows the other
 #     layout for characters the active one lacks, so only characters
@@ -25,9 +28,9 @@
 #     stale .po edits, AND must not contain the removed msgids (a stale
 #     .mo would still carry them).  .mo strings are NUL-terminated, so
 #     the search is anchored on the trailing NUL: several msgids are
-#     prefixes of others (the short timeout notice of the long one,
-#     'Send text from clipboard' of the auto-layout menu items), and a
-#     bare substring would false-pass on a catalog that only carries the
+#     prefixes of others ('as key presses' of the EN/RU variants, the
+#     short timeout / stop-focus notices of the longer ones), and a bare
+#     substring would false-pass on a catalog that only carries the
 #     longer form.
 #
 # Usage:
@@ -46,8 +49,12 @@ my $ROOT = abs_path("$RealBin/../..") or die "cannot resolve repo root";
 
 # The exact English msgids, as they appear in PACTerminal.pm and in every
 # catalog.
-my $MSGID_MENU_RU   = 'Send text from clipboard with RU layout (experimental)';
-my $MSGID_MENU_EN   = 'Send text from clipboard with EN layout (experimental)';
+my $MSGID_KEYPRESS
+                  = 'as key presses';
+my $MSGID_KEYPRESS_EN
+                  = 'as key presses (EN on remote PC)';
+my $MSGID_KEYPRESS_RU
+                  = 'as key presses (RU on remote PC)';
 my $MSGID_SWITCHERR = 'ERROR: Failed to switch the keyboard layout in the embedded RDP session';
 my $MSGID_SKIPPED   = 'RDP auto-layout: skipped %d character(s) no layout can type';
 my $MSGID_TIMEOUT   = 'Timed out sending the clipboard text';
@@ -62,8 +69,13 @@ my $MSGID_FOCUSERR  = 'ERROR: The embedded RDP window could not be focused';
 # borrowing, a character the active layout lacks is typed by temporarily
 # switching to the other one, so only characters absent from BOTH tables
 # are skipped and the old wording ('the layout cannot type') misleads.
+# The flat "...with RU/EN layout (experimental)" item msgids are gone too:
+# the clipboard variants now live in the "Send text from clipboard"
+# submenu ("as key presses ..."), so the old wording is dead weight.
 my @GONE_MSGIDS = (
     'Send text from clipboard with auto-layout (experimental)',
+    'Send text from clipboard with RU layout (experimental)',
+    'Send text from clipboard with EN layout (experimental)',
     'Russian layout',
     'English layout',
     'Russian',
@@ -147,9 +159,10 @@ sub find_entry {
     return wantarray ? @hits : $hits[0];
 }
 
-my @MSGIDS = ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR, $MSGID_SKIPPED,
-              $MSGID_TIMEOUT, $MSGID_STOPFOCUS, $MSGID_STOPFOCUSPT,
-              $MSGID_PLAIN, $MSGID_FOCUSERR);
+my @MSGIDS = ($MSGID_KEYPRESS, $MSGID_KEYPRESS_EN, $MSGID_KEYPRESS_RU,
+              $MSGID_SWITCHERR, $MSGID_SKIPPED, $MSGID_TIMEOUT,
+              $MSGID_STOPFOCUS, $MSGID_STOPFOCUSPT, $MSGID_PLAIN,
+              $MSGID_FOCUSERR);
 
 ###################################################################
 # 1. PACTerminal.pm passes the msgids as literals; the dialog-era
@@ -171,10 +184,16 @@ for my $msgid (@MSGIDS) {
 # type every run in the wrong layout.  Capture the argument of the FIRST
 # _sendRdpAutoLayoutClipboardText call after each label - the item's code
 # sits between the two, so the lazy match cannot reach into the other
-# item even if the arguments were exchanged.
+# item even if the arguments were exchanged.  The plain item must wire to
+# the plain sender, and the parent must be a submenu parent (the three
+# variants live under "Send text from clipboard", not flat in the menu).
+ok($term =~ /label => _t\('\Q$MSGID_PLAIN\E'\).*?submenu => \[/s,
+   "the '$MSGID_PLAIN' item is a submenu parent");
+ok($term =~ /label => _t\('\Q$MSGID_KEYPRESS\E'\).*?_sendRdpClipboardText\(\)/s,
+   "the '$MSGID_KEYPRESS' item wires to the plain sender");
 for my $pair (
-    [$MSGID_MENU_RU, 'cyrillic'],
-    [$MSGID_MENU_EN, 'latin'],
+    [$MSGID_KEYPRESS_EN, 'latin'],
+    [$MSGID_KEYPRESS_RU, 'cyrillic'],
 ) {
     my ($label, $want) = @$pair;
     if ($term =~ /label => _t\('\Q$label\E'\).*?_sendRdpAutoLayoutClipboardText\('(\w+)'\)/s) {
@@ -183,6 +202,18 @@ for my $pair (
         fail("the '$label' menu item passes a baseline to _sendRdpAutoLayoutClipboardText");
     }
 }
+# Pin the submenu ORDER: the three children must appear under the submenu
+# parent in the user-specified sequence plain, EN, RU.  The wiring checks
+# above match lazily per label, so they would still pass if the items were
+# reordered; this pins their relative positions (the first occurrence of
+# each exact _t() literal - the EN/RU literals carry their own closing
+# quote, so they cannot match inside the plain one or vice versa).
+my $i_sub   = index($term, 'submenu => [');
+my $i_plain = index($term, "_t('$MSGID_KEYPRESS')");
+my $i_en    = index($term, "_t('$MSGID_KEYPRESS_EN')");
+my $i_ru    = index($term, "_t('$MSGID_KEYPRESS_RU')");
+ok($i_sub >= 0 && $i_sub < $i_plain && $i_plain < $i_en && $i_en < $i_ru,
+   "the submenu parent opens before the children, which appear in the order plain, EN, RU");
 # The dialog-era strings must not linger anywhere in the source.
 for my $s (@GONE_SRC_STRINGS) {
     ok(index($term, $s) < 0,
@@ -219,8 +250,9 @@ for my $cat ('po/asbru-cm.pot', 'po/ru.po', 'po/it.po') {
 # skipped-character count wrong at runtime.
 my %lang_checks = (
     'po/ru.po' => {
-        $MSGID_MENU_RU   => ['русской раскладкой', 'экспериментально'],
-        $MSGID_MENU_EN   => ['английской раскладкой', 'экспериментально'],
+        $MSGID_KEYPRESS     => ['как нажатие клавиш'],
+        $MSGID_KEYPRESS_EN  => ['как нажатие клавиш', 'EN на удаленном ПК'],
+        $MSGID_KEYPRESS_RU  => ['как нажатие клавиш', 'RU на удаленном ПК'],
         $MSGID_SWITCHERR => ['переключить раскладку'],
         $MSGID_SKIPPED   => ['Автоматическая раскладка RDP', 'пропущено',
                              'ни одна раскладка', '%d'],
@@ -228,8 +260,9 @@ my %lang_checks = (
         $MSGID_FOCUSERR  => ['установить фокус'],
     },
     'po/it.po' => {
-        $MSGID_MENU_RU   => ['layout russo', 'sperimentale'],
-        $MSGID_MENU_EN   => ['layout inglese', 'sperimentale'],
+        $MSGID_KEYPRESS     => ['pressione dei tasti'],
+        $MSGID_KEYPRESS_EN  => ['pressione dei tasti', 'EN sul PC remoto'],
+        $MSGID_KEYPRESS_RU  => ['pressione dei tasti', 'RU sul PC remoto'],
         $MSGID_SWITCHERR => ['cambiare il layout'],
         $MSGID_SKIPPED   => ['Layout automatico RDP', 'ignorati',
                              'nessun layout', '%d'],
@@ -277,10 +310,12 @@ for my $pair (['po/ru.po', 'res/locale/ru/LC_MESSAGES/asbru-cm.mo'],
         # One assertion: entry present, translation non-empty, AND both
         # the msgid and the translated bytes in the .mo (a missing entry
         # must fail, not vacuously pass).  The trailing NUL anchors the
-        # match: .mo strings are NUL-terminated, and without it the short
-        # timeout msgid / 'Send text from clipboard' would false-pass on
-        # a stale catalog via their longer prefix siblings.  The length
-        # guard rejects an empty translation (index of '' is always >= 0).
+        # match: .mo strings are NUL-terminated, and several msgids are
+        # prefixes of others ('as key presses' of the EN/RU variants, the
+        # short timeout / stop-focus notices of the longer ones), so a
+        # bare substring would false-pass on a stale catalog that only
+        # carries the longer form.  The length guard rejects an empty
+        # translation (index of '' is always >= 0).
         ok($entry && defined $entry->{msgstr} && length($entry->{msgstr}) > 0
            && index($blob, encode('UTF-8', $msgid) . "\0") >= 0
            && index($blob, encode('UTF-8', $entry->{msgstr}) . "\0") >= 0,

@@ -4114,24 +4114,29 @@ msgid "ERROR: Could not find the embedded RDP window"
 msgstr "ERRORE: impossibile trovare la finestra RDP integrata"
 
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
-#: lib/PACTerminal.pm:5482
+#: lib/PACTerminal.pm:5495
 msgid "Send CTRL+ALT+DEL"
 msgstr "Invia CTRL+ALT+DEL"
 
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
-#: lib/PACTerminal.pm:5485
+#: lib/PACTerminal.pm:5502
 msgid "Send text from clipboard"
 msgstr "Invia il testo dagli appunti"
 
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
-#: lib/PACTerminal.pm:5488
-msgid "Send text from clipboard with RU layout (experimental)"
-msgstr "Invia il testo dagli appunti con layout russo (sperimentale)"
+#: lib/PACTerminal.pm:5503
+msgid "as key presses"
+msgstr "come pressione dei tasti"
 
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
-#: lib/PACTerminal.pm:5491
-msgid "Send text from clipboard with EN layout (experimental)"
-msgstr "Invia il testo dagli appunti con layout inglese (sperimentale)"
+#: lib/PACTerminal.pm:5506
+msgid "as key presses (EN on remote PC)"
+msgstr "come pressione dei tasti (EN sul PC remoto)"
+
+# Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
+#: lib/PACTerminal.pm:5509
+msgid "as key presses (RU on remote PC)"
+msgstr "come pressione dei tasti (RU sul PC remoto)"
 
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
 #: lib/PACTerminal.pm:5543 lib/PACTerminal.pm:5577 lib/PACTerminal.pm:5853

@@ -5257,7 +5257,8 @@ sub _showEmbedMessages {
 # every chunk, so a focus change during a long typing run cannot leak the
 # remainder of the clipboard into another application either.
 #
-# The experimental "auto-layout" items additionally switch the REMOTE
+# The two auto-layout submenu items ("as key presses (EN/RU on remote PC)")
+# additionally switch the REMOTE
 # keyboard layout (Left Alt+Shift - a toggle with no programmatic readback)
 # at script boundaries, so mixed Cyrillic+Latin text types correctly, and
 # borrow the other layout for a cluster of characters the active layout's
@@ -5494,15 +5495,22 @@ sub _sendKeysMenu {
         { label => _t('Send CTRL+ALT+DEL'), logical_icon => 'input-keyboard', stockicon => 'gtk-execute', code => sub {
             $self->_deferSendKeys(sub { $self->_sendRdpKeyCombo() });
         } },
-        { label => _t('Send text from clipboard'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
-            $self->_deferSendKeys(sub { $self->_sendRdpClipboardText() });
-        } },
-        { label => _t('Send text from clipboard with RU layout (experimental)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
-            $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('cyrillic') });
-        } },
-        { label => _t('Send text from clipboard with EN layout (experimental)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
-            $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('latin') });
-        } },
+        # Clipboard text: one submenu with the three typing variants.  The
+        # plain item types with 'xdotool type' through the LOCAL keymap, so it
+        # only comes out right when the local and remote layouts agree; the two
+        # auto-layout items state the remote's layout right now (EN / RU) and
+        # switch it as needed - see the block comment above.
+        { label => _t('Send text from clipboard'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', submenu => [
+            { label => _t('as key presses'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+                $self->_deferSendKeys(sub { $self->_sendRdpClipboardText() });
+            } },
+            { label => _t('as key presses (EN on remote PC)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+                $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('latin') });
+            } },
+            { label => _t('as key presses (RU on remote PC)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+                $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('cyrillic') });
+            } },
+        ] },
     );
 
     _wPopUpMenu(\@menu_items, $event);
@@ -5629,8 +5637,8 @@ sub _rdpStopMsgTimeout {
 
 # Type $bytes (UTF-8 encoded) into the embedded RDP session as keystrokes, in
 # chunks, re-verifying the focus before every chunk.  Shared by the plain
-# clipboard-text sender (_sendRdpClipboardText) and the experimental
-# auto-layout sender (_sendRdpAutoLayoutClipboardText).
+# clipboard-text sender (_sendRdpClipboardText) and the auto-layout
+# sender (_sendRdpAutoLayoutClipboardText).
 #
 # $budget is a hash ref { deadline => epoch seconds, typed => 0|1 } advanced in
 # place, so one overall time budget can span several calls (the auto-layout
@@ -5846,8 +5854,8 @@ sub _typeRdpRunKeys {
 # each key position with ITS active layout, so the remote layout has to be
 # driven.  Alt+Shift is a toggle with no programmatic readback, so the
 # remote's current layout cannot be detected - the user states it by clicking
-# the menu item that matches the remote's layout right now ("RU layout" /
-# "EN layout").  The choice is used only for this run and never persisted (a
+# the submenu item that matches the remote's layout right now ("as key
+# presses (RU/EN on remote PC)").  The choice is used only for this run and never persisted (a
 # stored guess would drift silently: a manual Alt+Shift, Windows per-window
 # layout memory or a reconnect).
 #
@@ -6440,7 +6448,7 @@ Current CLIPBOARD selection as text ('' when unavailable)
 
 =head2 sub _sendKeysMenu
 
-Popup menu of the "Send key combinations" button (CTRL+ALT+DEL, clipboard text, clipboard text with automatic remote-layout switching selected by the RU/EN menu item)
+Popup menu of the "Send key combinations" button: CTRL+ALT+DEL, and the "Send text from clipboard" submenu with the three typing variants - plain key presses, or auto-layout typing with the remote's current layout stated as EN / RU by the child item
 
 =head2 sub _sendRdpKeyCombo
 
@@ -6460,7 +6468,7 @@ Type one auto-layout segment's DECODED text as explicit X keycodes ('xdotool key
 
 =head2 sub _sendRdpAutoLayoutClipboardText
 
-Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct; characters the active layout's table lacks but the other one has (# $ @ ... in RU, the Cyrillic letters and the No-sign in EN) are borrowed with a temporary switch and switch back. Typing goes through explicit X keycodes (_typeRdpRunKeys), NOT 'xdotool type': the local keymap cannot resolve Cyrillic keysyms. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); only undecodable text falls back to plain typing without layout planning (all-neutral text goes through the same planner and borrows as needed). Characters absent from both layout tables are skipped and reported in one end-of-run warning
+Type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct; characters the active layout's table lacks but the other one has (# $ @ ... in RU, the Cyrillic letters and the No-sign in EN) are borrowed with a temporary switch and switch back. Typing goes through explicit X keycodes (_typeRdpRunKeys), NOT 'xdotool type': the local keymap cannot resolve Cyrillic keysyms. Alt+Shift has no readback, so the user states the remote's current layout by picking the submenu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); only undecodable text falls back to plain typing without layout planning (all-neutral text goes through the same planner and borrows as needed). Characters absent from both layout tables are skipped and reported in one end-of-run warning
 
 =head2 sub _zoomHandler
 
