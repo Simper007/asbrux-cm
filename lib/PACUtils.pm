@@ -804,7 +804,7 @@ require Exporter;
 # Define GLOBAL CLASS variables
 
 our $APPNAME = 'AsbruX Connection Manager';
-our $APPVERSION = '1.0.1';
+our $APPVERSION = '1.0.2';
 our $DEBUG_LEVEL = 1;
 our $ARCH = '';
 my ($ARCH_TMP, $_ae, $_ac) = run_cmd({ argv => ['/bin/uname','-m'], env => _external_env_hash() });

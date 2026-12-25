@@ -1,5 +1,5 @@
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
-%{!?_version:%global _version 1.0.1}
+%{!?_version:%global _version 1.0.2}
 %{!?_release:%global _release 1}
 # Legacy-compatible output format: rpm 6 defaults to a zstd payload plus a
 # header format that rpm 4.11 (el7) and rpm 4.13 (ALT p10/p11) cannot read.
@@ -192,6 +192,19 @@ fi
 
 
 %changelog
+* Sat Dec 26 2026 Artem Naumov <simper@outlook.com> 1.0.2-1
+- Version 1.0.2: new high-contrast logo and icon set; the splash screen
+  and the about dialog pick the logo matching the active palette;
+  asbru-dark theme polish (uniform button surfaces, clean tab strips);
+  translated first-start migration prompt (ru, it); own D-Bus
+  application id (org.asbrux-cm.main) so AsbruX runs in parallel with
+  upstream asbru-cm; faster saves (already-encrypted secrets are not
+  re-encrypted, bulk edits decrypt only touched fields, quick
+  preferences save once); RDP: "Send key combinations" button,
+  experimental auto-layout clipboard sender with Cyrillic, "Close
+  terminals to the right"; fixed stray ^[[O characters at the start of
+  Windows SSH sessions; the UI-emojis preference takes effect in the
+  running app.
 * Tue Dec 22 2026 Artem Naumov <simper@outlook.com> 1.0.1-2
 - Version 1.0.1: configuration directory split (~/.config/asbrux-cm) with
   interactive migration, on-demand secret decryption (faster startup and

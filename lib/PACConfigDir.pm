@@ -49,7 +49,7 @@ our @EXPORT_OK = qw(
     copy_profile_dir
 );
 
-our $VERSION = '1.0.1';
+our $VERSION = '1.0.2';
 
 # Fork-specific default configuration directory (since the 1.0.1 split).
 sub default_dir {

@@ -1,3 +1,31 @@
+asbrux-cm (1.0.2-1) unstable; urgency=medium
+
+  * New high-contrast logo and icon set: start-menu, taskbar, tray and
+    window icons keep their contrast on dark themes; the splash screen
+    and the about dialog pick the logo matching the active palette.
+  * asbru-dark theme polish: button captions and notebook tab names no
+    longer sit on differently coloured patches or light strips.
+  * The first-start profile-migration prompt is now translated
+    (Russian, Italian) and warns that copying a large profile takes
+    time.
+  * Parallel operation with upstream asbru-cm: AsbruX owns its own
+    D-Bus application id (org.asbrux-cm.main). Quit a running AsbruX
+    1.0.1 or older before starting this version.
+  * Faster saves: secrets already encrypted are not re-encrypted, bulk
+    edits decrypt only the fields they change, and quick preferences
+    save exactly once.
+  * RDP: "Send key combinations" button (CTRL+ALT+DEL and others) for
+    embedded sessions; experimental auto-layout clipboard text sender
+    with Cyrillic support; "Close terminals to the right" in the tab
+    label menu.
+  * Fixed stray ^[[O service characters at the start of Windows SSH
+    sessions.
+  * The UI-emojis preference now takes effect in the running app.
+  * Packaging: the ALT package recommends fonts-ttf-dejavu (Cyrillic
+    UI font) and xdotool (RDP key injection).
+
+ -- Artem Naumov <simper@outlook.com>  Sat, 26 Dec 2026 12:00:00 +0000
+
 asbrux-cm (1.0.1-1) unstable; urgency=medium
 
   * Configuration directory split: the default profile directory is now
