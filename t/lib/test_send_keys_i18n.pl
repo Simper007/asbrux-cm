@@ -4,21 +4,26 @@
 #   - the English msgids must stay byte-identical between PACTerminal.pm
 #     and the catalogs (po/asbru-cm.pot, po/ru.po, po/it.po): gettext
 #     matches msgids exactly, so any drift silently reverts the menu and
-#     dialogs to English;
+#     the error dialogs to English;
 #   - the Russian/Italian translations must exist, be non-empty and
-#     non-fuzzy, and keep the markup tags (the warning label goes through
-#     Gtk3 set_markup()) and the explicit line breaks (they bound the
-#     dialog width);
-#   - the generic "Russian"/"English" msgids (renamed to
-#     "Russian layout"/"English layout" so the gendered translations stay
-#     context-safe) must be gone from the catalogs;
+#     non-fuzzy (gettext ignores fuzzy entries);
+#   - the dialog-era msgids (the auto-layout menu item that opened a
+#     layout-question dialog, the dialog's two labels and its
+#     "Russian layout"/"English layout" options) must be gone from the
+#     code and from the live catalog entries: the baseline now comes from
+#     the two inline menu items ("...with RU layout..."/"...with EN
+#     layout..."), so a lingering dialog string would be dead weight and
+#     the generic "Russian"/"English" pair must never come back (the
+#     gendered translations belong to the layout context only);
 #   - the tracked compiled catalogs (res/locale/*/LC_MESSAGES/*.mo) must
 #     exist and contain the msgid and the translated bytes, i.e. not be
-#     stale .po edits.  .mo strings are NUL-terminated, so the search is
-#     anchored on the trailing NUL: several msgids are prefixes of others
-#     (the short timeout notice of the long one, 'Send text from
-#     clipboard' of the auto-layout menu item), and a bare substring
-#     would false-pass on a catalog that only carries the longer form.
+#     stale .po edits, AND must not contain the removed msgids (a stale
+#     .mo would still carry them).  .mo strings are NUL-terminated, so
+#     the search is anchored on the trailing NUL: several msgids are
+#     prefixes of others (the short timeout notice of the long one,
+#     'Send text from clipboard' of the auto-layout menu items), and a
+#     bare substring would false-pass on a catalog that only carries the
+#     longer form.
 #
 # Usage:
 #   perl t/lib/test_send_keys_i18n.pl
@@ -35,20 +40,29 @@ use Encode qw(encode);
 my $ROOT = abs_path("$RealBin/../..") or die "cannot resolve repo root";
 
 # The exact English msgids, as they appear in PACTerminal.pm and in every
-# catalog.  The two dialog strings carry real newlines (the _t() literals
-# are double-quoted in the source); the PO parser below unfolds the \n
-# escapes, so the comparison works on the decoded values.
-my $MSGID_MENU      = 'Send text from clipboard with auto-layout (experimental)';
-my $MSGID_LBLUP     = "<b>Auto-layout (experimental)</b>\n"
-    . "If the local and remote keyboard layouts differ,\n"
-    . "part of the text may be garbled or lost.";
-my $MSGID_LBLDOWN   = "Which keyboard layout is currently active in the remote (RDP) session?\n"
-    . "While typing, the remote layout is switched as needed with Alt+Shift.";
-my $MSGID_RU_LAYOUT = 'Russian layout';
-my $MSGID_EN_LAYOUT = 'English layout';
+# catalog.
+my $MSGID_MENU_RU   = 'Send text from clipboard with RU layout (experimental)';
+my $MSGID_MENU_EN   = 'Send text from clipboard with EN layout (experimental)';
 my $MSGID_SWITCHERR = 'ERROR: Failed to switch the keyboard layout in the embedded RDP session';
 my $MSGID_TIMEOUT   = 'Timed out sending the clipboard text';
 my $MSGID_PLAIN     = 'Send text from clipboard';
+my $MSGID_FOCUSERR  = 'ERROR: The embedded RDP window could not be focused';
+
+# The dialog-era msgids that must be gone (code + live catalog entries +
+# compiled catalogs).
+my @GONE_MSGIDS = (
+    'Send text from clipboard with auto-layout (experimental)',
+    'Russian layout',
+    'English layout',
+    'Russian',
+    'English',
+);
+# The dialog labels carried real newlines (double-quoted _t() literals in
+# the source); checked as source-level text below.
+my @GONE_SRC_STRINGS = (
+    '<b>Auto-layout (experimental)</b>\nIf the local and remote keyboard layouts differ,\npart of the text may be garbled or lost.',
+    'Which keyboard layout is currently active in the remote (RDP) session?\nWhile typing, the remote layout is switched as needed with Alt+Shift.',
+);
 
 # Minimal PO/POT parser: unfolds "msgid ""/msgstr "" continuation blocks
 # and unescapes \n \t \" \\. Enough for the entries under test; it does
@@ -56,7 +70,7 @@ my $MSGID_PLAIN     = 'Send text from clipboard';
 # msgctxt entry is dropped WITH its msgid/msgstr (the msgid that follows
 # the msgctxt line belongs to the dropped entry), so a contextual entry
 # can never masquerade as a plain one in find_entry().  Obsolete (#~)
-# entries are comments and are ignored, so the stale-msgid checks below
+# entries are comments and are ignored, so the gone-msgid checks below
 # look at live entries only.
 sub po_unescape {
     my ($s) = @_;
@@ -120,13 +134,12 @@ sub find_entry {
     return wantarray ? @hits : $hits[0];
 }
 
-my @MSGIDS = ($MSGID_MENU, $MSGID_LBLUP, $MSGID_LBLDOWN,
-              $MSGID_RU_LAYOUT, $MSGID_EN_LAYOUT, $MSGID_SWITCHERR,
-              $MSGID_TIMEOUT, $MSGID_PLAIN);
+my @MSGIDS = ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR,
+              $MSGID_TIMEOUT, $MSGID_PLAIN, $MSGID_FOCUSERR);
 
 ###################################################################
-# 1. PACTerminal.pm passes the msgids as literals; the generic
-#    "Russian"/"English" pair is gone
+# 1. PACTerminal.pm passes the msgids as literals; the dialog-era
+#    strings are gone
 ###################################################################
 
 my $term = do {
@@ -135,27 +148,41 @@ my $term = do {
     local $/; <$tfh>;
 };
 
-for my $msgid ($MSGID_MENU, $MSGID_RU_LAYOUT, $MSGID_EN_LAYOUT,
-               $MSGID_TIMEOUT, $MSGID_PLAIN, $MSGID_SWITCHERR) {
+for my $msgid (@MSGIDS) {
     like($term, qr/\b_t\(\s*'\Q$msgid\E'\s*\)/,
          "PACTerminal passes '$msgid' as one _t() literal");
 }
-# The two dialog strings are double-quoted in the source with literal \n
-# escapes; match the source-level text (single-quoted here, so \n is the
-# two characters backslash + n exactly as they appear in the file).
-ok(index($term, '<b>Auto-layout (experimental)</b>\nIf the local and remote keyboard layouts differ,\npart of the text may be garbled or lost.') >= 0,
-   'PACTerminal passes the auto-layout warning with both line breaks');
-ok(index($term, 'Which keyboard layout is currently active in the remote (RDP) session?\nWhile typing, the remote layout is switched as needed with Alt+Shift.') >= 0,
-   'PACTerminal passes the baseline question with its line break');
-# The renamed pair must not linger as bare _t('Russian')/_t('English'):
-# the gendered translations belong to the layout-question context only.
-unlike($term, qr/\b_t\(\s*'Russian'\s*\)/,
-       "PACTerminal no longer passes the generic 'Russian' msgid");
-unlike($term, qr/\b_t\(\s*'English'\s*\)/,
-       "PACTerminal no longer passes the generic 'English' msgid");
+# The baseline must come from the menu item parameter, not from a dialog,
+# and the argument must match the item's OWN label: a swapped pair would
+# type every run in the wrong layout.  Capture the argument of the FIRST
+# _sendRdpAutoLayoutClipboardText call after each label - the item's code
+# sits between the two, so the lazy match cannot reach into the other
+# item even if the arguments were exchanged.
+for my $pair (
+    [$MSGID_MENU_RU, 'cyrillic'],
+    [$MSGID_MENU_EN, 'latin'],
+) {
+    my ($label, $want) = @$pair;
+    if ($term =~ /label => _t\('\Q$label\E'\).*?_sendRdpAutoLayoutClipboardText\('(\w+)'\)/s) {
+        is($1, $want, "the '$label' menu item passes the '$want' baseline");
+    } else {
+        fail("the '$label' menu item passes a baseline to _sendRdpAutoLayoutClipboardText");
+    }
+}
+# The dialog-era strings must not linger anywhere in the source.
+for my $s (@GONE_SRC_STRINGS) {
+    ok(index($term, $s) < 0,
+       'PACTerminal no longer contains the dialog string "'
+         . substr($s, 0, 40) . '..."');
+}
+for my $msgid (@GONE_MSGIDS) {
+    unlike($term, qr/\b_t\(\s*'\Q$msgid\E'\s*\)/,
+           "PACTerminal no longer passes the gone msgid '$msgid'");
+}
 
 ###################################################################
-# 2. Every catalog carries each msgid exactly once
+# 2. Every catalog carries each msgid exactly once; the gone ones are
+#    absent from the live entries
 ###################################################################
 
 for my $cat ('po/asbru-cm.pot', 'po/ru.po', 'po/it.po') {
@@ -163,10 +190,9 @@ for my $cat ('po/asbru-cm.pot', 'po/ru.po', 'po/it.po') {
         my @hits = find_entry("$ROOT/$cat", $msgid);
         is(scalar @hits, 1, "$cat contains '$msgid' exactly once");
     }
-    # The generic pair must be gone from the live entries.
-    for my $old ('Russian', 'English') {
+    for my $old (@GONE_MSGIDS) {
         my @stale = find_entry("$ROOT/$cat", $old);
-        is(scalar @stale, 0, "$cat no longer carries the generic '$old' msgid");
+        is(scalar @stale, 0, "$cat no longer carries the gone msgid '$old'");
     }
 }
 
@@ -176,22 +202,18 @@ for my $cat ('po/asbru-cm.pot', 'po/ru.po', 'po/it.po') {
 
 my %lang_checks = (
     'po/ru.po' => {
-        $MSGID_MENU      => ['автораскладкой'],
-        $MSGID_LBLUP     => ['Автораскладка'],
-        $MSGID_LBLDOWN   => ['Какая раскладка'],
-        $MSGID_RU_LAYOUT => ['Русская'],
-        $MSGID_EN_LAYOUT => ['Английская'],
+        $MSGID_MENU_RU   => ['русской раскладкой', 'экспериментально'],
+        $MSGID_MENU_EN   => ['английской раскладкой', 'экспериментально'],
         $MSGID_SWITCHERR => ['переключить раскладку'],
         $MSGID_TIMEOUT   => ['Превышено время отправки'],
+        $MSGID_FOCUSERR  => ['установить фокус'],
     },
     'po/it.po' => {
-        $MSGID_MENU      => ['layout automatico'],
-        $MSGID_LBLUP     => ['Layout automatico'],
-        $MSGID_LBLDOWN   => ['Quale layout'],
-        $MSGID_RU_LAYOUT => ['Russo'],
-        $MSGID_EN_LAYOUT => ['Inglese'],
+        $MSGID_MENU_RU   => ['layout russo', 'sperimentale'],
+        $MSGID_MENU_EN   => ['layout inglese', 'sperimentale'],
         $MSGID_SWITCHERR => ['cambiare il layout'],
         $MSGID_TIMEOUT   => ['Tempo scaduto'],
+        $MSGID_FOCUSERR  => ['assegnare il focus'],
     },
 );
 
@@ -209,24 +231,6 @@ for my $cat (sort keys %lang_checks) {
             like($msgstr, qr/\Q$phrase\E/,
                  "$cat: '$msgid' translation carries the expected phrase");
         }
-    }
-    # The warning label is rendered through set_markup(): the <b> tags
-    # must survive; the question must not gain any.
-    my ($up) = find_entry("$ROOT/$cat", $MSGID_LBLUP);
-    ok($up && $up->{msgstr} =~ /<b>.*<\/b>/s,
-       "$cat: the auto-layout warning keeps the markup tags");
-    my ($down) = find_entry("$ROOT/$cat", $MSGID_LBLDOWN);
-    ok($down && $down->{msgstr} !~ /<\/?[a-zA-Z]/,
-       "$cat: the baseline question carries no markup");
-    # The dialog strings carry explicit line breaks (they bound the dialog
-    # width); the translations must keep the same count, or the dialog
-    # regresses to one very long line.
-    for my $msgid ($MSGID_LBLUP, $MSGID_LBLDOWN) {
-        my ($entry) = find_entry("$ROOT/$cat", $msgid);
-        next unless $entry;
-        my $want = () = $msgid =~ /\n/g;
-        my $got  = () = $entry->{msgstr} =~ /\n/g;
-        is($got, $want, "$cat: the '$msgid' translation keeps $want line break(s)");
     }
 }
 
@@ -247,9 +251,8 @@ for my $pair (['po/ru.po', 'res/locale/ru/LC_MESSAGES/asbru-cm.mo'],
     my $magic_ok = substr($blob, 0, 4) eq pack('V', 0x950412de)
                 || substr($blob, 0, 4) eq pack('N', 0x950412de);
     ok($magic_ok, "$mo_rel has valid MO magic");
-    for my $msgid ($MSGID_MENU, $MSGID_LBLUP, $MSGID_LBLDOWN,
-                   $MSGID_RU_LAYOUT, $MSGID_EN_LAYOUT, $MSGID_SWITCHERR,
-                   $MSGID_TIMEOUT, $MSGID_PLAIN) {
+    for my $msgid ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR,
+                   $MSGID_TIMEOUT, $MSGID_PLAIN, $MSGID_FOCUSERR) {
         my ($entry) = find_entry("$ROOT/$cat", $msgid);
         # One assertion: entry present, translation non-empty, AND both
         # the msgid and the translated bytes in the .mo (a missing entry
@@ -262,6 +265,15 @@ for my $pair (['po/ru.po', 'res/locale/ru/LC_MESSAGES/asbru-cm.mo'],
            && index($blob, encode('UTF-8', $msgid) . "\0") >= 0
            && index($blob, encode('UTF-8', $entry->{msgstr}) . "\0") >= 0,
            "$mo_rel contains the msgid and translated bytes for '$msgid' (catalog rebuilt)");
+    }
+    # A stale .mo would still carry the dialog-era msgids; their absence
+    # proves the catalog was rebuilt from the dialog-free .po.  Safe for
+    # the generic 'Russian'/'English' too: no catalog entry (msgid or
+    # msgstr, verified with msgunfmt) is exactly those words, so the
+    # NUL-anchored search cannot false-positive on an unrelated string.
+    for my $old (@GONE_MSGIDS) {
+        ok(index($blob, encode('UTF-8', $old) . "\0") < 0,
+           "$mo_rel no longer carries the gone msgid '$old' (rebuilt, not stale)");
     }
 }
 

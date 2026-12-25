@@ -5230,7 +5230,9 @@ sub _showEmbedMessages {
 # applications may ignore) and is aimed at the RDP client window:
 #   1. primary: walk the /proc children of the asbru_conn process to find
 #      the xfreerdp/rdesktop PID, then focus its visible window with
-#      'xdotool windowfocus --sync';
+#      'xdotool windowfocus --sync' and confirm the focus stuck - a
+#      just-closed modal dialog can hand it back asynchronously - with up
+#      to three re-assertions inside a bounded deadline;
 #   2. secondary: when the window cannot be focused (unusual WM state),
 #      proceed only if the X focus already belongs to a window owned by
 #      the RDP client process (verified via _NET_WM_PID).
@@ -5241,13 +5243,14 @@ sub _showEmbedMessages {
 # every chunk, so a focus change during a long typing run cannot leak the
 # remainder of the clipboard into another application either.
 #
-# The experimental "auto-layout" item additionally switches the REMOTE
+# The experimental "auto-layout" items additionally switch the REMOTE
 # keyboard layout (Left Alt+Shift - a toggle with no programmatic readback)
 # at script boundaries, so mixed Cyrillic+Latin text types correctly: xdotool
 # generates keys for both scripts regardless of the local layout, but the
 # remote renders them with ITS active layout.  The remote's current layout
-# cannot be detected, so the user is asked for it on every invocation and the
-# answer is never persisted (see _sendRdpAutoLayoutClipboardText).
+# cannot be detected, so the user states it by picking the menu item that
+# matches the remote layout right now; the choice is used for one run only
+# and never persisted (see _sendRdpAutoLayoutClipboardText).
 
 # Locale for the xdotool child: UTF-8 LC_CTYPE is required so that 'type'
 # can decode multi-byte clipboard text. Fall back to the app-wide child
@@ -5300,18 +5303,26 @@ sub _findRdpClientPid {
 }
 
 # Focus the embedded RDP client window so that XTEST key events reach it.
-# Returns the RDP client PID when the focus was placed on (or verified to
-# already be on) a window owned by that process; undef when no safe target
-# could be established - the caller then shows an error and does NOT inject,
-# because XTEST would type into whatever window holds the focus, which may
-# be an unrelated application.
+# Returns the RDP client PID when the focus was placed on a window owned by
+# that process and verified to stay there (a just-closed modal dialog can
+# hand the focus back asynchronously), or when it already holds the focus;
+# undef when no safe target could be established - the caller then shows an
+# error and does NOT inject, because XTEST would type into whatever window
+# holds the focus, which may be an unrelated application.
 sub _focusRdpTarget {
     my ($self, $xdotool) = @_;
 
     my $pid = $self->_findRdpClientPid($$self{_PID});
+    my $found_window = 0;    # a visible client window was located (error wording)
     if (!defined $pid) {
         print STDERR "WARN: no embedded RDP client process found among the descendants of $$self{_PID}\n" if $ENV{ASBRU_DEBUG};
     } else {
+        # The whole path runs on the GUI thread and is bounded by a ~10 s
+        # deadline (run_cmd adds a short kill grace after a timeout): every
+        # xdotool call below is capped at the time left, so a wedged X
+        # server cannot stretch it indefinitely.
+        my $deadline = Time::HiRes::time() + 10;
+
         # Primary: find the client's visible window(s) by PID and focus them.
         my ($out, $s_err, $s_code) = PACUtils::run_cmd({
             argv    => [$xdotool, 'search', '--onlyvisible', '--pid', $pid],
@@ -5323,35 +5334,75 @@ sub _focusRdpTarget {
         } else {
             # xdotool prints one XID per line; the client may own more than
             # one visible window, so try each until one takes the focus.
-            foreach my $xid ($out =~ /^\s*(\d+)\s*$/mg) {
-                # --sync waits until the window manager confirms the change.
-                my (undef, $f_err, $f_code) = PACUtils::run_cmd({
-                    argv    => [$xdotool, 'windowfocus', '--sync', $xid],
-                    env     => _xdotoolEnv(),
-                    timeout => 5,
-                });
-                if ($f_code == 0) {
-                    print STDERR "INFO: focused embedded RDP window $xid (pid $pid)\n" if $ENV{ASBRU_DEBUG};
-                    # Small grace period so the focus settles before XTEST fires.
+            # 'windowfocus --sync' returning 0 does NOT mean the focus stays
+            # there: a modal dialog that was just closed hands the focus
+            # back to its parent asynchronously (the WM processes the
+            # dialog's UnmapNotify after our code continued), which can
+            # steal the focus right after --sync returned.  So verify with
+            # XGetInputFocus (_rdpFocusOnClient) and re-assert up to three
+            # times before falling through to the secondary check.
+            my @xids = $out =~ /^\s*(\d+)\s*$/mg;
+            $found_window = 1 if @xids;
+            for my $attempt (1 .. 3) {
+                foreach my $xid (@xids) {
+                    my $remaining = $deadline - Time::HiRes::time();
+                    last if $remaining <= 0;
+                    # Cap this call at the time left in the budget (never 0,
+                    # which would mean "unlimited" to run_cmd).
+                    my $to = ($remaining < 5) ? (($remaining < 1) ? 1 : int($remaining)) : 5;
+                    my (undef, $f_err, $f_code) = PACUtils::run_cmd({
+                        argv    => [$xdotool, 'windowfocus', '--sync', $xid],
+                        env     => _xdotoolEnv(),
+                        timeout => $to,
+                    });
+                    if ($f_code == 124) {
+                        # Timed out.  Either the X server is wedged or this
+                        # window vanished/was minimised since the search;
+                        # either way skip THIS window - the deadline bounds
+                        # the loop and a sibling window may still focus.
+                        print STDERR "WARN: xdotool windowfocus timed out for window $xid\n" if $ENV{ASBRU_DEBUG};
+                        next;
+                    }
+                    if ($f_code != 0) {
+                        print STDERR "WARN: xdotool windowfocus failed for window $xid (code $f_code): $f_err\n" if $ENV{ASBRU_DEBUG};
+                        next;
+                    }
+                    # Small grace period so the focus settles before we
+                    # verify it and before XTEST fires.
                     usleep(150000);
-                    return $pid;
+                    next if Time::HiRes::time() >= $deadline;
+                    if (_rdpFocusOnClient($xdotool, $pid, $deadline)) {
+                        print STDERR "INFO: focused embedded RDP window $xid (pid $pid)\n" if $ENV{ASBRU_DEBUG};
+                        return $pid;
+                    }
+                    print STDERR "WARN: focus on window $xid did not stick (attempt $attempt of 3)\n" if $ENV{ASBRU_DEBUG};
                 }
-                print STDERR "WARN: xdotool windowfocus failed for window $xid (code $f_code): $f_err\n" if $ENV{ASBRU_DEBUG};
+                last if Time::HiRes::time() >= $deadline;
             }
         }
 
         # Secondary: the window could not be focused (unusual WM state,
         # minimized window, ...). Proceed only when the X focus already
         # belongs to a window owned by the RDP client process, so the
-        # injection cannot land in another application.
-        if (_rdpFocusOnClient($xdotool, $pid)) {
+        # injection cannot land in another application.  Skipped once the
+        # deadline has passed: verifying would overshoot the bound, and
+        # refusing the injection is always the safe outcome.
+        if (Time::HiRes::time() < $deadline && _rdpFocusOnClient($xdotool, $pid, $deadline)) {
             print STDERR "INFO: embedded RDP client (pid $pid) already holds the focus\n" if $ENV{ASBRU_DEBUG};
             return $pid;
         }
         print STDERR "WARN: could not focus the embedded RDP window (pid $pid); refusing to inject blind\n" if $ENV{ASBRU_DEBUG};
     }
 
-    _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Could not find the embedded RDP window'), 1, 0, 'w-error');
+    # «could not be focused» vs «could not find»: the window was located
+    # but the focus would not stay (fighting WM, just-closed modal dialog)
+    # is a different problem from no window at all, and the remedies
+    # differ.
+    _wMessage($$self{_PARENTWINDOW},
+        $found_window
+            ? _t('ERROR: The embedded RDP window could not be focused')
+            : _t('ERROR: Could not find the embedded RDP window'),
+        1, 0, 'w-error');
     return undef;
 }
 
@@ -5364,21 +5415,38 @@ sub _focusRdpTarget {
 # before it is mapped, so it is never WM-managed and has no WM_STATE -
 # the walk would land on the Asbru toplevel and the check would always
 # fail (or, worse, match the wrong process).
+# Optional $deadline: each probe is capped at the time left, so a wedged
+# X server cannot stretch the caller's bounded path; once the deadline
+# has passed there is nothing left to verify, so this reports "not on the
+# client" and the caller refuses the injection - the safe outcome.
 sub _rdpFocusOnClient {
-    my ($xdotool, $pid) = @_;
+    my ($xdotool, $pid, $deadline) = @_;
 
+    # Timeout for the next probe: never 0 (run_cmd reads 0 as "unlimited"),
+    # undef when the deadline left no budget at all.
+    my $probe_timeout = sub {
+        return 5 unless defined $deadline;
+        my $remaining = $deadline - Time::HiRes::time();
+        return undef if $remaining <= 0;
+        return ($remaining < 5) ? (($remaining < 1) ? 1 : int($remaining)) : 5;
+    };
+
+    my $to = $probe_timeout->();
+    return 0 unless defined $to;
     my ($fwin, undef, $g_code) = PACUtils::run_cmd({
         argv    => [$xdotool, 'getwindowfocus', '-f'],
         env     => _xdotoolEnv(),
-        timeout => 5,
+        timeout => $to,
     });
     my ($fwin_id) = (defined $fwin ? $fwin : '') =~ /\A\s*(\d+)/;
     return 0 unless $g_code == 0 && defined $fwin_id;
 
+    $to = $probe_timeout->();
+    return 0 unless defined $to;
     my ($fpid, undef, $p_code) = PACUtils::run_cmd({
         argv    => [$xdotool, 'getwindowpid', $fwin_id],
         env     => _xdotoolEnv(),
-        timeout => 5,
+        timeout => $to,
     });
     my ($focus_pid) = (defined $fpid ? $fpid : '') =~ /\A\s*(\d+)/;
     return ($p_code == 0 && defined $focus_pid && $focus_pid == $pid) ? 1 : 0;
@@ -5408,8 +5476,11 @@ sub _sendKeysMenu {
         { label => _t('Send text from clipboard'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
             $self->_deferSendKeys(sub { $self->_sendRdpClipboardText() });
         } },
-        { label => _t('Send text from clipboard with auto-layout (experimental)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
-            $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText() });
+        { label => _t('Send text from clipboard with RU layout (experimental)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+            $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('cyrillic') });
+        } },
+        { label => _t('Send text from clipboard with EN layout (experimental)'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+            $self->_deferSendKeys(sub { $self->_sendRdpAutoLayoutClipboardText('latin') });
         } },
     );
 
@@ -5436,7 +5507,7 @@ sub _deferSendKeys {
         }
         my $btn = $gui->{_BTNSENDKEYS};
         # Keep the pending flag set for the whole action, not just until it
-        # starts: the auto-layout action opens a modal dialog and then types,
+        # starts: the send-keys actions focus the RDP window and then type,
         # which takes much longer than the menu-teardown delay.  Reset it even
         # if the action dies, or the button would stay dead for this terminal.
         my $ok = eval { $action->() if defined $btn && $btn->get_sensitive(); 1 };
@@ -5634,19 +5705,20 @@ sub _typeRdpTextChunks {
 # scripts regardless of the local layout, but the remote renders them with ITS
 # active layout, so the remote layout has to be driven.  Alt+Shift is a toggle
 # with no programmatic readback, so the remote's current layout cannot be
-# detected - the user is asked for it on every invocation (a per-session guess
-# would drift silently: a manual Alt+Shift, Windows per-window layout memory or
-# a reconnect).  The answer is used only for this run and never persisted.
+# detected - the user states it by clicking the menu item that matches the
+# remote's layout right now ("RU layout" / "EN layout").  The choice is used
+# only for this run and never persisted (a stored guess would drift silently:
+# a manual Alt+Shift, Windows per-window layout memory or a reconnect).
 #
 # Assumptions (the verified target environment): the remote has exactly two
 # layouts (RU and EN) and Windows toggles them with Left Alt+Shift.  If the
-# initial answer is wrong, every run is typed in the wrong layout and comes out
-# garbled (Russian as "ghbdtn", Latin as Cyrillic look-alikes); recovery is to
-# undo it in the remote and retry with the other option.  The injection safety
-# model (XTEST only, verified focus, refuse blind injection) is unchanged - see
-# the header comment above.
+# chosen baseline is wrong, every run is typed in the wrong layout and comes
+# out garbled (Russian as "ghbdtn", Latin as Cyrillic look-alikes); recovery is
+# to undo it in the remote and retry with the other menu item.  The injection
+# safety model (XTEST only, verified focus, refuse blind injection) is
+# unchanged - see the header comment above.
 sub _sendRdpAutoLayoutClipboardText {
-    my $self = shift;
+    my ($self, $baseline) = @_;
 
     my $xdotool = PACUtils::which_cached('xdotool');
     if (!$xdotool) {
@@ -5659,12 +5731,21 @@ sub _sendRdpAutoLayoutClipboardText {
         return 0;
     }
 
-    # Fail fast when there is no embedded RDP client to inject into, so the
-    # user is not asked about the layout first.  _focusRdpTarget still runs
-    # the full check after the dialog: the client could die meanwhile.
-    if (!defined $self->_findRdpClientPid($$self{_PID})) {
-        print STDERR "WARN: no embedded RDP client process found among the descendants of $$self{_PID}\n" if $ENV{ASBRU_DEBUG};
-        _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Could not find the embedded RDP window'), 1, 0, 'w-error');
+    # $baseline states the remote layout that is active RIGHT NOW; it comes
+    # from the menu item the user clicked ('cyrillic' / 'latin') and is used
+    # only for this run, never persisted.  No dialog runs, so no window can
+    # steal the focus between the menu teardown and the injection.
+    # Validate instead of guessing: a wrong baseline types every run in the
+    # wrong layout with no warning, so anything outside the two menu values
+    # (a programming error - both call sites pass literals) refuses to type.
+    my $initial;
+    if (defined $baseline && $baseline eq 'cyrillic') {
+        $initial = 'cyrillic';
+    } elsif (defined $baseline && $baseline eq 'latin') {
+        $initial = 'latin';
+    } else {
+        print STDERR "ERROR: _sendRdpAutoLayoutClipboardText: invalid baseline '"
+            . (defined $baseline ? $baseline : '') . "'; refusing to type\n";
         return 0;
     }
 
@@ -5676,27 +5757,9 @@ sub _sendRdpAutoLayoutClipboardText {
     my $splittable = utf8::is_utf8($chars) || utf8::decode($chars);
 
     my @runs = $splittable ? PACUtils::split_text_script_runs($chars) : ();
-    my @script_runs = grep { $_->{script} ne 'neutral' } @runs;
 
-    # Ask for the remote's current layout.  This resolves the toggle
-    # constraint and happens before any injection: a Cancel leaves the focus
-    # and the remote untouched.  Neutral-only or undecodable text needs no
-    # switching, so the dialog is skipped for those.
-    # 'latin' is only ever used when no dialog ran (neutral-only text), where
-    # no toggle fires and the mirror baseline is irrelevant.
-    my $initial = 'latin';
-    if (@script_runs) {
-        my ($val, $pos) = _wEnterValue($$self{_PARENTWINDOW},
-            _t("<b>Auto-layout (experimental)</b>\nIf the local and remote keyboard layouts differ,\npart of the text may be garbled or lost."),
-            _t("Which keyboard layout is currently active in the remote (RDP) session?\nWhile typing, the remote layout is switched as needed with Alt+Shift."),
-            [ _t('Russian layout'), _t('English layout') ]);
-        return 0 unless defined $val;    # cancelled: nothing typed, no side effect
-        # Map by option index, never by the localized text: 0 = Russian, 1 = English.
-        $initial = ($pos == 1) ? 'latin' : 'cyrillic';
-    }
-
-    # The modal dialog may have taken a while; the terminal could have been
-    # closed in the meantime.
+    # The clipboard read may have blocked for a while; the terminal could have
+    # been closed in the meantime.
     return 0 unless $$self{CONNECTED};
 
     my $pid = $self->_focusRdpTarget($xdotool);
@@ -6185,11 +6248,11 @@ Find the PID of the embedded RDP client (xfreerdp/rdesktop) among the descendant
 
 =head2 sub _focusRdpTarget
 
-Focus the embedded RDP client window (or verify it already holds the focus); return its PID, or undef and refuse blind injection when no safe target can be established
+Focus the embedded RDP client window and confirm the focus stuck (a just-closed modal dialog can hand it back asynchronously; up to three re-assertions inside a bounded deadline), or verify it already holds the focus; return its PID, or undef and refuse blind injection when no safe target can be established
 
 =head2 sub _rdpFocusOnClient
 
-Check that the raw X input focus (getwindowfocus -f) is on a window owned by the given process (_NET_WM_PID); the default "sane" focus lookup would resolve an embedded, WM-unmanaged window to its Asbru toplevel
+Check that the raw X input focus (getwindowfocus -f) is on a window owned by the given process (_NET_WM_PID); the default "sane" focus lookup would resolve an embedded, WM-unmanaged window to its Asbru toplevel. An optional deadline caps each probe at the time left and reports "not on the client" once it has passed, so a wedged X server cannot stretch the caller's bounded path
 
 =head2 sub _deferSendKeys
 
@@ -6201,7 +6264,7 @@ Current CLIPBOARD selection as text ('' when unavailable)
 
 =head2 sub _sendKeysMenu
 
-Popup menu of the "Send key combinations" button (CTRL+ALT+DEL, clipboard text, clipboard text with auto-layout)
+Popup menu of the "Send key combinations" button (CTRL+ALT+DEL, clipboard text, clipboard text with automatic remote-layout switching selected by the RU/EN menu item)
 
 =head2 sub _sendRdpKeyCombo
 
@@ -6217,7 +6280,7 @@ Type UTF-8 bytes into the embedded RDP session as keystrokes, in boundary-safe 2
 
 =head2 sub _sendRdpAutoLayoutClipboardText
 
-Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct. Alt+Shift has no readback, so the remote's current layout is asked of the user on every invocation (never persisted); neutral-only or undecodable text is typed directly without switching
+Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); neutral-only or undecodable text is typed directly without switching
 
 =head2 sub _zoomHandler
 

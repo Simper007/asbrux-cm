@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.1\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-25 13:27+0500\n"
+"POT-Creation-Date: 2026-12-25 15:16+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3679,78 +3679,65 @@ msgstr ""
 msgid "Show _messages"
 msgstr ""
 
-#: lib/PACTerminal.pm:5354 lib/PACTerminal.pm:5667
+#: lib/PACTerminal.pm:5393
+msgid "ERROR: The embedded RDP window could not be focused"
+msgstr ""
+
+#: lib/PACTerminal.pm:5394
 msgid "ERROR: Could not find the embedded RDP window"
 msgstr ""
 
-#: lib/PACTerminal.pm:5405
+#: lib/PACTerminal.pm:5446
 msgid "Send CTRL+ALT+DEL"
 msgstr ""
 
-#: lib/PACTerminal.pm:5408
+#: lib/PACTerminal.pm:5449
 msgid "Send text from clipboard"
 msgstr ""
 
-#: lib/PACTerminal.pm:5411
-msgid "Send text from clipboard with auto-layout (experimental)"
+#: lib/PACTerminal.pm:5452
+msgid "Send text from clipboard with RU layout (experimental)"
 msgstr ""
 
-#: lib/PACTerminal.pm:5463 lib/PACTerminal.pm:5497 lib/PACTerminal.pm:5653
+#: lib/PACTerminal.pm:5455
+msgid "Send text from clipboard with EN layout (experimental)"
+msgstr ""
+
+#: lib/PACTerminal.pm:5507 lib/PACTerminal.pm:5541 lib/PACTerminal.pm:5698
 msgid "ERROR: Failed to send keys: xdotool is not installed"
 msgstr ""
 
-#: lib/PACTerminal.pm:5473 lib/PACTerminal.pm:5484
+#: lib/PACTerminal.pm:5517 lib/PACTerminal.pm:5528
 msgid "ERROR: Failed to send the key combination to the embedded RDP session"
 msgstr ""
 
-#: lib/PACTerminal.pm:5502 lib/PACTerminal.pm:5658
+#: lib/PACTerminal.pm:5546 lib/PACTerminal.pm:5703
 msgid "Clipboard is empty"
 msgstr ""
 
-#: lib/PACTerminal.pm:5574 lib/PACTerminal.pm:5725
+#: lib/PACTerminal.pm:5618 lib/PACTerminal.pm:5749
 msgid ""
 "Stopped sending the clipboard text: the embedded RDP session lost focus; "
 "part of it may have been typed"
 msgstr ""
 
-#: lib/PACTerminal.pm:5575 lib/PACTerminal.pm:5726
+#: lib/PACTerminal.pm:5619 lib/PACTerminal.pm:5750
 msgid "Stopped sending the clipboard text: the embedded RDP session lost focus"
 msgstr ""
 
-#: lib/PACTerminal.pm:5610
+#: lib/PACTerminal.pm:5654
 msgid "ERROR: Failed to send the clipboard text to the embedded RDP session"
 msgstr ""
 
-#: lib/PACTerminal.pm:5623 lib/PACTerminal.pm:5738 lib/PACTerminal.pm:5759
+#: lib/PACTerminal.pm:5667 lib/PACTerminal.pm:5762 lib/PACTerminal.pm:5783
 msgid "Timed out sending the clipboard text; part of it may have been typed"
 msgstr ""
 
-#: lib/PACTerminal.pm:5624 lib/PACTerminal.pm:5739 lib/PACTerminal.pm:5760
+#: lib/PACTerminal.pm:5668 lib/PACTerminal.pm:5763 lib/PACTerminal.pm:5784
 msgid "Timed out sending the clipboard text"
 msgstr ""
 
-#: lib/PACTerminal.pm:5690
-msgid ""
-"<b>Auto-layout (experimental)</b>\n"
-"If the local and remote keyboard layouts differ,\n"
-"part of the text may be garbled or lost."
-msgstr ""
-
-#: lib/PACTerminal.pm:5691
-msgid ""
-"Which keyboard layout is currently active in the remote (RDP) session?\n"
-"While typing, the remote layout is switched as needed with Alt+Shift."
-msgstr ""
-
-#: lib/PACTerminal.pm:5692
-msgid "English layout"
-msgstr ""
-
-#: lib/PACTerminal.pm:5692
-msgid "Russian layout"
-msgstr ""
-
-#: lib/PACTerminal.pm:5766
+#: lib/PACTerminal.pm:5790
 msgid "ERROR: Failed to switch the keyboard layout in the embedded RDP session"
 msgstr ""
 
