@@ -6,13 +6,16 @@
 # were verified against the p10 and p11 branch package listings on
 # ftp.altlinux.org (x86_64 + noarch) on 2026-12-21; pure-Perl modules live
 # in the noarch repository, XS/compiled ones in x86_64, and both are pulled
-# in by name. The output format is pinned to a legacy header + gzip below.
+# in by name; xdotool (added 2026-12-25) had its package name checked
+# against the p11 classic repository via apt on an ALT p11 system (name
+# only - the package was neither built nor installed there). The output
+# format is pinned to a legacy header + gzip below.
 #
 # Build a smoke package with dist/alt/build_alt.sh (plain rpmbuild) or feed
 # this spec through the regular ALT gear/hasher workflow.
 %{!?_bashcompletiondir:%global _bashcompletiondir %(pkg-config --variable=completionsdir bash-completion 2>/dev/null || echo %{_datadir}/bash-completion/completions)}
 %{!?_version:%global _version 1.0.1}
-%{!?_release:%global _release alt4}
+%{!?_release:%global _release alt5}
 # Legacy-compatible output format. Modern rpmbuild (6.x) defaults to _rpmformat
 # 6 — a new header layout plus a zstd payload. rpm 4.13 on ALT p10/p11 (and
 # rpm 4.11 on el7) cannot read that header: 4.11.3 fails to unpack it with
@@ -99,6 +102,11 @@ Recommends: fonts-ttf-google-noto-emoji
 # the localized (ru) UI renders as tofu boxes on a bare ALT install.
 Recommends: fonts-ttf-dejavu
 Recommends: wl-clipboard
+# xdotool drives the "Send key combinations" button of embedded RDP
+# sessions: CTRL+ALT+DEL and clipboard-text injection via XTEST, for the
+# common case where the clipboard redirection channel is blocked by policy
+# on the remote host. The app degrades gracefully when it is missing.
+Recommends: xdotool
 # Tray icon on SNI-capable desktops; the app falls back to Gtk3::StatusIcon
 Suggests:   libayatana-appindicator3-gir
 Suggests:   libappindicator-gtk3
@@ -204,6 +212,12 @@ fi
 
 
 %changelog
+* Fri Dec 25 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt5
+- Recommends: xdotool — кнопка «Отправить сочетания клавиш» во встроенных
+  сеансах RDP: CTRL+ALT+DEL и ввод текста из буфера обмена клавиатурными
+  событиями (xdotool XTEST), когда буферный канал заблокирован политикой на
+  удалённом хосте. Имя пакета сверено по репозиторию ALT p11
+  (xdotool-20160805.1-alt1, x86_64, classic) 2026-12-25.
 * Thu Dec 24 2026 Artem Naumov <simper@outlook.com> 1.0.1-alt4
 - Recommends: fonts-ttf-dejavu — на голой установке ALT без кириллического
   шрифта локализованный (ru) интерфейс рисуется «квадратиками»: libgtk+3

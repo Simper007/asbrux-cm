@@ -6,7 +6,7 @@ set -euo pipefail
 # BuildRequires from being resolved on non-ALT systems).
 # Derive version from lib/PACUtils.pm (APPVERSION)
 VERSION=$(grep "our \$APPVERSION" lib/PACUtils.pm | sed "s/.*'\(.*\)'.*/\1/")
-RELEASE=${RELEASE:-alt4}
+RELEASE=${RELEASE:-alt5}
 SPEC=dist/alt/asbru.spec
 WORK=dist/alt
 TARBALL=$WORK/asbrux-cm-${VERSION}.tar.gz
