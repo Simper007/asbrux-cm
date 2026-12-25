@@ -239,4 +239,4 @@ jobs:
             collected/**/asbrux-cm-*.rpm
             collected/**/AsbruX-CM*.AppImage
           generate_release_notes: true
-          body_path: dist/release/RELEASE_BODY_1.0.1.md
+          body_path: dist/release/RELEASE_BODY_1.0.2.md
