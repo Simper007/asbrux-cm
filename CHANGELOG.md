@@ -118,6 +118,13 @@ parallel with upstream asbru-cm.
   always won.
 - The start-menu tooltip is translated into Russian: the desktop entry
   now carries `Comment[ru]`.
+- The GUI keeps the selected interface language for the whole session:
+  Gtk3 re-applies the environment locale on every `use Gtk3 '-init'`,
+  and the lazily built connection-method widgets (see Packaging)
+  triggered that after the entry script had switched `LANG` for child
+  processes, which made gettext fall back to English mid-startup.
+  Gtk3's locale re-application is now disabled once the first window
+  has been initialized, so the message locale chosen at startup sticks.
 
 ### 📦 Packaging
 
