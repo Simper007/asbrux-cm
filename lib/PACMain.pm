@@ -412,12 +412,27 @@ sub new {
         1;
     } or do { };
 
+    # Palette the startup theme block settles on, handed to the splash
+    # logo refresh below; undef lets _themeIsDark() decide from
+    # GTK_THEME/the prefer-dark property.  Only asbru-dark needs to say
+    # so: its CSS paints window/dialog dark regardless of any GTK_THEME
+    # variant, and %PACMain::FUNCS (the other source _themeIsDark uses)
+    # is not populated until _initGUI runs.
+    my $splash_dark;
+
     if ($$self{_CFG}{'defaults'}{'theme'}) {
         my $cfg_theme = $$self{_CFG}{'defaults'}{'theme'} // 'default';
         if ($cfg_theme eq 'asbru-dark' || $cfg_theme eq 'asbru-color') {
             $THEME_DIR = "$RES_DIR/themes/$cfg_theme";
-            # If user explicitly chose dark, hint GTK too
-            if ($cfg_theme eq 'asbru-dark') { eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', 1); 1; }; }
+            # Hint GTK of the chosen palette (dark for asbru-dark, light
+            # for asbru-color) so the window background and the
+            # palette-aware logo pick agree with the theme.  Mirrors the
+            # runtime _apply_internal_theme write; the tree mode above is
+            # already set, so a monitoring callback fired by the property
+            # change sees the new mode.
+            my $hint = $cfg_theme eq 'asbru-dark' ? 1 : 0;
+            eval { my $s = Gtk3::Settings::get_default(); $s && $s->set_property('gtk-application-prefer-dark-theme', $hint); 1; };
+            $splash_dark = 1 if $cfg_theme eq 'asbru-dark';
             eval { require PACIcons; PACIcons::set_theme_dir($THEME_DIR, force => ($ENV{ASBRU_FORCE_ICON_RESCAN}?1:0)); };
         } elsif ($cfg_theme eq 'default') {
             # Treat 'default' as follow-system (don't force our light CSS):
@@ -441,6 +456,11 @@ sub new {
         my ($prefer_dark) = _apply_follow_system_theme($self);
         print STDERR sprintf("INFO: Defaulting to %s theme based on system (GTK prefer-dark=%d)\n", ($prefer_dark?'dark':'light'), $prefer_dark) if $$self{_VERBOSE};
     }
+
+    # The first _splash() call ran before the configured theme was known;
+    # re-pick the splash logo now that the palette decision is final.
+    PACUtils::_splashRefreshLogo($splash_dark);
+
     $$self{_THEME} = $THEME_DIR;
     # Capture GUI builder reference early when available (preferences & refresh use it)
     $$self{_GUI_BUILDER} ||= $$self{_GUI}{builder} if eval { $$self{_GUI}{builder} };
@@ -4085,16 +4105,11 @@ sub _showAboutWindow {
     $dialog->set_program_name('');
     $dialog->set_version($version_txt);
     # program_name stays empty above, so the name is carried by the logo.
-    # Dark palette -> the bright with-text mark (as on the splash screen);
-    # light palette -> the light variant with dark lettering.  The app keeps
-    # gtk-application-prefer-dark-theme in sync with the window palette, so
-    # logo and dialog background agree.  Fall back to the plain mark when
-    # the chosen file is absent from an incomplete build.
-    my $dark = 0;
-    eval { my $s = Gtk3::Settings::get_default(); $dark = $s ? $s->get_property('gtk-application-prefer-dark-theme') : 0; 1; };
-    my $logo = _pixBufFromFile($dark ? "$RES_DIR/asbru-logo-text-400.png"
-                                     : "$RES_DIR/asbru-logo-light-400.png")
-            || _pixBufFromFile("$RES_DIR/asbru-logo-400.png");
+    # Palette-aware pick shared with the splash screen: the bright
+    # with-text mark on dark themes, the light variant with dark lettering
+    # on light themes, so logo and dialog background agree; plain mark as
+    # the emergency fallback for incomplete builds.
+    my $logo = _pixBufFromFile(PACUtils::_logoFile(PACUtils::_themeIsDark()));
     $dialog->set_logo($logo) if ref $logo;
     $dialog->set_copyright($copyright);
     $dialog->set_website('https://github.com/Simper007/asbrux-cm');

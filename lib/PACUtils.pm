@@ -821,6 +821,9 @@ if ($ARCH_TMP =~ /x86_64/gio) {
 }
 my $RES_DIR = "$RealBin/res";
 my $THEME_DIR = "$RES_DIR/themes/default";
+# Bright with-text mark for the _wEnterValue "show the splash image"
+# legacy contract; the splash screen itself picks per-palette via
+# _logoFile().
 my $SPLASH_IMG = "$RES_DIR/asbru-logo-text-400.png";
 my $CFG_DIR = $ENV{"ASBRU_CFG"};
 my $CFG_FILE = "$CFG_DIR/asbru.yml";
@@ -1058,6 +1061,67 @@ sub __text {
     return $str;
 };
 
+# Palette decision shared by the splash screen and the about dialog.
+# Priority: the internal asbru-dark theme paints window/dialog dark via
+# its own CSS provider, overriding any GTK_THEME variant; then a
+# GTK_THEME=Name:dark/:light override forces that variant regardless of
+# the property (same priority and loose match as
+# PACCompat::tree_dark_decision); finally the app-synced
+# gtk-application-prefer-dark-theme decides.
+sub _themeIsDark {
+    my $cfg_theme = '';
+    # FUNCS{_MAIN} holds the blessed PACMain object (ref() yields the
+    # package name, not 'HASH'); the eval guards a malformed config.
+    my $main = $PACMain::FUNCS{_MAIN};
+    if (ref $main) {
+        eval { $cfg_theme = $main->{_CFG}{'defaults'}{'theme'} // ''; 1; };
+    }
+    return 1 if $cfg_theme eq 'asbru-dark';
+    my $gtk_env = $ENV{GTK_THEME} // '';
+    if ($gtk_env ne '') {
+        return 1 if $gtk_env =~ /dark/i;
+        return 0 if $gtk_env =~ /light/i;
+    }
+    my $dark = 0;
+    eval { my $s = Gtk3::Settings::get_default(); $dark = ($s && $s->get_property('gtk-application-prefer-dark-theme')) ? 1 : 0; 1; };
+    return $dark;
+}
+
+# Logo file for a palette: the bright with-text mark on dark themes, the
+# light variant with dark lettering on light ones.  The plain mark is the
+# emergency fallback for incomplete builds; it is self-contained and stays
+# readable on both backgrounds.  $dir overrides the resource directory
+# (test seam; defaults to the installed res/ location).
+sub _logoFile {
+    my ($dark, $dir) = @_;
+    $dir //= $RES_DIR;
+    my $file = $dark ? "$dir/asbru-logo-text-400.png"
+                     : "$dir/asbru-logo-light-400.png";
+    return -r $file ? $file : "$dir/asbru-logo-400.png";
+}
+
+# Re-pick the splash logo after the startup theme resolution settles the
+# palette: the first _splash() call happens before the configured theme is
+# read, so its logo may not match the final window palette.  $dark is the
+# palette the startup theme block settled on; only asbru-dark needs to
+# pass it, because its CSS paints window/dialog dark regardless of any
+# GTK_THEME variant and %PACMain::FUNCS (the other source _themeIsDark
+# uses) is not populated until _initGUI runs.  undef lets _themeIsDark
+# decide.  No-op when --no-splash was given (window never created) or the
+# slots were cleared; the guard only proves "defined" - _splash(0)
+# destroys the window without undefing the slots - so this must run while
+# the splash is up (the startup theme block, long before the first
+# _splash(0)).
+sub _splashRefreshLogo {
+    my ($dark) = @_;
+    return 1 unless defined $WINDOWSPLASH{_GUI} && defined $WINDOWSPLASH{_IMG} && ref $WINDOWSPLASH{_IMG};
+    my $file = _logoFile(defined $dark ? $dark : _themeIsDark());
+    eval { $WINDOWSPLASH{_IMG}->set_from_file($file); 1; } or do {
+        print STDERR "WARN: Failed to refresh splash logo '$file': $@";
+    };
+    return 1;
+}
+
 sub _splash {
     my $show = shift;
     my $txt = shift // (emoji('🚀 ') . '<b>' . sprintf(_t('Starting %s (v%s)...'), $APPNAME, $APPVERSION) . '</b>' . emoji(' ✨'));
@@ -1077,7 +1141,10 @@ sub _splash {
         $WINDOWSPLASH{_VBOX} = Gtk3::VBox->new(0, 0);
         $WINDOWSPLASH{_GUI}->add($WINDOWSPLASH{_VBOX});
 
-        $WINDOWSPLASH{_IMG} = Gtk3::Image->new_from_file($SPLASH_IMG);
+        # Palette-aware pick; theme resolution may not have run yet when
+        # the first splash appears, so _splashRefreshLogo() re-checks it
+        # once the configured theme is known.
+        $WINDOWSPLASH{_IMG} = Gtk3::Image->new_from_file(_logoFile(_themeIsDark()));
         $WINDOWSPLASH{_VBOX}->pack_start($WINDOWSPLASH{_IMG}, 1, 1, 0);
 
         $WINDOWSPLASH{_LBL} = Gtk3::ProgressBar->new();
@@ -5744,6 +5811,18 @@ Inverse of __(string)
 =head2 sub _splash
 
 Build and Show Splash screen
+
+=head2 sub _themeIsDark
+
+True when the active palette is dark (asbru-dark internal theme, then a GTK_THEME dark/light variant, else the GTK prefer-dark property)
+
+=head2 sub _logoFile(dark[,dir])
+
+Logo file for a palette: with-text mark on dark, light variant on light, plain mark as fallback
+
+=head2 sub _splashRefreshLogo([dark])
+
+Re-pick the splash logo after the startup theme resolution settles the palette; $dark optionally overrides the palette decision (asbru-dark passes it explicitly)
 
 =head2 sub _screenshot (widget,file)
 

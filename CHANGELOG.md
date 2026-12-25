@@ -4,18 +4,22 @@
 
 ### 🖼️ High-contrast logo and icon set
 
-- The whole res/asbru-logo-* set (24/64/256/400 px, tray icon and the
+- The res/asbru-logo-* base set (24/64/256/400 px, tray icon and the
   scalable SVG) is replaced with the new transparent-background
-  artwork: start-menu, taskbar, tray, window and splash icons keep
-  their contrast on dark themes; the old white-background vector trace
-  is gone.
-- The splash screen shows the with-text logo variant (the program name
-  is carried by the logo, `program_name` stays empty), so the loading
-  window clearly states what starts.  The about dialog picks its logo
-  by the active palette: the bright with-text mark on dark themes, the
-  light variant with dark lettering on light themes; both fall back to
+  artwork: start-menu, taskbar, tray and window icons keep their
+  contrast on dark themes; the old white-background vector trace is
+  gone.
+- The splash screen and the about dialog pick their logo by the active
+  palette: the bright with-text mark on dark themes, the light variant
+  with dark lettering on light ones.  The logo carries the program name
+  (`program_name` stays empty in the about dialog), so the loading
+  window clearly states what starts on any theme.  Both fall back to
   the plain mark when the chosen file is absent from an incomplete
   build.
+- The asbru-color theme now writes the light palette hint to GTK at
+  startup as well (the runtime theme switch already did), so the window
+  background and the palette-aware logo pick agree with the chosen theme
+  on dark desktops.
 
 ### 🎨 asbru-dark theme polish
 
