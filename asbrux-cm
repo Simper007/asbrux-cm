@@ -285,6 +285,19 @@ print STDERR "INFO: Interface language '$ENV{'ASBRU_LANGUAGE'}', forcing child L
 # below so command output parsing stays stable and no locale warnings appear.
 $ENV{'ASBRU_UI_LANG'} = $ENV{'LC_ALL'} || $ENV{'LC_MESSAGES'} || $ENV{'LANG'} || ''
     if !defined $ENV{'ASBRU_UI_LANG'} || $ENV{'ASBRU_UI_LANG'} eq '';
+# Gtk3 re-applies the environment locale on every "use Gtk3 '-init'"
+# (POSIX::setlocale(LC_ALL, '')).  The PACMethod_* modules load lazily
+# inside _initGUI — after the child-LANG override below — so without
+# this the GUI message locale would be reset to C and the interface
+# would flip back to English.  The first Gtk3 init already ran with
+# the chosen LANG, so disable further re-application and keep the
+# message locale PACUtils set at load time.  Guarded because very
+# old Gtk3 builds lack the helper (worst case there: the reset above).
+if (defined &Gtk3::disable_setlocale) {
+    Gtk3::disable_setlocale();
+} else {
+    print STDERR "WARN: Gtk3 has no disable_setlocale(); the GUI locale may reset to the child LANG\n";
+}
 $ENV{'LANG'} = $ASBRU_LANG;
 
 # Display server detection (Wayland vs X11) - modernization 2025
