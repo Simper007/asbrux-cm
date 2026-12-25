@@ -9,11 +9,13 @@
   artwork: start-menu, taskbar, tray, window and splash icons keep
   their contrast on dark themes; the old white-background vector trace
   is gone.
-- The splash screen and the about dialog show the with-text logo
-  variant (the program name is carried by the logo, `program_name`
-  stays empty), so the loading window clearly states what starts; the
-  about dialog falls back to the plain mark when the with-text file is
-  absent from an incomplete build.
+- The splash screen shows the with-text logo variant (the program name
+  is carried by the logo, `program_name` stays empty), so the loading
+  window clearly states what starts.  The about dialog picks its logo
+  by the active palette: the bright with-text mark on dark themes, the
+  light variant with dark lettering on light themes; both fall back to
+  the plain mark when the chosen file is absent from an incomplete
+  build.
 
 ### 🎨 asbru-dark theme polish
 

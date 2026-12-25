@@ -4084,11 +4084,16 @@ sub _showAboutWindow {
     $dialog->set_title(_t('About'));
     $dialog->set_program_name('');
     $dialog->set_version($version_txt);
-    # program_name stays empty above, so the name is carried by the logo:
-    # use the with-text variant here (as on the splash screen).  Fall back
-    # to the plain mark when the with-text file is absent from an
-    # incomplete build.
-    my $logo = _pixBufFromFile("$RES_DIR/asbru-logo-text-400.png")
+    # program_name stays empty above, so the name is carried by the logo.
+    # Dark palette -> the bright with-text mark (as on the splash screen);
+    # light palette -> the light variant with dark lettering.  The app keeps
+    # gtk-application-prefer-dark-theme in sync with the window palette, so
+    # logo and dialog background agree.  Fall back to the plain mark when
+    # the chosen file is absent from an incomplete build.
+    my $dark = 0;
+    eval { my $s = Gtk3::Settings::get_default(); $dark = $s ? $s->get_property('gtk-application-prefer-dark-theme') : 0; 1; };
+    my $logo = _pixBufFromFile($dark ? "$RES_DIR/asbru-logo-text-400.png"
+                                     : "$RES_DIR/asbru-logo-light-400.png")
             || _pixBufFromFile("$RES_DIR/asbru-logo-400.png");
     $dialog->set_logo($logo) if ref $logo;
     $dialog->set_copyright($copyright);
