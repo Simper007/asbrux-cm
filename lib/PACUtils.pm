@@ -1173,8 +1173,13 @@ sub _splash {
 sub emojis_enabled {
     # Priority: runtime config defaults > env override > default on
     my $cfg_root;
-    if (exists $PACMain::FUNCS{_MAIN} && ref($PACMain::FUNCS{_MAIN}) eq 'HASH') {
-        $cfg_root = $PACMain::FUNCS{_MAIN}{_CFG};
+    # FUNCS{_MAIN} holds the blessed PACMain object (ref() yields the
+    # package name, not 'HASH'), so test ref() for truthiness like
+    # _themeIsDark does; the eval guards a mis-typed main ref whose
+    # deref would otherwise die.
+    my $main = $PACMain::FUNCS{_MAIN};
+    if (ref $main) {
+        eval { $cfg_root = $main->{_CFG}; 1; };
     }
     if (ref($cfg_root) eq 'HASH') {
         my $defs = $cfg_root->{defaults};
