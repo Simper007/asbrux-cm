@@ -4956,10 +4956,11 @@ sub encode_terminal_text {
 #              switch: they attach to the current run (or to the first run
 #              when they lead the text), so "привет, мир!" stays a single
 #              cyrillic run instead of toggling on every comma.  An entirely
-#              neutral input yields one neutral run (typed as-is, no dialog).
-#              Characters that are neither Cyrillic nor Latin are typed in
-#              whatever layout is active and may garble regardless - out of
-#              scope for an experimental feature.
+#              neutral input yields one neutral run, typed in whatever layout
+#              is active (no dialog: the baseline comes from the menu item).
+#              Characters that are neither Cyrillic nor Latin (emoji, CJK,
+#              ...) join the neutral run but have no key position in either
+#              layout table: the typing path skips them and reports the count.
 #
 # The caller decodes the input once (UTF-8) before calling; this is a pure
 # function with no GTK, X or I/O, so it is unit-testable in isolation
@@ -5037,6 +5038,290 @@ sub plan_text_layout {
         $mirror = $script;
     }
     return @plan;
+}
+
+# Static char => [keycode, shift] tables for the experimental RDP auto-layout
+# typing (PACTerminal::_sendRdpAutoLayoutClipboardText / _typeRdpRunKeys).
+# Why they exist: xdotool 'type' resolves characters through the LOCAL X
+# keymap (XKeysymToKeycode), which on the verified target is US-only - every
+# Cyrillic keysym resolves to keycode 0, so Cyrillic cannot be typed locally
+# at all.  These tables make the local layout irrelevant: the typing path
+# sends explicit keycodes via 'xdotool key' and lets the REMOTE render each
+# key position with its own layout.
+#
+# Provenance (generated 2026-12-25 on ALTLinux-11 by gen_layout_table.pl,
+# kept with the diagnostics): parsed from the authoritative XKB symbol files -
+# ru variant "winkeys" (ru(common) + the Windows punctuation overrides) and us
+# variant "basic" - combined with the evdev keycodes file (verified identical
+# to the xfree86 numbering the running server uses, for every key involved).
+# The ISO-only LSGT key is dropped from the RU table: Windows RU types '/' as
+# Shift+BKSL, and keeping LSGT would let a phantom ISO key win that collision.
+# Space/Return/Tab are added explicitly (neither symbol file defines <SPCE>;
+# the control keys are layout-independent: kc36/kc23/kc65).  Spot-checked
+# against the live server's rendered output (the Windows RU remote shows
+# Shift+3 as №, Shift+; as Ж, AB09 as ю) and against explicit-keycode xdotool
+# probes.  Do not hand-edit the entries: regenerate.
+#
+# Characters absent from a table genuinely have no simple key position in that
+# Windows layout (RU ЙЦУКЕН carries no Latin letters and no $ @ # & ' < > [ ] ^ `
+# { | } ~); the typing path skips them and warns, it never guesses.
+
+my %RDP_RU_KEYS = (
+    "\t"           => [ 23, 0 ],  # U+0009
+    "\n"           => [ 36, 0 ],  # U+000A
+    "\r"           => [ 36, 0 ],  # U+000D
+    ' '            => [ 65, 0 ],  # U+0020
+    '!'            => [ 10, 1 ],  # U+0021
+    '"'            => [ 11, 1 ],  # U+0022
+    '%'            => [ 14, 1 ],  # U+0025
+    '('            => [ 18, 1 ],  # U+0028
+    ')'            => [ 19, 1 ],  # U+0029
+    '*'            => [ 17, 1 ],  # U+002A
+    '+'            => [ 21, 1 ],  # U+002B
+    ','            => [ 61, 1 ],  # U+002C
+    '-'            => [ 20, 0 ],  # U+002D
+    '.'            => [ 61, 0 ],  # U+002E
+    '/'            => [ 51, 1 ],  # U+002F
+    '0'            => [ 19, 0 ],  # U+0030
+    '1'            => [ 10, 0 ],  # U+0031
+    '2'            => [ 11, 0 ],  # U+0032
+    '3'            => [ 12, 0 ],  # U+0033
+    '4'            => [ 13, 0 ],  # U+0034
+    '5'            => [ 14, 0 ],  # U+0035
+    '6'            => [ 15, 0 ],  # U+0036
+    '7'            => [ 16, 0 ],  # U+0037
+    '8'            => [ 17, 0 ],  # U+0038
+    '9'            => [ 18, 0 ],  # U+0039
+    ':'            => [ 15, 1 ],  # U+003A
+    ';'            => [ 13, 1 ],  # U+003B
+    '='            => [ 21, 0 ],  # U+003D
+    '?'            => [ 16, 1 ],  # U+003F
+    '\\'           => [ 51, 0 ],  # U+005C
+    '_'            => [ 20, 1 ],  # U+005F
+    'Ё'            => [ 49, 1 ],  # U+0401
+    'А'            => [ 41, 1 ],  # U+0410
+    'Б'            => [ 59, 1 ],  # U+0411
+    'В'            => [ 40, 1 ],  # U+0412
+    'Г'            => [ 30, 1 ],  # U+0413
+    'Д'            => [ 46, 1 ],  # U+0414
+    'Е'            => [ 28, 1 ],  # U+0415
+    'Ж'            => [ 47, 1 ],  # U+0416
+    'З'            => [ 33, 1 ],  # U+0417
+    'И'            => [ 56, 1 ],  # U+0418
+    'Й'            => [ 24, 1 ],  # U+0419
+    'К'            => [ 27, 1 ],  # U+041A
+    'Л'            => [ 45, 1 ],  # U+041B
+    'М'            => [ 55, 1 ],  # U+041C
+    'Н'            => [ 29, 1 ],  # U+041D
+    'О'            => [ 44, 1 ],  # U+041E
+    'П'            => [ 42, 1 ],  # U+041F
+    'Р'            => [ 43, 1 ],  # U+0420
+    'С'            => [ 54, 1 ],  # U+0421
+    'Т'            => [ 57, 1 ],  # U+0422
+    'У'            => [ 26, 1 ],  # U+0423
+    'Ф'            => [ 38, 1 ],  # U+0424
+    'Х'            => [ 34, 1 ],  # U+0425
+    'Ц'            => [ 25, 1 ],  # U+0426
+    'Ч'            => [ 53, 1 ],  # U+0427
+    'Ш'            => [ 31, 1 ],  # U+0428
+    'Щ'            => [ 32, 1 ],  # U+0429
+    'Ъ'            => [ 35, 1 ],  # U+042A
+    'Ы'            => [ 39, 1 ],  # U+042B
+    'Ь'            => [ 58, 1 ],  # U+042C
+    'Э'            => [ 48, 1 ],  # U+042D
+    'Ю'            => [ 60, 1 ],  # U+042E
+    'Я'            => [ 52, 1 ],  # U+042F
+    'а'            => [ 41, 0 ],  # U+0430
+    'б'            => [ 59, 0 ],  # U+0431
+    'в'            => [ 40, 0 ],  # U+0432
+    'г'            => [ 30, 0 ],  # U+0433
+    'д'            => [ 46, 0 ],  # U+0434
+    'е'            => [ 28, 0 ],  # U+0435
+    'ж'            => [ 47, 0 ],  # U+0436
+    'з'            => [ 33, 0 ],  # U+0437
+    'и'            => [ 56, 0 ],  # U+0438
+    'й'            => [ 24, 0 ],  # U+0439
+    'к'            => [ 27, 0 ],  # U+043A
+    'л'            => [ 45, 0 ],  # U+043B
+    'м'            => [ 55, 0 ],  # U+043C
+    'н'            => [ 29, 0 ],  # U+043D
+    'о'            => [ 44, 0 ],  # U+043E
+    'п'            => [ 42, 0 ],  # U+043F
+    'р'            => [ 43, 0 ],  # U+0440
+    'с'            => [ 54, 0 ],  # U+0441
+    'т'            => [ 57, 0 ],  # U+0442
+    'у'            => [ 26, 0 ],  # U+0443
+    'ф'            => [ 38, 0 ],  # U+0444
+    'х'            => [ 34, 0 ],  # U+0445
+    'ц'            => [ 25, 0 ],  # U+0446
+    'ч'            => [ 53, 0 ],  # U+0447
+    'ш'            => [ 31, 0 ],  # U+0448
+    'щ'            => [ 32, 0 ],  # U+0449
+    'ъ'            => [ 35, 0 ],  # U+044A
+    'ы'            => [ 39, 0 ],  # U+044B
+    'ь'            => [ 58, 0 ],  # U+044C
+    'э'            => [ 48, 0 ],  # U+044D
+    'ю'            => [ 60, 0 ],  # U+044E
+    'я'            => [ 52, 0 ],  # U+044F
+    'ё'            => [ 49, 0 ],  # U+0451
+    '№'            => [ 12, 1 ],  # U+2116
+);
+
+my %RDP_EN_KEYS = (
+    "\t"           => [ 23, 0 ],  # U+0009
+    "\n"           => [ 36, 0 ],  # U+000A
+    "\r"           => [ 36, 0 ],  # U+000D
+    ' '            => [ 65, 0 ],  # U+0020
+    '!'            => [ 10, 1 ],  # U+0021
+    '"'            => [ 48, 1 ],  # U+0022
+    '#'            => [ 12, 1 ],  # U+0023
+    '$'            => [ 13, 1 ],  # U+0024
+    '%'            => [ 14, 1 ],  # U+0025
+    '&'            => [ 16, 1 ],  # U+0026
+    '\''           => [ 48, 0 ],  # U+0027
+    '('            => [ 18, 1 ],  # U+0028
+    ')'            => [ 19, 1 ],  # U+0029
+    '*'            => [ 17, 1 ],  # U+002A
+    '+'            => [ 21, 1 ],  # U+002B
+    ','            => [ 59, 0 ],  # U+002C
+    '-'            => [ 20, 0 ],  # U+002D
+    '.'            => [ 60, 0 ],  # U+002E
+    '/'            => [ 61, 0 ],  # U+002F
+    '0'            => [ 19, 0 ],  # U+0030
+    '1'            => [ 10, 0 ],  # U+0031
+    '2'            => [ 11, 0 ],  # U+0032
+    '3'            => [ 12, 0 ],  # U+0033
+    '4'            => [ 13, 0 ],  # U+0034
+    '5'            => [ 14, 0 ],  # U+0035
+    '6'            => [ 15, 0 ],  # U+0036
+    '7'            => [ 16, 0 ],  # U+0037
+    '8'            => [ 17, 0 ],  # U+0038
+    '9'            => [ 18, 0 ],  # U+0039
+    ':'            => [ 47, 1 ],  # U+003A
+    ';'            => [ 47, 0 ],  # U+003B
+    '<'            => [ 59, 1 ],  # U+003C
+    '='            => [ 21, 0 ],  # U+003D
+    '>'            => [ 60, 1 ],  # U+003E
+    '?'            => [ 61, 1 ],  # U+003F
+    '@'            => [ 11, 1 ],  # U+0040
+    'A'            => [ 38, 1 ],  # U+0041
+    'B'            => [ 56, 1 ],  # U+0042
+    'C'            => [ 54, 1 ],  # U+0043
+    'D'            => [ 40, 1 ],  # U+0044
+    'E'            => [ 26, 1 ],  # U+0045
+    'F'            => [ 41, 1 ],  # U+0046
+    'G'            => [ 42, 1 ],  # U+0047
+    'H'            => [ 43, 1 ],  # U+0048
+    'I'            => [ 31, 1 ],  # U+0049
+    'J'            => [ 44, 1 ],  # U+004A
+    'K'            => [ 45, 1 ],  # U+004B
+    'L'            => [ 46, 1 ],  # U+004C
+    'M'            => [ 58, 1 ],  # U+004D
+    'N'            => [ 57, 1 ],  # U+004E
+    'O'            => [ 32, 1 ],  # U+004F
+    'P'            => [ 33, 1 ],  # U+0050
+    'Q'            => [ 24, 1 ],  # U+0051
+    'R'            => [ 27, 1 ],  # U+0052
+    'S'            => [ 39, 1 ],  # U+0053
+    'T'            => [ 28, 1 ],  # U+0054
+    'U'            => [ 30, 1 ],  # U+0055
+    'V'            => [ 55, 1 ],  # U+0056
+    'W'            => [ 25, 1 ],  # U+0057
+    'X'            => [ 53, 1 ],  # U+0058
+    'Y'            => [ 29, 1 ],  # U+0059
+    'Z'            => [ 52, 1 ],  # U+005A
+    '['            => [ 34, 0 ],  # U+005B
+    '\\'           => [ 51, 0 ],  # U+005C
+    ']'            => [ 35, 0 ],  # U+005D
+    '^'            => [ 15, 1 ],  # U+005E
+    '_'            => [ 20, 1 ],  # U+005F
+    '`'            => [ 49, 0 ],  # U+0060
+    'a'            => [ 38, 0 ],  # U+0061
+    'b'            => [ 56, 0 ],  # U+0062
+    'c'            => [ 54, 0 ],  # U+0063
+    'd'            => [ 40, 0 ],  # U+0064
+    'e'            => [ 26, 0 ],  # U+0065
+    'f'            => [ 41, 0 ],  # U+0066
+    'g'            => [ 42, 0 ],  # U+0067
+    'h'            => [ 43, 0 ],  # U+0068
+    'i'            => [ 31, 0 ],  # U+0069
+    'j'            => [ 44, 0 ],  # U+006A
+    'k'            => [ 45, 0 ],  # U+006B
+    'l'            => [ 46, 0 ],  # U+006C
+    'm'            => [ 58, 0 ],  # U+006D
+    'n'            => [ 57, 0 ],  # U+006E
+    'o'            => [ 32, 0 ],  # U+006F
+    'p'            => [ 33, 0 ],  # U+0070
+    'q'            => [ 24, 0 ],  # U+0071
+    'r'            => [ 27, 0 ],  # U+0072
+    's'            => [ 39, 0 ],  # U+0073
+    't'            => [ 28, 0 ],  # U+0074
+    'u'            => [ 30, 0 ],  # U+0075
+    'v'            => [ 55, 0 ],  # U+0076
+    'w'            => [ 25, 0 ],  # U+0077
+    'x'            => [ 53, 0 ],  # U+0078
+    'y'            => [ 29, 0 ],  # U+0079
+    'z'            => [ 52, 0 ],  # U+007A
+    '{'            => [ 34, 1 ],  # U+007B
+    '|'            => [ 51, 1 ],  # U+007C
+    '}'            => [ 35, 1 ],  # U+007D
+    '~'            => [ 49, 1 ],  # U+007E
+);
+
+my %RDP_LAYOUT_TABLES = (
+    cyrillic => \%RDP_RU_KEYS,
+    latin    => \%RDP_EN_KEYS,
+);
+
+# Map ONE decoded character to an 'xdotool key' keysequence for $layout
+# ('cyrillic' | 'latin'): '38' for a plain key, 'shift+47' when the character
+# sits on the shifted level.  Returns undef when the layout cannot type the
+# character, when the input is not exactly one character, or when $layout is
+# outside the two menu literals - the caller skips and warns, it never falls
+# back to a guess.  Pure function (no GTK/X/I/O); unit-tested in
+# t/lib/test_text_script_runs.pl.
+sub rdp_char_keyseq {
+    my ($char, $layout) = @_;
+    return undef unless defined $char && length($char) == 1;
+    my $table = $RDP_LAYOUT_TABLES{ defined $layout ? $layout : '' };
+    return undef unless $table;
+    my $entry = $table->{$char};
+    return undef unless $entry;
+    return $entry->[1] ? 'shift+' . $entry->[0] : $entry->[0];
+}
+
+# Normalise clipboard line endings BEFORE the text is split into script runs
+# and typed: Windows tools deliver \r\n, and both \r and \n map to Return in
+# the key tables, so an unnormalised \r\n would type two Returns per line
+# break.  A lone \r (legacy Mac format) becomes \n as well.  Pure function
+# (no GTK/X/I/O); unit-tested in t/lib/test_text_script_runs.pl.
+sub rdp_normalize_line_endings {
+    my ($text) = @_;
+    return $text unless defined $text;
+    $text =~ s/\r\n?/\n/g;
+    return $text;
+}
+
+# Slice the per-character keysequences of one run into chunks of at most
+# $chunk_size entries, so every 'xdotool key' invocation stays short enough
+# for a meaningful per-chunk timeout and focus re-check.  Returns an array
+# ref of array refs.  Any degenerate input yields no chunks (the caller must
+# then NOT invoke xdotool): $seqs that is not a non-empty array ref, or a
+# $chunk_size that is not a positive integer - undef, zero, negative,
+# fractional or non-numeric sizes would mis-slice the loop below.  Pure
+# function; unit-tested in t/lib/test_text_script_runs.pl.
+sub rdp_key_chunks {
+    my ($seqs, $chunk_size) = @_;
+    return [] unless ref $seqs eq 'ARRAY' && @$seqs
+                  && defined $chunk_size
+                  && $chunk_size =~ /\A[1-9][0-9]*\z/;
+    my @chunks;
+    for (my $i = 0; $i < @$seqs; $i += $chunk_size) {
+        my $end = ($i + $chunk_size - 1 < $#$seqs)
+                ? $i + $chunk_size - 1 : $#$seqs;
+        push(@chunks, [ @$seqs[$i .. $end] ]);
+    }
+    return \@chunks;
 }
 
 # Windows OpenSSH/conhost emits Win32-input-mode sequences that some

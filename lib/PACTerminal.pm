@@ -127,6 +127,20 @@ if ($ENV{ASBRU_IS_APPIMAGE}) {
 my $_C = 1;
 my $EXEC_STORM_TIME = 0.2;
 
+# Auto-layout RDP typing pacing (the chunk loops in _typeRdpTextChunks and
+# _typeRdpRunKeys): bytes/keys per invocation, the per-key delay in ms, and
+# the per-key timeout budget derived from it.  Named so the per-chunk
+# timeout sizing stays in sync with the delay actually passed to xdotool:
+# retuning $RDP_KEY_DELAY_MS moves every timeout with it.
+my $RDP_CHUNK_KEYS       = 200;
+my $RDP_KEY_DELAY_MS     = 12;
+my $RDP_TEXT_CHUNK_BYTES = 250;
+# Timeout budget per key (or per byte on the legacy 'xdotool type' path),
+# in seconds: the pacing delay times a 2.5x safety factor for a slow link
+# (12 ms -> 0.03 s, the value both per-chunk timeout formulas used before
+# it was named; derived, so a retuned delay keeps the timeouts in sync).
+my $RDP_TIMEOUT_PER_KEY  = $RDP_KEY_DELAY_MS * 2.5 / 1000;
+
 my @KPX;
 
 my $NPOSX = 0;
@@ -5245,12 +5259,15 @@ sub _showEmbedMessages {
 #
 # The experimental "auto-layout" items additionally switch the REMOTE
 # keyboard layout (Left Alt+Shift - a toggle with no programmatic readback)
-# at script boundaries, so mixed Cyrillic+Latin text types correctly: xdotool
-# generates keys for both scripts regardless of the local layout, but the
-# remote renders them with ITS active layout.  The remote's current layout
-# cannot be detected, so the user states it by picking the menu item that
-# matches the remote layout right now; the choice is used for one run only
-# and never persisted (see _sendRdpAutoLayoutClipboardText).
+# at script boundaries, so mixed Cyrillic+Latin text types correctly.  The
+# keys go out as EXPLICIT X keycodes ('xdotool key' + the char=>keycode
+# tables in PACUtils), NOT as 'xdotool type': the latter resolves characters
+# through the LOCAL keymap, which on a US-only layout cannot type Cyrillic at
+# all (every Cyrillic keysym resolves to keycode 0).  The remote renders each
+# key position with ITS active layout.  The remote's current layout cannot be
+# detected, so the user states it by picking the menu item that matches the
+# remote layout right now; the choice is used for one run only and never
+# persisted (see _sendRdpAutoLayoutClipboardText).
 
 # Locale for the xdotool child: UTF-8 LC_CTYPE is required so that 'type'
 # can decode multi-byte clipboard text. Fall back to the app-wide child
@@ -5587,6 +5604,25 @@ sub _sendRdpClipboardText {
         { deadline => Time::HiRes::time() + 120, typed => 0 });
 }
 
+# The stop messages shared by the RDP clipboard typing helpers.  They say
+# precisely whether anything reached the remote yet: $budget->{typed} marks
+# that at least one chunk completed; $interrupted marks a chunk killed
+# mid-way, which may be partly typed even when no chunk completed.  Both
+# return the translated string for _wMessage.
+sub _rdpStopMsgFocus {
+    my ($budget) = @_;
+    return $budget->{typed}
+        ? _t('Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed')
+        : _t('Stopped sending the clipboard text: the embedded RDP session lost focus');
+}
+
+sub _rdpStopMsgTimeout {
+    my ($budget, $interrupted) = @_;
+    return ($budget->{typed} || $interrupted)
+        ? _t('Timed out sending the clipboard text; part of it may have been typed')
+        : _t('Timed out sending the clipboard text');
+}
+
 # Type $bytes (UTF-8 encoded) into the embedded RDP session as keystrokes, in
 # chunks, re-verifying the focus before every chunk.  Shared by the plain
 # clipboard-text sender (_sendRdpClipboardText) and the experimental
@@ -5605,13 +5641,13 @@ sub _typeRdpTextChunks {
     # Type in chunks and re-verify the focus before every chunk: a focus
     # change during a long typing run (Alt+Tab, notification, lock screen)
     # would otherwise leak the rest of the clipboard - possibly passwords -
-    # into whatever window grabbed the focus. 250 bytes at 12 ms per
-    # keystroke is roughly 3 s per chunk.
+    # into whatever window grabbed the focus.  $RDP_TEXT_CHUNK_BYTES bytes
+    # at $RDP_KEY_DELAY_MS per keystroke is a few seconds per chunk.
     my @chunks;
     my $len = length($bytes);
     my $off = 0;
     while ($off < $len) {
-        my $end = $off + 250;
+        my $end = $off + $RDP_TEXT_CHUNK_BYTES;
         if ($end < $len) {
             # Never cut a multi-byte UTF-8 character in half: back up
             # while the byte at $end is a continuation byte (0x80..0xBF),
@@ -5622,7 +5658,7 @@ sub _typeRdpTextChunks {
                 $end--;
             }
             # Degenerate safety net (invalid UTF-8): keep making progress.
-            $end = $off + 250 if $end <= $off;
+            $end = $off + $RDP_TEXT_CHUNK_BYTES if $end <= $off;
         }
         push(@chunks, substr($bytes, $off, $end - $off));
         $off = $end;
@@ -5640,11 +5676,7 @@ sub _typeRdpTextChunks {
             print STDERR "WARN: embedded RDP client (pid $pid) lost the focus during clipboard typing; stopping\n" if $ENV{ASBRU_DEBUG};
             # On the first chunk nothing was typed yet; say so precisely -
             # whether a partial password reached the remote session matters.
-            _wMessage($$self{_PARENTWINDOW},
-                $budget->{typed}
-                    ? _t('Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed')
-                    : _t('Stopped sending the clipboard text: the embedded RDP session lost focus'),
-                1, 0, 'w-warning');
+            _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgFocus($budget), 1, 0, 'w-warning');
             return 0;
         }
 
@@ -5653,10 +5685,10 @@ sub _typeRdpTextChunks {
         # sizing the chunk timeout.
         $remaining = $budget->{deadline} - Time::HiRes::time();
 
-        # Per-chunk timeout: 12 ms per keystroke plus slack, never beyond
-        # the global budget (and never 0, which run_cmd reads as
-        # "unlimited").
-        my $timeout = 5 + int(length($chunk) * 0.03);
+        # Per-chunk timeout: 5 s of startup slack plus $RDP_TIMEOUT_PER_KEY
+        # per byte, never beyond the global budget (and never 0, which
+        # run_cmd reads as "unlimited").
+        my $timeout = 5 + int(length($chunk) * $RDP_TIMEOUT_PER_KEY);
         if ($timeout > $remaining) {
             $timeout = int($remaining);
             if ($timeout < 1) {
@@ -5665,7 +5697,7 @@ sub _typeRdpTextChunks {
             }
         }
         my (undef, $err, $code) = PACUtils::run_cmd({
-            argv    => [$xdotool, 'type', '--clearmodifiers', '--delay', '12', '--file', '-'],
+            argv    => [$xdotool, 'type', '--clearmodifiers', '--delay', $RDP_KEY_DELAY_MS, '--file', '-'],
             env     => _xdotoolEnv(),
             stdin   => $chunk,
             timeout => $timeout,
@@ -5689,34 +5721,140 @@ sub _typeRdpTextChunks {
         # anything reached the remote: a killed chunk may be partly typed even
         # when no chunk completed, but when the budget simply ran out before
         # the first chunk nothing was typed.
-        _wMessage($$self{_PARENTWINDOW},
-            ($budget->{typed} || $interrupted)
-                ? _t('Timed out sending the clipboard text; part of it may have been typed')
-                : _t('Timed out sending the clipboard text'),
-            1, 0, 'w-warning');
+        _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, $interrupted), 1, 0, 'w-warning');
         return 0;
     }
     return 1;
 }
 
+# Type one run's DECODED text into the embedded RDP session as explicit X
+# keycodes ('xdotool key' + the static char=>keycode tables in PACUtils), so
+# the LOCAL keyboard layout is irrelevant: only the REMOTE layout matters,
+# and _sendRdpAutoLayoutClipboardText drives it with Alt+Shift toggles.
+# This is what makes Cyrillic typeable at all on a US-only local keymap,
+# where 'xdotool type' resolves every Cyrillic keysym to keycode 0.
+#
+# $layout is 'cyrillic' or 'latin' - the remote layout active for this run.
+# Characters absent from that layout's table (Latin letters in RU ЙЦУКЕН,
+# $ @ # & ' < > [ ] ^ ` { | } ~ in RU, any Cyrillic in EN, emoji, CJK, ...)
+# are skipped and counted, never guessed; the caller reports the total at
+# the end.
+#
+# Chunks of at most 200 keys per invocation, with the same 12 ms pacing,
+# focus re-verification and budget rules as _typeRdpTextChunks.
+#
+# Returns (1|0, $skipped_count): 0 ends the whole invocation - the user has
+# already been told why via _wMessage - and the count feeds the end-of-run
+# "skipped characters" warning.
+sub _typeRdpRunKeys {
+    my ($self, $xdotool, $pid, $text, $layout, $budget) = @_;
+
+    my @seqs;
+    my $skipped = 0;
+    foreach my $ch (split //, $text) {
+        my $seq = PACUtils::rdp_char_keyseq($ch, $layout);
+        if (defined $seq) {
+            push(@seqs, $seq);
+        } else {
+            $skipped++;
+            print STDERR "WARN: auto-layout: no $layout key for U+"
+                . sprintf('%04X', ord($ch)) . "; skipping\n" if $ENV{ASBRU_DEBUG};
+        }
+    }
+
+    # $RDP_CHUNK_KEYS keys per invocation: at $RDP_KEY_DELAY_MS each that is
+    # ~2.4 s of typing, small enough for a meaningful per-chunk timeout and
+    # focus re-check (the slicing itself lives in PACUtils::rdp_key_chunks,
+    # unit-tested).
+    my @chunks = @{ PACUtils::rdp_key_chunks(\@seqs, $RDP_CHUNK_KEYS) };
+
+    my $partial = 0;
+    my $interrupted = 0;
+    foreach my $chunk (@chunks) {
+        my $remaining = $budget->{deadline} - Time::HiRes::time();
+        if ($remaining <= 0) {
+            $partial = 1;
+            last;
+        }
+
+        # Deadline-capped probe: a wedged X server cannot stretch the
+        # invocation past the budget.  Once the deadline has passed there is
+        # nothing left to verify, so report the timeout, not a focus loss.
+        unless (_rdpFocusOnClient($xdotool, $pid, $budget->{deadline})) {
+            if (Time::HiRes::time() >= $budget->{deadline}) {
+                _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, 0), 1, 0, 'w-warning');
+            } else {
+                print STDERR "WARN: embedded RDP client (pid $pid) lost the focus during auto-layout typing; stopping\n" if $ENV{ASBRU_DEBUG};
+                _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgFocus($budget), 1, 0, 'w-warning');
+            }
+            return (0, $skipped);
+        }
+        # The focus check itself may have taken time; recompute the budget
+        # before sizing the chunk timeout (same as _typeRdpTextChunks).
+        $remaining = $budget->{deadline} - Time::HiRes::time();
+
+        # Per-chunk timeout: 5 s of startup slack plus $RDP_TIMEOUT_PER_KEY
+        # per key (the pacing delay times a 2.5x safety factor), capped at
+        # the remaining global budget (and never below 1, which run_cmd reads
+        # as "unlimited").
+        my $timeout = min(5 + int(scalar(@$chunk) * $RDP_TIMEOUT_PER_KEY),
+                          int($remaining));
+        if ($timeout < 1) {
+            $partial = 1;
+            last;
+        }
+        my (undef, $err, $code) = PACUtils::run_cmd({
+            argv    => [$xdotool, 'key', '--clearmodifiers', '--delay', $RDP_KEY_DELAY_MS, @$chunk],
+            env     => _xdotoolEnv(),
+            timeout => $timeout,
+        });
+        if ($code == 124) {
+            # The timeout fired: part of the chunk may already have been typed.
+            $partial = 1;
+            $interrupted = 1;
+            last;
+        }
+        if ($code != 0) {
+            print STDERR "WARN: xdotool key failed (code $code): $err\n" if $ENV{ASBRU_DEBUG};
+            _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send the clipboard text to the embedded RDP session'), 1, 0, 'w-error');
+            return (0, $skipped);
+        }
+        $budget->{typed} = 1;
+    }
+
+    if ($partial) {
+        _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, $interrupted), 1, 0, 'w-warning');
+        return (0, $skipped);
+    }
+    return (1, $skipped);
+}
+
 # Experimental: type the clipboard text into the embedded RDP session while
 # switching the REMOTE keyboard layout at script boundaries, so mixed
-# Cyrillic+Latin text comes out correct.  xdotool generates keys for both
-# scripts regardless of the local layout, but the remote renders them with ITS
-# active layout, so the remote layout has to be driven.  Alt+Shift is a toggle
-# with no programmatic readback, so the remote's current layout cannot be
-# detected - the user states it by clicking the menu item that matches the
-# remote's layout right now ("RU layout" / "EN layout").  The choice is used
-# only for this run and never persisted (a stored guess would drift silently:
-# a manual Alt+Shift, Windows per-window layout memory or a reconnect).
+# Cyrillic+Latin text comes out correct.  Typing goes through explicit X
+# keycodes ('xdotool key' + the static char=>keycode tables in PACUtils),
+# NOT through 'xdotool type': the latter resolves characters via the LOCAL
+# keymap, which on the verified target is US-only and resolves every
+# Cyrillic keysym to keycode 0 - Cyrillic cannot be typed that way at all.
+# With explicit keycodes the local layout is irrelevant; the remote renders
+# each key position with ITS active layout, so the remote layout has to be
+# driven.  Alt+Shift is a toggle with no programmatic readback, so the
+# remote's current layout cannot be detected - the user states it by clicking
+# the menu item that matches the remote's layout right now ("RU layout" /
+# "EN layout").  The choice is used only for this run and never persisted (a
+# stored guess would drift silently: a manual Alt+Shift, Windows per-window
+# layout memory or a reconnect).
 #
 # Assumptions (the verified target environment): the remote has exactly two
 # layouts (RU and EN) and Windows toggles them with Left Alt+Shift.  If the
 # chosen baseline is wrong, every run is typed in the wrong layout and comes
-# out garbled (Russian as "ghbdtn", Latin as Cyrillic look-alikes); recovery is
-# to undo it in the remote and retry with the other menu item.  The injection
-# safety model (XTEST only, verified focus, refuse blind injection) is
-# unchanged - see the header comment above.
+# out garbled (Russian as "ghbdtn", Latin as Cyrillic look-alikes); recovery
+# is to undo it in the remote and retry with the other menu item.  Characters
+# with no simple key position in the active remote layout (Latin letters in
+# RU ЙЦУКЕН, $ @ # & ' < > [ ] ^ ` { | } ~ in RU, any Cyrillic in EN, emoji,
+# CJK, ...) are skipped and the run reports how many were lost.  The
+# injection safety model (XTEST only, verified focus, refuse blind injection)
+# is unchanged - see the header comment above.
 sub _sendRdpAutoLayoutClipboardText {
     my ($self, $baseline) = @_;
 
@@ -5755,6 +5893,11 @@ sub _sendRdpAutoLayoutClipboardText {
     utf8::encode($bytes) if utf8::is_utf8($bytes);
     my $chars = $text;
     my $splittable = utf8::is_utf8($chars) || utf8::decode($chars);
+    # Normalise line endings before splitting (PACUtils::rdp_normalize_line_endings):
+    # clipboard text from Windows tools carries \r\n, and both \r and \n map
+    # to Return in the key tables, so an unnormalised \r\n would type two
+    # Returns per line break.
+    $chars = PACUtils::rdp_normalize_line_endings($chars) if $splittable;
 
     my @runs = $splittable ? PACUtils::split_text_script_runs($chars) : ();
 
@@ -5776,18 +5919,25 @@ sub _sendRdpAutoLayoutClipboardText {
     }
 
     my @plan = PACUtils::plan_text_layout(\@runs, $initial);
+    # The remote layout as this invocation sees it: advances with every script
+    # run, so neutral runs (digits, punctuation, spaces, ...) are typed with
+    # the layout that is actually active for them.
+    my $mirror = $initial;
+    my $skipped_total = 0;
     foreach my $step (@plan) {
         if (defined $step->{toggle} && $step->{toggle}) {
             # Switch the remote layout (Alt+Shift) before typing this run.
             # Re-verify the focus first: XTEST would otherwise send the toggle
             # to whatever window holds the focus.
-            unless (_rdpFocusOnClient($xdotool, $pid)) {
-                print STDERR "WARN: embedded RDP client (pid $pid) lost the focus before a layout switch; stopping\n" if $ENV{ASBRU_DEBUG};
-                _wMessage($$self{_PARENTWINDOW},
-                    $budget->{typed}
-                        ? _t('Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed')
-                        : _t('Stopped sending the clipboard text: the embedded RDP session lost focus'),
-                    1, 0, 'w-warning');
+            # Deadline-capped probe, as in _typeRdpRunKeys: report the
+            # timeout rather than a focus loss once the budget is spent.
+            unless (_rdpFocusOnClient($xdotool, $pid, $budget->{deadline})) {
+                if (Time::HiRes::time() >= $budget->{deadline}) {
+                    _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, 0), 1, 0, 'w-warning');
+                } else {
+                    print STDERR "WARN: embedded RDP client (pid $pid) lost the focus before a layout switch; stopping\n" if $ENV{ASBRU_DEBUG};
+                    _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgFocus($budget), 1, 0, 'w-warning');
+                }
                 return 0;
             }
             my $remaining = $budget->{deadline} - Time::HiRes::time();
@@ -5796,11 +5946,7 @@ sub _sendRdpAutoLayoutClipboardText {
                 # run_cmd): treat the budget as spent, same as in
                 # _typeRdpTextChunks.  Nothing was typed unless an earlier
                 # run completed, so say so precisely.
-                _wMessage($$self{_PARENTWINDOW},
-                    $budget->{typed}
-                        ? _t('Timed out sending the clipboard text; part of it may have been typed')
-                        : _t('Timed out sending the clipboard text'),
-                    1, 0, 'w-warning');
+                _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, 0), 1, 0, 'w-warning');
                 return 0;
             }
             # The toggle is a single key combo; cap its timeout at 5 s but
@@ -5817,11 +5963,7 @@ sub _sendRdpAutoLayoutClipboardText {
                 # the remote); the user sees the remote layout and can correct
                 # it.  Nothing was typed unless an earlier run completed.
                 print STDERR "WARN: xdotool key Alt_L+Shift_L timed out (code 124)\n" if $ENV{ASBRU_DEBUG};
-                _wMessage($$self{_PARENTWINDOW},
-                    $budget->{typed}
-                        ? _t('Timed out sending the clipboard text; part of it may have been typed')
-                        : _t('Timed out sending the clipboard text'),
-                    1, 0, 'w-warning');
+                _wMessage($$self{_PARENTWINDOW}, _rdpStopMsgTimeout($budget, 0), 1, 0, 'w-warning');
                 return 0;
             }
             if ($k_code != 0) {
@@ -5833,14 +5975,30 @@ sub _sendRdpAutoLayoutClipboardText {
             usleep(150000);
         }
 
-        # Type this run; a neutral run has no toggle and goes out in whatever
-        # layout is active.  The helper shows its own messages and returns 0 on
-        # a focus loss / timeout, which ends the whole invocation.
-        my $run_bytes = $step->{text};
-        utf8::encode($run_bytes) if utf8::is_utf8($run_bytes);
-        unless ($self->_typeRdpTextChunks($xdotool, $pid, $run_bytes, $budget)) {
-            return 0;
-        }
+        # The layout to type this run with: a script run sets the mirror to
+        # its own script (the toggle above already aligned the remote with
+        # it); a neutral run has no script of its own and keeps the mirror.
+        my $layout = ($step->{script} eq 'neutral') ? $mirror : $step->{script};
+        $mirror = $layout;
+
+        # Explicit-keycode typing: the local layout is irrelevant, the remote
+        # renders each key position with $layout.  The helper shows its own
+        # messages and returns 0 on a focus loss / timeout, which ends the
+        # whole invocation.
+        my ($typed_ok, $skipped) =
+            $self->_typeRdpRunKeys($xdotool, $pid, $step->{text}, $layout, $budget);
+        $skipped_total += $skipped;
+        return 0 unless $typed_ok;
+    }
+
+    if ($skipped_total) {
+        # Characters the active remote layout genuinely cannot type (Latin
+        # letters while RU is active, emoji, ...).  The text went out minus
+        # them; report how many were lost so the gap is not a mystery.
+        print STDERR "WARN: auto-layout typing skipped $skipped_total character(s) absent from the layout tables\n" if $ENV{ASBRU_DEBUG};
+        _wMessage($$self{_PARENTWINDOW},
+            sprintf(_t('RDP auto-layout: skipped %d character(s) the layout cannot type'), $skipped_total),
+            1, 0, 'w-warning');
     }
     return 1;
 }
@@ -6254,6 +6412,14 @@ Focus the embedded RDP client window and confirm the focus stuck (a just-closed 
 
 Check that the raw X input focus (getwindowfocus -f) is on a window owned by the given process (_NET_WM_PID); the default "sane" focus lookup would resolve an embedded, WM-unmanaged window to its Asbru toplevel. An optional deadline caps each probe at the time left and reports "not on the client" once it has passed, so a wedged X server cannot stretch the caller's bounded path
 
+=head2 sub _rdpStopMsgFocus
+
+Pick the user-facing stop message for a focus loss during clipboard typing: mentions that part of the text may have been typed only when $budget->{typed} says something already reached the remote
+
+=head2 sub _rdpStopMsgTimeout
+
+Pick the user-facing stop message for a timeout during clipboard typing; $interrupted marks a chunk killed mid-way, so part of it may have been typed even when no chunk completed
+
 =head2 sub _deferSendKeys
 
 Run a key-injection action after the popup menu is torn down (XTEST must not fire while the menu holds the keyboard grab)
@@ -6276,11 +6442,15 @@ Type the clipboard text into the embedded RDP session as keystrokes; delegates t
 
 =head2 sub _typeRdpTextChunks
 
-Type UTF-8 bytes into the embedded RDP session as keystrokes, in boundary-safe 250-byte chunks (never splitting a multi-byte character) with a focus re-check before every chunk; a shared {deadline, typed} budget hash lets one overall time limit span several calls. Returns 1 when all was typed, 0 when it stopped early (the message is already shown)
+Type UTF-8 bytes into the embedded RDP session as keystrokes, in boundary-safe chunks (never splitting a multi-byte character) with a focus re-check before every chunk; a shared {deadline, typed} budget hash lets one overall time limit span several calls. Returns 1 when all was typed, 0 when it stopped early (the message is already shown)
+
+=head2 sub _typeRdpRunKeys
+
+Type one auto-layout run's DECODED text as explicit X keycodes ('xdotool key' + the static char=>keycode tables in PACUtils::rdp_char_keyseq), so the LOCAL keyboard layout is irrelevant and Cyrillic is typeable even on a US-only keymap; characters the run's layout cannot type (Latin letters in RU ЙЦУКЕН, emoji, ...) are skipped and counted. Returns (typed_ok, $skipped_count)
 
 =head2 sub _sendRdpAutoLayoutClipboardText
 
-Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); neutral-only or undecodable text is typed directly without switching
+Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct. Typing goes through explicit X keycodes (_typeRdpRunKeys), NOT 'xdotool type': the local keymap cannot resolve Cyrillic keysyms. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); neutral-only or undecodable text is typed directly without switching. Characters the active layout cannot type are skipped and reported in one end-of-run warning
 
 =head2 sub _zoomHandler
 

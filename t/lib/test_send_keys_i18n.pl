@@ -44,7 +44,11 @@ my $ROOT = abs_path("$RealBin/../..") or die "cannot resolve repo root";
 my $MSGID_MENU_RU   = 'Send text from clipboard with RU layout (experimental)';
 my $MSGID_MENU_EN   = 'Send text from clipboard with EN layout (experimental)';
 my $MSGID_SWITCHERR = 'ERROR: Failed to switch the keyboard layout in the embedded RDP session';
+my $MSGID_SKIPPED   = 'RDP auto-layout: skipped %d character(s) the layout cannot type';
 my $MSGID_TIMEOUT   = 'Timed out sending the clipboard text';
+my $MSGID_STOPFOCUS = 'Stopped sending the clipboard text: the embedded RDP session lost focus';
+my $MSGID_STOPFOCUSPT
+                  = 'Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed';
 my $MSGID_PLAIN     = 'Send text from clipboard';
 my $MSGID_FOCUSERR  = 'ERROR: The embedded RDP window could not be focused';
 
@@ -134,8 +138,9 @@ sub find_entry {
     return wantarray ? @hits : $hits[0];
 }
 
-my @MSGIDS = ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR,
-              $MSGID_TIMEOUT, $MSGID_PLAIN, $MSGID_FOCUSERR);
+my @MSGIDS = ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR, $MSGID_SKIPPED,
+              $MSGID_TIMEOUT, $MSGID_STOPFOCUS, $MSGID_STOPFOCUSPT,
+              $MSGID_PLAIN, $MSGID_FOCUSERR);
 
 ###################################################################
 # 1. PACTerminal.pm passes the msgids as literals; the dialog-era
@@ -200,11 +205,15 @@ for my $cat ('po/asbru-cm.pot', 'po/ru.po', 'po/it.po') {
 # 3. Translations are sane (ru, it)
 ###################################################################
 
+# Phrase checks per msgid.  The '%d' entry for the skip warning guards the
+# sprintf placeholder: a translation that drops or rewords it would print the
+# skipped-character count wrong at runtime.
 my %lang_checks = (
     'po/ru.po' => {
         $MSGID_MENU_RU   => ['русской раскладкой', 'экспериментально'],
         $MSGID_MENU_EN   => ['английской раскладкой', 'экспериментально'],
         $MSGID_SWITCHERR => ['переключить раскладку'],
+        $MSGID_SKIPPED   => ['Автоматическая раскладка RDP', 'пропущено', '%d'],
         $MSGID_TIMEOUT   => ['Превышено время отправки'],
         $MSGID_FOCUSERR  => ['установить фокус'],
     },
@@ -212,6 +221,7 @@ my %lang_checks = (
         $MSGID_MENU_RU   => ['layout russo', 'sperimentale'],
         $MSGID_MENU_EN   => ['layout inglese', 'sperimentale'],
         $MSGID_SWITCHERR => ['cambiare il layout'],
+        $MSGID_SKIPPED   => ['Layout automatico RDP', 'ignorati', '%d'],
         $MSGID_TIMEOUT   => ['Tempo scaduto'],
         $MSGID_FOCUSERR  => ['assegnare il focus'],
     },
@@ -251,8 +261,7 @@ for my $pair (['po/ru.po', 'res/locale/ru/LC_MESSAGES/asbru-cm.mo'],
     my $magic_ok = substr($blob, 0, 4) eq pack('V', 0x950412de)
                 || substr($blob, 0, 4) eq pack('N', 0x950412de);
     ok($magic_ok, "$mo_rel has valid MO magic");
-    for my $msgid ($MSGID_MENU_RU, $MSGID_MENU_EN, $MSGID_SWITCHERR,
-                   $MSGID_TIMEOUT, $MSGID_PLAIN, $MSGID_FOCUSERR) {
+    for my $msgid (@MSGIDS) {
         my ($entry) = find_entry("$ROOT/$cat", $msgid);
         # One assertion: entry present, translation non-empty, AND both
         # the msgid and the translated bytes in the .mo (a missing entry
