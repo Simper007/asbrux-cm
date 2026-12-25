@@ -58,7 +58,9 @@ through XWayland.
 
 ![Main window with the asbru-dark theme](screenshots/main-dark.png)
 
-![Main window in Russian with the demo connection tree](screenshots/main-ru.png)
+![Main window in Russian, light theme](screenshots/main-ru-light.png)
+
+![Main window in Russian, dark theme](screenshots/main-ru-dark.png)
 
 ![Preferences dialog](screenshots/preferences.png)
 
