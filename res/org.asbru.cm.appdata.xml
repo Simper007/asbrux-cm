@@ -47,6 +47,12 @@
 		<display_length compare="ge">768</display_length>
 	</requires>
 	<releases>
+		<release version="1.0.2" type="stable" date="2026-12-26">
+			<description>
+				<p>Look-and-feel and RDP update: a new high-contrast logo set with a palette-aware splash and about logo, a cleaner asbru-dark theme, faster saving (untouched secrets are not re-encrypted), and new embedded RDP tools (send CTRL+ALT+DEL and clipboard text, experimental auto-layout sender with Cyrillic).</p>
+				<p>AsbruX now owns its own D-Bus application id and runs in parallel with upstream asbru-cm — quit a running AsbruX 1.0.1 or older before upgrading. The first-start migration prompt is translated, stray ^[[O characters in Windows SSH sessions are fixed, the UI-emojis preference works in the running app, and the ALT package recommends a Cyrillic font and xdotool.</p>
+			</description>
+		</release>
 		<release version="1.0.1" type="stable" date="2026-12-22">
 			<description>
 				<p>Performance and reliability update: secrets are decrypted on demand, so startup and saving are much faster on large profiles; the on-disk configuration format is unchanged.</p>

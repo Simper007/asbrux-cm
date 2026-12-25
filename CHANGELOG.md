@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 - 2026-12-26
+
+A polish, RDP and compatibility update on top of 1.0.1: a new
+high-contrast logo set and a cleaner dark theme, faster saving,
+convenient tools for embedded RDP sessions, and AsbruX can now run in
+parallel with upstream asbru-cm.
 
 ### 🖼️ High-contrast logo and icon set
 
@@ -76,6 +81,54 @@
   "Saving configuration" window twice in a row. A READ ONLY instance no
   longer writes on such changes, and in manual mode a successful save of
   a quick preference clears the unsaved-changes flag right away.
+
+### 🖥️ Embedded RDP and sessions
+
+- New "Send key combinations" button in embedded RDP sessions (FreeRDP
+  and rdesktop), next to "Set keyboard focus": its menu offers **Send
+  CTRL+ALT+DEL** for the remote security screen when the local window
+  manager swallows the combo, and **Send text from clipboard**, which
+  types the clipboard content as keystrokes (xdotool XTEST) because
+  clipboard redirection is often blocked by policy on the remote. Only
+  the embedded RDP client's own window is ever targeted: focus is
+  re-verified before every chunk, so a session that loses focus
+  mid-typing stops instead of leaking the rest of the clipboard into
+  another window.
+- New experimental item **Send text from clipboard with auto-layout**:
+  mixed Cyrillic+Latin clipboard text is typed correctly by switching
+  the remote keyboard layout (Alt+Shift) at script boundaries — xdotool
+  alone types both scripts, but the remote renders them with its own
+  active layout and garbles one of them. The current remote layout is
+  asked on every run and never persisted; Cancel types nothing.
+- Right-clicking a connection tab offers **Close terminals to the
+  right**: it closes only the terminal tabs to the right of the clicked
+  one in the same notebook (split panes count as one; detached windows
+  and the info tab are untouched), asks for confirmation like the
+  existing close items, and greys out when nothing is to the right.
+
+### 🐛 Fixes
+
+- Stray `^[[O` caret text no longer appears at the start of SSH sessions
+  to Windows hosts: conhost's focus-reporting (DECSET 1004) markers are
+  stripped before VTE sees them, so no focus reports are echoed back by
+  the PTY while the connection is still authenticating.
+- The **UI emojis** preference now takes effect in the running app: the
+  production guard never matched the blessed main-controller object, so
+  the preference was silently ignored and the environment override
+  always won.
+- The start-menu tooltip is translated into Russian: the desktop entry
+  now carries `Comment[ru]`.
+
+### 📦 Packaging
+
+- The ALT package recommends `fonts-ttf-dejavu`, so the localized
+  (Russian) interface renders on minimal installs without a Cyrillic
+  font, and `xdotool` for the embedded RDP key injection.
+- Connection-method widgets are built lazily, so `PACMethod` compiles
+  without a display.
+- The GitVerse mirror release workflow publishes from tags and manual
+  dispatch, uploads real ZIPs for the DEB/RPM mirror, fails fast on a
+  rejected token and verifies the asset downloads in parallel.
 
 ## 1.0.1 - 2026-12-22
 

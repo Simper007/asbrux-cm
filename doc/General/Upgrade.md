@@ -107,6 +107,18 @@ migration runs, so the very first start after migrating uses the system
 locale; from the second start on, the migrated profile's saved language
 applies.
 
+### Parallel operation with upstream (1.0.2)
+
+Since version **1.0.2** AsbruX owns its own D-Bus application id
+(```org.asbrux-cm.main```) instead of sharing ```org.asbru-cm.main```
+with upstream asbru-cm, so both programs can run at the same time.
+
+When upgrading from 1.0.1 or older: AsbruX 1.0.1 and earlier and
+AsbruX 1.0.2 use different D-Bus ids and therefore do not detect each
+other while both run. Quit any running AsbruX 1.0.1 or older before
+starting 1.0.2 — otherwise two copies would write the same profile
+directory.
+
 ### Specific configuration
 
 When starting an old version (6.0 or higher), you can use the option ```--config-dir``` to start with a specific configuration directory (instead of the default one).  Which means you can start from any backup copy, as an example:
