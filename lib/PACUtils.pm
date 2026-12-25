@@ -4942,6 +4942,103 @@ sub encode_terminal_text {
     return defined $converted ? $converted : $text;
 }
 
+# Split a decoded text into runs of a single writing system, for the
+# experimental "auto-layout" clipboard typing into embedded RDP sessions
+# (see PACTerminal::_sendRdpAutoLayoutClipboardText).  Returns a list of hash
+# refs { script => 'cyrillic'|'latin'|'neutral', text => $chars }.
+#
+# Classification (experimental, RU/EN focus):
+#   cyrillic - /\p{Cyrillic}/ (includes Ё/ё)
+#   latin    - /\p{Latin}/
+#   neutral  - everything else (digits, punctuation, spaces, newlines, tabs,
+#              emoji, Greek/CJK letters, ...).  Neutral characters never open
+#              a run alongside script characters and never force a layout
+#              switch: they attach to the current run (or to the first run
+#              when they lead the text), so "привет, мир!" stays a single
+#              cyrillic run instead of toggling on every comma.  An entirely
+#              neutral input yields one neutral run (typed as-is, no dialog).
+#              Characters that are neither Cyrillic nor Latin are typed in
+#              whatever layout is active and may garble regardless - out of
+#              scope for an experimental feature.
+#
+# The caller decodes the input once (UTF-8) before calling; this is a pure
+# function with no GTK, X or I/O, so it is unit-testable in isolation
+# (t/lib/test_text_script_runs.pl).  Invariants: joining the runs' text
+# reproduces the input; no two adjacent runs share a non-neutral script;
+# undef/'' yields ().
+sub split_text_script_runs {
+    my ($text) = @_;
+    return () unless defined $text && length $text;
+
+    my @runs;
+    my $cur;             # current non-neutral script ('cyrillic'/'latin') or undef
+    my $cur_text = '';
+    my $lead     = '';   # neutral chars seen before the first script char
+
+    foreach my $ch (split //, $text) {
+        my $script;
+        if    ($ch =~ /\p{Cyrillic}/) { $script = 'cyrillic' }
+        elsif ($ch =~ /\p{Latin}/)    { $script = 'latin' }
+        else                          { $script = 'neutral' }
+
+        if ($script eq 'neutral') {
+            # Neutral chars join the current run; before any script run has
+            # opened they wait in $lead so the first script char can decide the
+            # run's script.
+            if (defined $cur) { $cur_text .= $ch } else { $lead .= $ch }
+            next;
+        }
+        if (!defined $cur) {
+            $cur      = $script;
+            $cur_text = $lead . $ch;
+            $lead     = '';
+        } elsif ($script ne $cur) {
+            push(@runs, { script => $cur, text => $cur_text });
+            $cur      = $script;
+            $cur_text = $ch;
+        } else {
+            $cur_text .= $ch;
+        }
+    }
+
+    if (defined $cur) {
+        push(@runs, { script => $cur, text => $cur_text });
+    } elsif (length $lead) {
+        # Whole input is neutral (digits/punctuation only): one neutral run.
+        push(@runs, { script => 'neutral', text => $lead });
+    }
+    return @runs;
+}
+
+# Build the layout-switch plan for one auto-layout typing run.  Input is the
+# list from split_text_script_runs() plus $initial_layout - the layout the
+# REMOTE session is known to have at the start of THIS invocation ('cyrillic'
+# or 'latin').  The caller must ask the user for it: Alt+Shift is a toggle with
+# no programmatic readback, so the baseline cannot be detected, only stated.
+#
+# Returns a list of hash refs { script, text, toggle => 0|1|undef }:
+#   toggle = 1    switch the remote layout (Alt+Shift) before typing this run
+#          = 0    the remote layout already matches, type directly
+#          = undef neutral run: typed in the active layout, no switch
+# The mirror of the remote layout advances run by run, so within a single
+# invocation it stays exact by construction (only our own toggles change it).
+sub plan_text_layout {
+    my ($runs, $initial_layout) = @_;
+    my @plan;
+    my $mirror = $initial_layout;
+    foreach my $run (@$runs) {
+        my $script = $run->{script};
+        if ($script eq 'neutral') {
+            push(@plan, { script => $script, text => $run->{text}, toggle => undef });
+            next;
+        }
+        my $toggle = ($mirror ne $script) ? 1 : 0;
+        push(@plan, { script => $script, text => $run->{text}, toggle => $toggle });
+        $mirror = $script;
+    }
+    return @plan;
+}
+
 # Windows OpenSSH/conhost emits Win32-input-mode sequences that some
 # terminals print as garbage before the Windows banner.  Strip them from the
 # displayed stream while leaving the data used for pattern matching intact.
