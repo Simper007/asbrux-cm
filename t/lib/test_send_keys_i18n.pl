@@ -15,6 +15,11 @@
 #     layout..."), so a lingering dialog string would be dead weight and
 #     the generic "Russian"/"English" pair must never come back (the
 #     gendered translations belong to the layout context only);
+#   - the pre-borrow skip warning ("...skipped %d character(s) the layout
+#     cannot type") must be gone too: the planner now borrows the other
+#     layout for characters the active one lacks, so only characters
+#     absent from BOTH tables are skipped and the replacement msgid
+#     ('...no layout can type') says exactly that;
 #   - the tracked compiled catalogs (res/locale/*/LC_MESSAGES/*.mo) must
 #     exist and contain the msgid and the translated bytes, i.e. not be
 #     stale .po edits, AND must not contain the removed msgids (a stale
@@ -44,7 +49,7 @@ my $ROOT = abs_path("$RealBin/../..") or die "cannot resolve repo root";
 my $MSGID_MENU_RU   = 'Send text from clipboard with RU layout (experimental)';
 my $MSGID_MENU_EN   = 'Send text from clipboard with EN layout (experimental)';
 my $MSGID_SWITCHERR = 'ERROR: Failed to switch the keyboard layout in the embedded RDP session';
-my $MSGID_SKIPPED   = 'RDP auto-layout: skipped %d character(s) the layout cannot type';
+my $MSGID_SKIPPED   = 'RDP auto-layout: skipped %d character(s) no layout can type';
 my $MSGID_TIMEOUT   = 'Timed out sending the clipboard text';
 my $MSGID_STOPFOCUS = 'Stopped sending the clipboard text: the embedded RDP session lost focus';
 my $MSGID_STOPFOCUSPT
@@ -53,13 +58,17 @@ my $MSGID_PLAIN     = 'Send text from clipboard';
 my $MSGID_FOCUSERR  = 'ERROR: The embedded RDP window could not be focused';
 
 # The dialog-era msgids that must be gone (code + live catalog entries +
-# compiled catalogs).
+# compiled catalogs), plus the pre-borrow skip warning: with layout
+# borrowing, a character the active layout lacks is typed by temporarily
+# switching to the other one, so only characters absent from BOTH tables
+# are skipped and the old wording ('the layout cannot type') misleads.
 my @GONE_MSGIDS = (
     'Send text from clipboard with auto-layout (experimental)',
     'Russian layout',
     'English layout',
     'Russian',
     'English',
+    'RDP auto-layout: skipped %d character(s) the layout cannot type',
 );
 # The dialog labels carried real newlines (double-quoted _t() literals in
 # the source); checked as source-level text below.
@@ -213,7 +222,8 @@ my %lang_checks = (
         $MSGID_MENU_RU   => ['русской раскладкой', 'экспериментально'],
         $MSGID_MENU_EN   => ['английской раскладкой', 'экспериментально'],
         $MSGID_SWITCHERR => ['переключить раскладку'],
-        $MSGID_SKIPPED   => ['Автоматическая раскладка RDP', 'пропущено', '%d'],
+        $MSGID_SKIPPED   => ['Автоматическая раскладка RDP', 'пропущено',
+                             'ни одна раскладка', '%d'],
         $MSGID_TIMEOUT   => ['Превышено время отправки'],
         $MSGID_FOCUSERR  => ['установить фокус'],
     },
@@ -221,7 +231,8 @@ my %lang_checks = (
         $MSGID_MENU_RU   => ['layout russo', 'sperimentale'],
         $MSGID_MENU_EN   => ['layout inglese', 'sperimentale'],
         $MSGID_SWITCHERR => ['cambiare il layout'],
-        $MSGID_SKIPPED   => ['Layout automatico RDP', 'ignorati', '%d'],
+        $MSGID_SKIPPED   => ['Layout automatico RDP', 'ignorati',
+                             'nessun layout', '%d'],
         $MSGID_TIMEOUT   => ['Tempo scaduto'],
         $MSGID_FOCUSERR  => ['assegnare il focus'],
     },

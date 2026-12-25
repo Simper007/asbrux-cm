@@ -4952,15 +4952,21 @@ sub encode_terminal_text {
 #   latin    - /\p{Latin}/
 #   neutral  - everything else (digits, punctuation, spaces, newlines, tabs,
 #              emoji, Greek/CJK letters, ...).  Neutral characters never open
-#              a run alongside script characters and never force a layout
-#              switch: they attach to the current run (or to the first run
-#              when they lead the text), so "привет, мир!" stays a single
-#              cyrillic run instead of toggling on every comma.  An entirely
-#              neutral input yields one neutral run, typed in whatever layout
-#              is active (no dialog: the baseline comes from the menu item).
+#              a run alongside script characters: they attach to the current
+#              run (or to the first run when they lead the text), so "привет,
+#              мир!" stays a single cyrillic run instead of toggling on every
+#              comma.  Switching layouts for a neutral character is the
+#              planner's job, not the splitter's (see below).  An entirely
+#              neutral input yields one neutral run, planned in whatever
+#              layout is active (no dialog: the baseline comes from the menu
+#              item); it borrows the other layout for characters only that
+#              table carries, exactly like a script run (plan_text_layout).
 #              Characters that are neither Cyrillic nor Latin (emoji, CJK,
 #              ...) join the neutral run but have no key position in either
 #              layout table: the typing path skips them and reports the count.
+#              A character that only the OTHER layout's table can type (# inside
+#              a Cyrillic run, ... ) is not the splitter's concern - the planner
+#              borrows that layout for it (see plan_text_layout).
 #
 # The caller decodes the input once (UTF-8) before calling; this is a pure
 # function with no GTK, X or I/O, so it is unit-testable in isolation
@@ -5013,29 +5019,113 @@ sub split_text_script_runs {
 
 # Build the layout-switch plan for one auto-layout typing run.  Input is the
 # list from split_text_script_runs() plus $initial_layout - the layout the
-# REMOTE session is known to have at the start of THIS invocation ('cyrillic'
-# or 'latin').  The caller must ask the user for it: Alt+Shift is a toggle with
-# no programmatic readback, so the baseline cannot be detected, only stated.
+# REMOTE session is known to have at the start of THIS invocation.  Hard
+# preconditions (the caller _sendRdpAutoLayoutClipboardText validates both):
+# $runs is the splitter's output and $initial_layout is exactly 'cyrillic'
+# or 'latin'; outside them the plan is meaningless (characters get looked up
+# against the wrong table), though the function still never dies.  The caller
+# must ask the user for the baseline: Alt+Shift is a toggle with no
+# programmatic readback, so it cannot be detected, only stated.
 #
-# Returns a list of hash refs { script, text, toggle => 0|1|undef }:
-#   toggle = 1    switch the remote layout (Alt+Shift) before typing this run
-#          = 0    the remote layout already matches, type directly
-#          = undef neutral run: typed in the active layout, no switch
-# The mirror of the remote layout advances run by run, so within a single
-# invocation it stays exact by construction (only our own toggles change it).
+# Returns a list of hash refs { script, layout, text, toggle => 0|1 }:
+#   script  the originating run's script ('cyrillic'/'latin'/'neutral')
+#   layout  the remote layout to type this segment with ('cyrillic'/'latin')
+#   text    non-empty decoded characters, typed as explicit X keycodes
+#   toggle  1    switch the remote layout (Alt+Shift) before typing this segment
+#          0    the remote layout already matches, type directly
+#
+# Borrowing: a character the run's home layout cannot type but the other
+# layout's table can ($ # & ' < > @ [ ] ^ ` { | } ~ inside a Cyrillic run,
+# the Cyrillic letters and the No-sign inside an EN run, ...) makes the
+# planner split the run around it: the cluster is typed after a temporary
+# switch to the other layout, then the run resumes in its home layout.
+# Home-first: characters both tables carry (digits, shared punctuation,
+# space, ...) stay in the run's own layout, which keeps borrow-free plans
+# identical to the pre-borrow ones and leaves the remote in the home layout
+# unless the text literally ends on a borrowed character.  A mirror-
+# hysteresis alternative (stay in whatever layout is active when a character
+# is shared) was rejected: it silently changes the layout used for shared
+# characters after a borrow.
+#
+# Characters absent from BOTH tables (emoji, Greek/CJK, Cyrillic letters
+# outside RU ЙЦУКЕН such as the Ukrainian/serbian ї і є ґ ј њ ћ ђ, ...) are
+# absorbed into the surrounding segment text; the typing path finds no key
+# for them in either layout, skips and counts them.  A run with nothing
+# typeable at all emits one segment in the ACTIVE (mirror) layout: the
+# characters cannot be typed in any layout, so no toggle is spent.
+#
+# The mirror of the remote layout advances segment by segment, so within a
+# single invocation it stays exact by construction (only our own toggles
+# change it).  Within one run adjacent segments always have different
+# layouts; across a run boundary the next run may repeat the previous
+# layout (toggle 0).  Invariants: joining the plan texts reproduces the
+# input; every character of every step is either typeable in the step's
+# layout or absent from both tables; toggle == (mirror ne layout) before
+# the step.  Pure function (no GTK/X/I/O), unit-tested in
+# t/lib/test_text_script_runs.pl.
 sub plan_text_layout {
     my ($runs, $initial_layout) = @_;
     my @plan;
     my $mirror = $initial_layout;
     foreach my $run (@$runs) {
         my $script = $run->{script};
-        if ($script eq 'neutral') {
-            push(@plan, { script => $script, text => $run->{text}, toggle => undef });
-            next;
+        # Home layout: where shared characters stay - a script run's own
+        # script, or (for an all-neutral run, only possible when the whole
+        # text is neutral) the layout active at this point.  Characters only
+        # the other table carries still borrow from it below.
+        my $home = ($script eq 'neutral') ? $mirror : $script;
+        my $other;
+        $other = 'latin'    if $home eq 'cyrillic';
+        $other = 'cyrillic' if $home eq 'latin';
+
+        # Segments of this run: maximal stretches of characters typed with the
+        # same layout - the home layout, or (borrowed) the other one for a
+        # character its table lacks.  Untypeable characters ride along in the
+        # open segment (or buffer until the first typeable one opens it).
+        my @segs;
+        my $cur_layout;
+        my $cur_text = '';
+        my $pending  = '';
+        foreach my $ch (split //, $run->{text}) {
+            my $want;
+            if    (defined rdp_char_keyseq($ch, $home)) { $want = $home }
+            elsif (defined $other && defined rdp_char_keyseq($ch, $other)) {
+                $want = $other;    # borrow: only the other layout can type it
+            }
+            if (!defined $want) {
+                if (defined $cur_layout) { $cur_text .= $ch }
+                else                     { $pending  .= $ch }
+                next;
+            }
+            if (defined $cur_layout && $want eq $cur_layout) {
+                $cur_text .= $ch;
+            } else {
+                push(@segs, { layout => $cur_layout, text => $cur_text })
+                    if defined $cur_layout;
+                $cur_layout = $want;
+                $cur_text   = $pending . $ch;
+                $pending    = '';
+            }
         }
-        my $toggle = ($mirror ne $script) ? 1 : 0;
-        push(@plan, { script => $script, text => $run->{text}, toggle => $toggle });
-        $mirror = $script;
+        push(@segs, { layout => $cur_layout, text => $cur_text })
+            if defined $cur_layout;
+        if (!@segs && length $run->{text}) {
+            # Nothing typeable at all (an all-untypeable neutral run, or a
+            # script run of table-exotic letters): one segment in the ACTIVE
+            # (mirror) layout so the skips are still counted.  Those
+            # characters are absent from both tables, so the layout cannot
+            # affect what gets typed - using the mirror keeps toggle 0 and
+            # leaves the remote where it was instead of switching for a step
+            # that types nothing.
+            @segs = ({ layout => $mirror, text => $run->{text} });
+        }
+
+        foreach my $seg (@segs) {
+            my $toggle = ($mirror ne $seg->{layout}) ? 1 : 0;
+            push(@plan, { script => $script, layout => $seg->{layout},
+                          text => $seg->{text}, toggle => $toggle });
+            $mirror = $seg->{layout};
+        }
     }
     return @plan;
 }
@@ -5063,8 +5153,11 @@ sub plan_text_layout {
 # probes.  Do not hand-edit the entries: regenerate.
 #
 # Characters absent from a table genuinely have no simple key position in that
-# Windows layout (RU ЙЦУКЕН carries no Latin letters and no $ @ # & ' < > [ ] ^ `
-# { | } ~); the typing path skips them and warns, it never guesses.
+# Windows layout: RU ЙЦУКЕН carries no Latin letters and no $ @ # & ' < > [ ] ^ `
+# { | } ~, EN carries no Cyrillic letters and no No-sign (U+2116).  The planner
+# borrows the other layout for such a character (a temporary Alt+Shift switch);
+# only characters absent from BOTH tables are skipped, and the typing path
+# warns about them - it never guesses.
 
 my %RDP_RU_KEYS = (
     "\t"           => [ 23, 0 ],  # U+0009
@@ -5277,8 +5370,10 @@ my %RDP_LAYOUT_TABLES = (
 # ('cyrillic' | 'latin'): '38' for a plain key, 'shift+47' when the character
 # sits on the shifted level.  Returns undef when the layout cannot type the
 # character, when the input is not exactly one character, or when $layout is
-# outside the two menu literals - the caller skips and warns, it never falls
-# back to a guess.  Pure function (no GTK/X/I/O); unit-tested in
+# outside the two menu literals.  The planner answers "cannot type" by falling
+# back to the other layout's table (borrowing); a character missing from both
+# is skipped and warned about by the typing path - it never falls back to a
+# guess.  Pure function (no GTK/X/I/O); unit-tested in
 # t/lib/test_text_script_runs.pl.
 sub rdp_char_keyseq {
     my ($char, $layout) = @_;

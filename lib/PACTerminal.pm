@@ -5259,15 +5259,19 @@ sub _showEmbedMessages {
 #
 # The experimental "auto-layout" items additionally switch the REMOTE
 # keyboard layout (Left Alt+Shift - a toggle with no programmatic readback)
-# at script boundaries, so mixed Cyrillic+Latin text types correctly.  The
-# keys go out as EXPLICIT X keycodes ('xdotool key' + the char=>keycode
-# tables in PACUtils), NOT as 'xdotool type': the latter resolves characters
-# through the LOCAL keymap, which on a US-only layout cannot type Cyrillic at
-# all (every Cyrillic keysym resolves to keycode 0).  The remote renders each
-# key position with ITS active layout.  The remote's current layout cannot be
-# detected, so the user states it by picking the menu item that matches the
-# remote layout right now; the choice is used for one run only and never
-# persisted (see _sendRdpAutoLayoutClipboardText).
+# at script boundaries, so mixed Cyrillic+Latin text types correctly, and
+# borrow the other layout for a cluster of characters the active layout's
+# table lacks (# $ @ ... inside a Cyrillic run, the Cyrillic letters and the
+# No-sign inside an EN run), switching back afterwards.  The remote's layout
+# at the end is the one of the last typed cluster (the borrowed one when the
+# text ends there).  The keys go out as EXPLICIT X keycodes ('xdotool key' +
+# the char=>keycode tables in PACUtils), NOT as 'xdotool type': the latter
+# resolves characters through the LOCAL keymap, which on a US-only layout
+# cannot type Cyrillic at all (every Cyrillic keysym resolves to keycode 0).
+# The remote renders each key position with ITS active layout.  The remote's
+# current layout cannot be detected, so the user states it by picking the
+# menu item that matches the remote layout right now; the choice is used for
+# one run only and never persisted (see _sendRdpAutoLayoutClipboardText).
 
 # Locale for the xdotool child: UTF-8 LC_CTYPE is required so that 'type'
 # can decode multi-byte clipboard text. Fall back to the app-wide child
@@ -5734,11 +5738,13 @@ sub _typeRdpTextChunks {
 # This is what makes Cyrillic typeable at all on a US-only local keymap,
 # where 'xdotool type' resolves every Cyrillic keysym to keycode 0.
 #
-# $layout is 'cyrillic' or 'latin' - the remote layout active for this run.
-# Characters absent from that layout's table (Latin letters in RU ЙЦУКЕН,
-# $ @ # & ' < > [ ] ^ ` { | } ~ in RU, any Cyrillic in EN, emoji, CJK, ...)
-# are skipped and counted, never guessed; the caller reports the total at
-# the end.
+# $layout is 'cyrillic' or 'latin' - the remote layout the planner chose for
+# this segment (the run's home layout, or the borrowed other one for a
+# cluster its table lacks).  The helper itself knows nothing about borrowing:
+# what still reaches the undef branch below is only a character absent from
+# BOTH tables (emoji, Greek/CJK, Cyrillic letters outside RU ЙЦУКЕН, ...).
+# Such characters are skipped and counted, never guessed; the caller reports
+# the total at the end.
 #
 # Chunks of at most 200 keys per invocation, with the same 12 ms pacing,
 # focus re-verification and budget rules as _typeRdpTextChunks.
@@ -5757,7 +5763,7 @@ sub _typeRdpRunKeys {
             push(@seqs, $seq);
         } else {
             $skipped++;
-            print STDERR "WARN: auto-layout: no $layout key for U+"
+            print STDERR "WARN: auto-layout: no key in either layout for U+"
                 . sprintf('%04X', ord($ch)) . "; skipping\n" if $ENV{ASBRU_DEBUG};
         }
     }
@@ -5850,11 +5856,15 @@ sub _typeRdpRunKeys {
 # chosen baseline is wrong, every run is typed in the wrong layout and comes
 # out garbled (Russian as "ghbdtn", Latin as Cyrillic look-alikes); recovery
 # is to undo it in the remote and retry with the other menu item.  Characters
-# with no simple key position in the active remote layout (Latin letters in
-# RU ЙЦУКЕН, $ @ # & ' < > [ ] ^ ` { | } ~ in RU, any Cyrillic in EN, emoji,
-# CJK, ...) are skipped and the run reports how many were lost.  The
-# injection safety model (XTEST only, verified focus, refuse blind injection)
-# is unchanged - see the header comment above.
+# the active layout's table lacks but the other one has (# $ @ ... in RU, the
+# Cyrillic letters and the No-sign in EN) are borrowed: the planner switches
+# the remote to the other layout for the cluster and back (home-first, so
+# shared characters such as digits stay in the run's own layout); only
+# characters absent from BOTH tables are skipped and the run reports how many
+# were lost.  The remote's layout at the end is the one of the last typed
+# cluster - the next invocation states the baseline again from its menu item.
+# The injection safety model (XTEST only, verified focus, refuse blind
+# injection) is unchanged - see the header comment above.
 sub _sendRdpAutoLayoutClipboardText {
     my ($self, $baseline) = @_;
 
@@ -5908,7 +5918,8 @@ sub _sendRdpAutoLayoutClipboardText {
     my $pid = $self->_focusRdpTarget($xdotool);
     return 0 unless defined $pid;
 
-    # One 120 s budget for the whole invocation (all toggles plus all runs).
+    # One 120 s budget for the whole invocation (all toggles - script switches
+    # and borrow switches - plus all typed chunks).
     my $budget = { deadline => Time::HiRes::time() + 120, typed => 0 };
 
     # Undecodable clipboard: no reliable script boundaries, so type as-is
@@ -5919,14 +5930,13 @@ sub _sendRdpAutoLayoutClipboardText {
     }
 
     my @plan = PACUtils::plan_text_layout(\@runs, $initial);
-    # The remote layout as this invocation sees it: advances with every script
-    # run, so neutral runs (digits, punctuation, spaces, ...) are typed with
-    # the layout that is actually active for them.
-    my $mirror = $initial;
+    # The plan carries every layout decision (script switches AND borrow
+    # switches) with its toggle flag; the remote-layout mirror lives in the
+    # planner, not here.
     my $skipped_total = 0;
     foreach my $step (@plan) {
-        if (defined $step->{toggle} && $step->{toggle}) {
-            # Switch the remote layout (Alt+Shift) before typing this run.
+        if ($step->{toggle}) {
+            # Switch the remote layout (Alt+Shift) before typing this segment.
             # Re-verify the focus first: XTEST would otherwise send the toggle
             # to whatever window holds the focus.
             # Deadline-capped probe, as in _typeRdpRunKeys: report the
@@ -5975,11 +5985,10 @@ sub _sendRdpAutoLayoutClipboardText {
             usleep(150000);
         }
 
-        # The layout to type this run with: a script run sets the mirror to
-        # its own script (the toggle above already aligned the remote with
-        # it); a neutral run has no script of its own and keeps the mirror.
-        my $layout = ($step->{script} eq 'neutral') ? $mirror : $step->{script};
-        $mirror = $layout;
+        # The layout to type this segment with: the run's home layout for
+        # shared characters, the borrowed layout for a cluster its table
+        # lacks.  The toggle above already aligned the remote with it.
+        my $layout = $step->{layout};
 
         # Explicit-keycode typing: the local layout is irrelevant, the remote
         # renders each key position with $layout.  The helper shows its own
@@ -5992,12 +6001,13 @@ sub _sendRdpAutoLayoutClipboardText {
     }
 
     if ($skipped_total) {
-        # Characters the active remote layout genuinely cannot type (Latin
-        # letters while RU is active, emoji, ...).  The text went out minus
-        # them; report how many were lost so the gap is not a mystery.
-        print STDERR "WARN: auto-layout typing skipped $skipped_total character(s) absent from the layout tables\n" if $ENV{ASBRU_DEBUG};
+        # Characters no layout table can type (emoji, Greek/CJK, Cyrillic
+        # letters outside RU ЙЦУКЕН, ...).  A character of the other layout
+        # was borrowed, not skipped.  The text went out minus them; report
+        # how many were lost so the gap is not a mystery.
+        print STDERR "WARN: auto-layout typing skipped $skipped_total character(s) absent from both layout tables\n" if $ENV{ASBRU_DEBUG};
         _wMessage($$self{_PARENTWINDOW},
-            sprintf(_t('RDP auto-layout: skipped %d character(s) the layout cannot type'), $skipped_total),
+            sprintf(_t('RDP auto-layout: skipped %d character(s) no layout can type'), $skipped_total),
             1, 0, 'w-warning');
     }
     return 1;
@@ -6446,11 +6456,11 @@ Type UTF-8 bytes into the embedded RDP session as keystrokes, in boundary-safe c
 
 =head2 sub _typeRdpRunKeys
 
-Type one auto-layout run's DECODED text as explicit X keycodes ('xdotool key' + the static char=>keycode tables in PACUtils::rdp_char_keyseq), so the LOCAL keyboard layout is irrelevant and Cyrillic is typeable even on a US-only keymap; characters the run's layout cannot type (Latin letters in RU ЙЦУКЕН, emoji, ...) are skipped and counted. Returns (typed_ok, $skipped_count)
+Type one auto-layout segment's DECODED text as explicit X keycodes ('xdotool key' + the static char=>keycode tables in PACUtils::rdp_char_keyseq), so the LOCAL keyboard layout is irrelevant and Cyrillic is typeable even on a US-only keymap; characters absent from both layout tables (emoji, Greek/CJK, ...) are skipped and counted. Returns (typed_ok, $skipped_count)
 
 =head2 sub _sendRdpAutoLayoutClipboardText
 
-Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct. Typing goes through explicit X keycodes (_typeRdpRunKeys), NOT 'xdotool type': the local keymap cannot resolve Cyrillic keysyms. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); neutral-only or undecodable text is typed directly without switching. Characters the active layout cannot type are skipped and reported in one end-of-run warning
+Experimental: type the clipboard text into the embedded RDP session while switching the REMOTE keyboard layout (Left Alt+Shift toggle) at script boundaries, so mixed Cyrillic+Latin text comes out correct; characters the active layout's table lacks but the other one has (# $ @ ... in RU, the Cyrillic letters and the No-sign in EN) are borrowed with a temporary switch and switch back. Typing goes through explicit X keycodes (_typeRdpRunKeys), NOT 'xdotool type': the local keymap cannot resolve Cyrillic keysyms. Alt+Shift has no readback, so the user states the remote's current layout by picking the menu item that matches it ('cyrillic' / 'latin' baseline for this run only, never persisted); only undecodable text falls back to plain typing without layout planning (all-neutral text goes through the same planner and borrows as needed). Characters absent from both layout tables are skipped and reported in one end-of-run warning
 
 =head2 sub _zoomHandler
 

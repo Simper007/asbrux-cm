@@ -4153,10 +4153,10 @@ msgstr ""
 
 #: lib/PACTerminal.pm:5990
 #, perl-format
-msgid "RDP auto-layout: skipped %d character(s) the layout cannot type"
+msgid "RDP auto-layout: skipped %d character(s) no layout can type"
 msgstr ""
-"Автоматическая раскладка RDP: пропущено %d символ(ов), которые раскладка "
-"набрать не может"
+"Автоматическая раскладка RDP: пропущено %d символ(ов), которые не может "
+"напечатать ни одна раскладка"
 
 #: lib/PACTray.pm:236 lib/PACTrayCosmic.pm:529 lib/PACTrayCosmic.pm:691
 #: lib/PACTrayUnity.pm:170

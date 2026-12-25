@@ -3743,7 +3743,7 @@ msgstr ""
 
 #: lib/PACTerminal.pm:5990
 #, perl-format
-msgid "RDP auto-layout: skipped %d character(s) the layout cannot type"
+msgid "RDP auto-layout: skipped %d character(s) no layout can type"
 msgstr ""
 
 #: lib/PACTray.pm:236 lib/PACTrayCosmic.pm:529 lib/PACTrayCosmic.pm:691

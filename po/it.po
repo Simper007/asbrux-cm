@@ -4195,9 +4195,9 @@ msgstr ""
 # Added by the AsbruX maintainers (2026-12-25); not yet reviewed by the Italian translator.
 #: lib/PACTerminal.pm:5990
 #, perl-format
-msgid "RDP auto-layout: skipped %d character(s) the layout cannot type"
+msgid "RDP auto-layout: skipped %d character(s) no layout can type"
 msgstr ""
-"Layout automatico RDP: ignorati %d caratteri che il layout non può digitare"
+"Layout automatico RDP: ignorati %d caratteri che nessun layout può digitare"
 
 #: lib/PACTray.pm:236 lib/PACTrayCosmic.pm:529 lib/PACTrayCosmic.pm:691
 #: lib/PACTrayUnity.pm:170
