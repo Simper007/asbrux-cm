@@ -44,7 +44,7 @@ use File::Copy;
 use Encode qw (encode decode);
 use IO::Socket::IP;  # Modern replacement with IPv6 support
 use PACNetworking qw(create_tcp_socket ping_host);
-use Time::HiRes qw (gettimeofday);
+use Time::HiRes qw (gettimeofday usleep);
 use PACKeePass;
 use List::Util qw (min max);
 
@@ -1169,6 +1169,17 @@ sub _initGUI {
         $$self{_GUI}{_BTNFOCUS}->set('can_focus', 0);
         $$self{_GUI}{_BTNFOCUS}->set_sensitive(0);
         $$self{_GUI}{bottombox}->pack_end($$self{_GUI}{_BTNFOCUS}, 0, 1, 4);
+
+        # Send key combinations (CTRL+ALT+DEL, clipboard text) to embedded
+        # RDP sessions; only meaningful for the RDP clients.
+        my $method = eval { $$self{_CFG}{'environments'}{$$self{_UUID}}{'method'} } // '';
+        if ($method =~ /freerdp|rdesktop/i) {
+            $$self{_GUI}{_BTNSENDKEYS} = Gtk3::Button->new_with_mnemonic(_t('Send key _combinations'));
+            $$self{_GUI}{_BTNSENDKEYS}->set_image(Gtk3::Image->new_from_icon_name('input-keyboard', 'GTK_ICON_SIZE_BUTTON'));
+            $$self{_GUI}{_BTNSENDKEYS}->set('can_focus', 0);
+            $$self{_GUI}{_BTNSENDKEYS}->set_sensitive(0);
+            $$self{_GUI}{bottombox}->pack_end($$self{_GUI}{_BTNSENDKEYS}, 0, 1, 4);
+        }
     }
 
     # Create gtkstatusbar
@@ -1807,6 +1818,12 @@ sub _setupCallbacks {
             _safe_child_focus($$self{FOCUS});
             return 0;
         });
+        if (defined $$self{_GUI}{_BTNSENDKEYS}) {
+            $$self{_GUI}{_BTNSENDKEYS}->signal_connect('button-press-event' => sub {
+                my ($widget, $event) = @_;
+                return $self->_sendKeysMenu($event);
+            });
+        }
     }
 
     # Connect to the "map" signal of macrosbox widget to avoid showing it if so is configured
@@ -5174,6 +5191,10 @@ sub _hideEmbedMessages {
         _safe_child_focus($$self{FOCUS});
     }
     $$self{_GUI}{_BTNFOCUS}->set_sensitive(1);
+    # Only enable while connected: after a disconnect the embed window can
+    # still be re-shown via the messages button, but key injection must
+    # stay disabled (there is no session left to send to).
+    $$self{_GUI}{_BTNSENDKEYS}->set_sensitive($$self{CONNECTED} ? 1 : 0) if defined $$self{_GUI}{_BTNSENDKEYS};
 
     # Next time we click on the button, it will be to hide messages
     $$self{_GUI}{_BTNLOG}->set_label(_t('Show _messages'));
@@ -5192,9 +5213,372 @@ sub _showEmbedMessages {
     $$self{_GUI}{_VTE}->show();
     $$self{_GUI}{_VTE}->grab_focus();
     $$self{_GUI}{_BTNFOCUS}->set_sensitive(0);
+    $$self{_GUI}{_BTNSENDKEYS}->set_sensitive(0) if defined $$self{_GUI}{_BTNSENDKEYS};
 
     # Next time we click on the button, it will be to hide messages
     $$self{_GUI}{_BTNLOG}->set_label(_t('Hide _messages'));
+}
+
+# --- Embedded RDP key injection ---------------------------------------------
+#
+# The "Send key combinations" button (next to "Set _keyboard focus") offers
+# CTRL+ALT+DEL and clipboard-text injection for embedded RDP sessions. The
+# clipboard redirection channel is often blocked by policy on the remote
+# host, so text has to be typed as keystrokes instead.
+#
+# Injection goes through xdotool's XTEST support (never XSendEvent, which
+# applications may ignore) and is aimed at the RDP client window:
+#   1. primary: walk the /proc children of the asbru_conn process to find
+#      the xfreerdp/rdesktop PID, then focus its visible window with
+#      'xdotool windowfocus --sync';
+#   2. secondary: when the window cannot be focused (unusual WM state),
+#      proceed only if the X focus already belongs to a window owned by
+#      the RDP client process (verified via _NET_WM_PID).
+# When no safe target can be established the injection is refused: XTEST
+# would type into whatever window holds the focus, which may be an
+# unrelated application (potentially leaking clipboard content there).
+# Clipboard text is typed in chunks and the focus is re-verified before
+# every chunk, so a focus change during a long typing run cannot leak the
+# remainder of the clipboard into another application either.
+
+# Locale for the xdotool child: UTF-8 LC_CTYPE is required so that 'type'
+# can decode multi-byte clipboard text. Fall back to the app-wide child
+# locale when the user's current one is not UTF-8.
+sub _xdotoolEnv {
+    my $cur = $ENV{LC_ALL} || $ENV{LC_CTYPE} || $ENV{LANG} || '';
+    return {} if $cur =~ /utf[-_]?8/i;
+    return { LC_ALL => $ENV{ASBRU_CHILD_LANG} // 'C.UTF-8' };
+}
+
+# Descendant PIDs of a process via /proc/<pid>/task/<tid>/children,
+# depth-limited. Returns a flat list.
+sub _procDescendants {
+    my ($pid, $depth) = @_;
+    $depth //= 0;
+    return () if $depth > 6;
+    my @pids;
+    if (open(my $fh, '<', "/proc/$pid/task/$pid/children")) {
+        my $line = <$fh>;
+        close($fh);
+        foreach my $tok (defined $line ? split(/\s+/, $line) : ()) {
+            next unless $tok =~ /\A\d+\z/;
+            push(@pids, $tok, _procDescendants($tok, $depth + 1));
+        }
+    } elsif ($depth == 0 && $ENV{ASBRU_DEBUG}) {
+        # CONFIG_PROC_CHILDREN is kernel >= 3.5; without it the RDP client
+        # cannot be located and key injection is refused.
+        print STDERR "WARN: cannot read /proc/$pid/task/$pid/children: $!\n";
+    }
+    return @pids;
+}
+
+# Find the PID of the embedded RDP client (xfreerdp/rdesktop) among the
+# descendants of the asbru_conn process. The client is a grandchild
+# (asbru_conn -> sh wrapper -> sh cmdfile -> client), so walk the tree.
+sub _findRdpClientPid {
+    my ($self, $root) = @_;
+    return undef unless defined $root && $root =~ /\A\d+\z/;
+    foreach my $pid (_procDescendants($root)) {
+        my $comm = '';
+        if (open(my $fh, '<', "/proc/$pid/comm")) {
+            $comm = <$fh>;
+            close($fh);
+            $comm //= '';
+            chomp $comm;
+        }
+        return $pid if $comm =~ /\A(xfreerdp\d*|rdesktop)\z/i;
+    }
+    return undef;
+}
+
+# Focus the embedded RDP client window so that XTEST key events reach it.
+# Returns the RDP client PID when the focus was placed on (or verified to
+# already be on) a window owned by that process; undef when no safe target
+# could be established - the caller then shows an error and does NOT inject,
+# because XTEST would type into whatever window holds the focus, which may
+# be an unrelated application.
+sub _focusRdpTarget {
+    my ($self, $xdotool) = @_;
+
+    my $pid = $self->_findRdpClientPid($$self{_PID});
+    if (!defined $pid) {
+        print STDERR "WARN: no embedded RDP client process found among the descendants of $$self{_PID}\n" if $ENV{ASBRU_DEBUG};
+    } else {
+        # Primary: find the client's visible window(s) by PID and focus them.
+        my ($out, $s_err, $s_code) = PACUtils::run_cmd({
+            argv    => [$xdotool, 'search', '--onlyvisible', '--pid', $pid],
+            env     => _xdotoolEnv(),
+            timeout => 5,
+        });
+        if ($s_code != 0) {
+            print STDERR "WARN: xdotool search failed for pid $pid (code $s_code): $s_err\n" if $ENV{ASBRU_DEBUG};
+        } else {
+            # xdotool prints one XID per line; the client may own more than
+            # one visible window, so try each until one takes the focus.
+            foreach my $xid ($out =~ /^\s*(\d+)\s*$/mg) {
+                # --sync waits until the window manager confirms the change.
+                my (undef, $f_err, $f_code) = PACUtils::run_cmd({
+                    argv    => [$xdotool, 'windowfocus', '--sync', $xid],
+                    env     => _xdotoolEnv(),
+                    timeout => 5,
+                });
+                if ($f_code == 0) {
+                    print STDERR "INFO: focused embedded RDP window $xid (pid $pid)\n" if $ENV{ASBRU_DEBUG};
+                    # Small grace period so the focus settles before XTEST fires.
+                    usleep(150000);
+                    return $pid;
+                }
+                print STDERR "WARN: xdotool windowfocus failed for window $xid (code $f_code): $f_err\n" if $ENV{ASBRU_DEBUG};
+            }
+        }
+
+        # Secondary: the window could not be focused (unusual WM state,
+        # minimized window, ...). Proceed only when the X focus already
+        # belongs to a window owned by the RDP client process, so the
+        # injection cannot land in another application.
+        if (_rdpFocusOnClient($xdotool, $pid)) {
+            print STDERR "INFO: embedded RDP client (pid $pid) already holds the focus\n" if $ENV{ASBRU_DEBUG};
+            return $pid;
+        }
+        print STDERR "WARN: could not focus the embedded RDP window (pid $pid); refusing to inject blind\n" if $ENV{ASBRU_DEBUG};
+    }
+
+    _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Could not find the embedded RDP window'), 1, 0, 'w-error');
+    return undef;
+}
+
+# 1 when the raw X input focus (XGetInputFocus) is on a window owned by
+# the given process (verified via the _NET_WM_PID property); 0 otherwise.
+# Confirms that XTEST injection reaches the RDP client and not another
+# application. The '-f' matters: without it 'getwindowfocus' walks up
+# from the focused window to the nearest WM-managed ancestor ("sane"
+# mode), and an embedded RDP window is reparented into the GtkSocket
+# before it is mapped, so it is never WM-managed and has no WM_STATE -
+# the walk would land on the Asbru toplevel and the check would always
+# fail (or, worse, match the wrong process).
+sub _rdpFocusOnClient {
+    my ($xdotool, $pid) = @_;
+
+    my ($fwin, undef, $g_code) = PACUtils::run_cmd({
+        argv    => [$xdotool, 'getwindowfocus', '-f'],
+        env     => _xdotoolEnv(),
+        timeout => 5,
+    });
+    my ($fwin_id) = (defined $fwin ? $fwin : '') =~ /\A\s*(\d+)/;
+    return 0 unless $g_code == 0 && defined $fwin_id;
+
+    my ($fpid, undef, $p_code) = PACUtils::run_cmd({
+        argv    => [$xdotool, 'getwindowpid', $fwin_id],
+        env     => _xdotoolEnv(),
+        timeout => 5,
+    });
+    my ($focus_pid) = (defined $fpid ? $fpid : '') =~ /\A\s*(\d+)/;
+    return ($p_code == 0 && defined $focus_pid && $focus_pid == $pid) ? 1 : 0;
+}
+
+# Current CLIPBOARD selection as text ('' when unavailable).
+sub _clipboardText {
+    my $text = '';
+    eval {
+        my $clipboard = Gtk3::Clipboard::get(Gtk3::Gdk::Atom::intern('CLIPBOARD', 0));
+        $text = $clipboard->wait_for_text() if defined $clipboard;
+    };
+    if ($@ && $ENV{ASBRU_DEBUG}) {
+        print STDERR "WARN: clipboard read failed: $@\n";
+    }
+    return $text // '';
+}
+
+# Popup menu of the "Send key combinations" button.
+sub _sendKeysMenu {
+    my ($self, $event) = @_;
+
+    my @menu_items = (
+        { label => _t('Send CTRL+ALT+DEL'), logical_icon => 'input-keyboard', stockicon => 'gtk-execute', code => sub {
+            $self->_deferSendKeys(sub { $self->_sendRdpKeyCombo() });
+        } },
+        { label => _t('Send text from clipboard'), logical_icon => 'edit-paste', stockicon => 'gtk-paste', code => sub {
+            $self->_deferSendKeys(sub { $self->_sendRdpClipboardText() });
+        } },
+    );
+
+    _wPopUpMenu(\@menu_items, $event);
+    return 1;
+}
+
+# Run a key-injection action once the popup menu is gone. The menu holds a
+# keyboard grab while it is open, so XTEST events fired synchronously from
+# the menu activation callback could land in the menu instead of the RDP
+# window; the short Glib timeout lets the menu tear down first. The pending
+# flag keeps a second activation from queueing a concurrent injection.
+sub _deferSendKeys {
+    my ($self, $action) = @_;
+    return 0 if $$self{_SENDKEYS_PENDING};
+    $$self{_SENDKEYS_PENDING} = 1;
+    my $tid = Glib::Timeout->add(150, sub {
+        $$self{_SENDKEYS_PENDING} = 0;
+        # Skip when the terminal was disconnected or closed meanwhile;
+        # _GUI is undef once the terminal has been torn down.
+        my $gui = $$self{_GUI};
+        return 0 unless defined $gui && $$self{CONNECTED};
+        my $btn = $gui->{_BTNSENDKEYS};
+        $action->() if defined $btn && $btn->get_sensitive();
+        return 0;
+    });
+    if (!$tid) {
+        # Timeout could not be scheduled; do not leave the flag stuck.
+        $$self{_SENDKEYS_PENDING} = 0;
+    }
+    return $tid ? 1 : 0;
+}
+
+# Send CTRL+ALT+DEL to the embedded RDP session (remote security screen /
+# task manager) through xdotool XTEST.
+sub _sendRdpKeyCombo {
+    my $self = shift;
+
+    my $xdotool = PACUtils::which_cached('xdotool');
+    if (!$xdotool) {
+        _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send keys: xdotool is not installed'), 1, 0, 'w-error');
+        return 0;
+    }
+    my $pid = $self->_focusRdpTarget($xdotool);
+    return 0 unless defined $pid;
+    # Re-verify right before sending: the focus could have moved away
+    # during the focus/settle delay, and XTEST would then type into
+    # whatever window holds the focus.
+    unless (_rdpFocusOnClient($xdotool, $pid)) {
+        print STDERR "WARN: embedded RDP client (pid $pid) lost the focus before the key combination was sent\n" if $ENV{ASBRU_DEBUG};
+        _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send the key combination to the embedded RDP session'), 1, 0, 'w-error');
+        return 0;
+    }
+
+    my ($out, $err, $code) = PACUtils::run_cmd({
+        argv    => [$xdotool, 'key', '--clearmodifiers', 'ctrl+alt+Delete'],
+        env     => _xdotoolEnv(),
+        timeout => 10,
+    });
+    if ($code != 0) {
+        print STDERR "WARN: xdotool key failed (code $code): $err\n" if $ENV{ASBRU_DEBUG};
+        _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send the key combination to the embedded RDP session'), 1, 0, 'w-error');
+        return 0;
+    }
+    return 1;
+}
+
+# Type the clipboard text into the embedded RDP session as keystrokes
+# (clipboard redirection is usually blocked on the remote host).
+sub _sendRdpClipboardText {
+    my $self = shift;
+
+    my $xdotool = PACUtils::which_cached('xdotool');
+    if (!$xdotool) {
+        _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send keys: xdotool is not installed'), 1, 0, 'w-error');
+        return 0;
+    }
+    my $text = $self->_clipboardText();
+    if ($text eq '') {
+        _wMessage($$self{_PARENTWINDOW}, _t('Clipboard is empty'), 1, 0, 'w-info');
+        return 0;
+    }
+    my $pid = $self->_focusRdpTarget($xdotool);
+    return 0 unless defined $pid;
+
+    # xdotool 'type' decodes its stdin with the child locale (UTF-8). GTK
+    # hands back either raw UTF-8 bytes or a decoded string depending on the
+    # binding, so normalise idempotently (same pattern as
+    # PACUtils::encode_terminal_text) instead of encoding unconditionally.
+    my $bytes = $text;
+    utf8::encode($bytes) if utf8::is_utf8($bytes);
+
+    # Type in chunks and re-verify the focus before every chunk: a focus
+    # change during a long typing run (Alt+Tab, notification, lock screen)
+    # would otherwise leak the rest of the clipboard - possibly passwords -
+    # into whatever window grabbed the focus. 250 bytes at 12 ms per
+    # keystroke is roughly 3 s per chunk.
+    my @chunks;
+    my $len = length($bytes);
+    my $off = 0;
+    while ($off < $len) {
+        my $end = $off + 250;
+        if ($end < $len) {
+            # Never cut a multi-byte UTF-8 character in half: back up
+            # while the byte at $end is a continuation byte (0x80..0xBF),
+            # i.e. $end lands inside a character. Each chunk is a separate
+            # 'xdotool type' process and would reject an incomplete
+            # trailing sequence.
+            while ($end > $off && (ord(substr($bytes, $end, 1)) & 0xC0) == 0x80) {
+                $end--;
+            }
+            # Degenerate safety net (invalid UTF-8): keep making progress.
+            $end = $off + 250 if $end <= $off;
+        }
+        push(@chunks, substr($bytes, $off, $end - $off));
+        $off = $end;
+    }
+    my $deadline = Time::HiRes::time() + 120;
+    my $partial = 0;
+    my $typed = 0;    # at least one chunk was fully typed
+    foreach my $chunk (@chunks) {
+        my $remaining = $deadline - Time::HiRes::time();
+        if ($remaining <= 0) {
+            $partial = 1;
+            last;
+        }
+
+        unless (_rdpFocusOnClient($xdotool, $pid)) {
+            print STDERR "WARN: embedded RDP client (pid $pid) lost the focus during clipboard typing; stopping\n" if $ENV{ASBRU_DEBUG};
+            # On the first chunk nothing was typed yet; say so precisely -
+            # whether a partial password reached the remote session matters.
+            _wMessage($$self{_PARENTWINDOW},
+                $typed ? _t('Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed')
+                       : _t('Stopped sending the clipboard text: the embedded RDP session lost focus'),
+                1, 0, 'w-warning');
+            return 0;
+        }
+
+        # The focus check itself may have taken time (up to two probes
+        # with 5 s timeouts); recompute the remaining budget before
+        # sizing the chunk timeout.
+        $remaining = $deadline - Time::HiRes::time();
+
+        # Per-chunk timeout: 12 ms per keystroke plus slack, never beyond
+        # the global 120 s budget (and never 0, which run_cmd reads as
+        # "unlimited").
+        my $timeout = 5 + int(length($chunk) * 0.03);
+        if ($timeout > $remaining) {
+            $timeout = int($remaining);
+            if ($timeout < 1) {
+                $partial = 1;
+                last;
+            }
+        }
+        my (undef, $err, $code) = PACUtils::run_cmd({
+            argv    => [$xdotool, 'type', '--clearmodifiers', '--delay', '12', '--file', '-'],
+            env     => _xdotoolEnv(),
+            stdin   => $chunk,
+            timeout => $timeout,
+        });
+        if ($code == 124) {
+            # The timeout fired: part of the chunk may already have been typed.
+            $partial = 1;
+            last;
+        }
+        if ($code != 0) {
+            print STDERR "WARN: xdotool type failed (code $code): $err\n" if $ENV{ASBRU_DEBUG};
+            _wMessage($$self{_PARENTWINDOW}, _t('ERROR: Failed to send the clipboard text to the embedded RDP session'), 1, 0, 'w-error');
+            return 0;
+        }
+        $typed = 1;
+    }
+
+    if ($partial) {
+        # The 120 s budget or a chunk timeout was hit: part of the text
+        # may already have been typed.
+        _wMessage($$self{_PARENTWINDOW}, _t('Timed out sending the clipboard text; part of it may have been typed'), 1, 0, 'w-warning');
+        return 0;
+    }
+    return 1;
 }
 
 sub _zoomHandler {
@@ -5585,6 +5969,46 @@ For an embed connection, hide the console displaying the messages concerning the
 =head2 sub _showEmbedMessages
 
 For an embed connection, show the console displaying the messages concerning the connection.
+
+=head2 sub _xdotoolEnv
+
+Locale environment for xdotool child processes (UTF-8 LC_CTYPE required for multi-byte text)
+
+=head2 sub _procDescendants
+
+Descendant PIDs of a process via /proc/<pid>/task/<tid>/children, depth-limited
+
+=head2 sub _findRdpClientPid
+
+Find the PID of the embedded RDP client (xfreerdp/rdesktop) among the descendants of the asbru_conn process
+
+=head2 sub _focusRdpTarget
+
+Focus the embedded RDP client window (or verify it already holds the focus); return its PID, or undef and refuse blind injection when no safe target can be established
+
+=head2 sub _rdpFocusOnClient
+
+Check that the raw X input focus (getwindowfocus -f) is on a window owned by the given process (_NET_WM_PID); the default "sane" focus lookup would resolve an embedded, WM-unmanaged window to its Asbru toplevel
+
+=head2 sub _deferSendKeys
+
+Run a key-injection action after the popup menu is torn down (XTEST must not fire while the menu holds the keyboard grab)
+
+=head2 sub _clipboardText
+
+Current CLIPBOARD selection as text ('' when unavailable)
+
+=head2 sub _sendKeysMenu
+
+Popup menu of the "Send key combinations" button (CTRL+ALT+DEL, clipboard text)
+
+=head2 sub _sendRdpKeyCombo
+
+Send CTRL+ALT+DEL to the embedded RDP session through xdotool XTEST, re-verifying the focus right before sending
+
+=head2 sub _sendRdpClipboardText
+
+Type the clipboard text into the embedded RDP session as keystrokes, in boundary-safe 250-byte chunks (never splitting a multi-byte character) with a focus re-check before every chunk
 
 =head2 sub _zoomHandler
 

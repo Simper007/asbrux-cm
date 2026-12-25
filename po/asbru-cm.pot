@@ -3014,6 +3014,10 @@ msgstr ""
 msgid "Set _keyboard focus"
 msgstr ""
 
+#: lib/PACTerminal.pm:1177
+msgid "Send key _combinations"
+msgstr ""
+
 #: lib/PACTerminal.pm:1158 lib/PACTerminal.pm:1163 lib/PACTerminal.pm:1805
 msgid "Disconnected"
 msgstr ""
@@ -3461,6 +3465,46 @@ msgstr ""
 
 #: lib/PACTerminal.pm:3570
 msgid "Close terminals to the right"
+msgstr ""
+
+#: lib/PACTerminal.pm:5397
+msgid "Send CTRL+ALT+DEL"
+msgstr ""
+
+#: lib/PACTerminal.pm:5400
+msgid "Send text from clipboard"
+msgstr ""
+
+#: lib/PACTerminal.pm:5481
+msgid "Clipboard is empty"
+msgstr ""
+
+#: lib/PACTerminal.pm:5346
+msgid "ERROR: Could not find the embedded RDP window"
+msgstr ""
+
+#: lib/PACTerminal.pm:5442 lib/PACTerminal.pm:5476
+msgid "ERROR: Failed to send keys: xdotool is not installed"
+msgstr ""
+
+#: lib/PACTerminal.pm:5452 lib/PACTerminal.pm:5463
+msgid "ERROR: Failed to send the key combination to the embedded RDP session"
+msgstr ""
+
+#: lib/PACTerminal.pm:5578
+msgid "Timed out sending the clipboard text; part of it may have been typed"
+msgstr ""
+
+#: lib/PACTerminal.pm:5535
+msgid "Stopped sending the clipboard text: the embedded RDP session lost focus"
+msgstr ""
+
+#: lib/PACTerminal.pm:5534
+msgid "Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed"
+msgstr ""
+
+#: lib/PACTerminal.pm:5569
+msgid "ERROR: Failed to send the clipboard text to the embedded RDP session"
 msgstr ""
 
 #: lib/PACTerminal.pm:3835

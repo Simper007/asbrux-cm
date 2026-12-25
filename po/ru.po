@@ -3397,6 +3397,10 @@ msgstr "Скрыть _сообщения"
 msgid "Set _keyboard focus"
 msgstr "Передать _фокус клавиатуры"
 
+#: lib/PACTerminal.pm:1177
+msgid "Send key _combinations"
+msgstr "Отправить сочетания _клавиш"
+
 #: lib/PACTerminal.pm:1158 lib/PACTerminal.pm:1163 lib/PACTerminal.pm:1805
 msgid "Disconnected"
 msgstr "Отключено"
@@ -3868,6 +3872,46 @@ msgstr "Закрыть все терминалы"
 #: lib/PACTerminal.pm:3570
 msgid "Close terminals to the right"
 msgstr "Закрыть терминалы справа"
+
+#: lib/PACTerminal.pm:5397
+msgid "Send CTRL+ALT+DEL"
+msgstr "Отправить CTRL+ALT+DEL"
+
+#: lib/PACTerminal.pm:5400
+msgid "Send text from clipboard"
+msgstr "Отправить текст из буфера обмена"
+
+#: lib/PACTerminal.pm:5481
+msgid "Clipboard is empty"
+msgstr "Буфер обмена пуст"
+
+#: lib/PACTerminal.pm:5346
+msgid "ERROR: Could not find the embedded RDP window"
+msgstr "ОШИБКА: не удалось найти встроенное окно RDP"
+
+#: lib/PACTerminal.pm:5442 lib/PACTerminal.pm:5476
+msgid "ERROR: Failed to send keys: xdotool is not installed"
+msgstr "ОШИБКА: не удалось отправить клавиши: xdotool не установлен"
+
+#: lib/PACTerminal.pm:5452 lib/PACTerminal.pm:5463
+msgid "ERROR: Failed to send the key combination to the embedded RDP session"
+msgstr "ОШИБКА: не удалось отправить сочетания клавиш во встроенный сеанс RDP"
+
+#: lib/PACTerminal.pm:5578
+msgid "Timed out sending the clipboard text; part of it may have been typed"
+msgstr "Превышено время отправки текста из буфера обмена; часть текста могла быть введена"
+
+#: lib/PACTerminal.pm:5535
+msgid "Stopped sending the clipboard text: the embedded RDP session lost focus"
+msgstr "Отправка текста из буфера обмена остановлена: встроенный сеанс RDP потерял фокус"
+
+#: lib/PACTerminal.pm:5534
+msgid "Stopped sending the clipboard text: the embedded RDP session lost focus; part of it may have been typed"
+msgstr "Отправка текста из буфера обмена остановлена: встроенный сеанс RDP потерял фокус; часть текста могла быть введена"
+
+#: lib/PACTerminal.pm:5569
+msgid "ERROR: Failed to send the clipboard text to the embedded RDP session"
+msgstr "ОШИБКА: не удалось отправить текст из буфера обмена во встроенный сеанс RDP"
 
 #: lib/PACTerminal.pm:3835
 msgid "Do you want to remove escape sequences from the saved log?"
