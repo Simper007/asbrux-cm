@@ -1,6 +1,6 @@
 # AsbruX Connection Manager Documentation
 
-[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200px" height="200px" />](https://github.com/Simper007/asbrux-cm)
+[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-text-400.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
 
 **AsbruX Connection Manager** is a user interface that helps organizing remote
 terminal sessions and automating repetitive tasks.
