@@ -1,6 +1,6 @@
 # AsbruX Connection Manager
 
-[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-256.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
+[<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-text-400.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
 
 **О программе на русском.** AsbruX Connection Manager — свободный менеджер
 удалённых подключений и терминальных сессий:
