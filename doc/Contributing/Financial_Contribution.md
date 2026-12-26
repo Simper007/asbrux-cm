@@ -1,23 +1,66 @@
-# Contribute Financially
+# Financial Contribution / Финансовая поддержка
 
-If you like AsbruX Connection Manager, you may also consider supporting the project financially.
+AsbruX Connection Manager is free software under GPLv3. The fork's releases,
+packaging, and documentation take real hours of unpaid work — if the project
+saves you time, a donation is a simple way to say thanks. Donations are
+voluntary; they do not buy features or change support priorities.
 
-## Liberapay
+AsbruX Connection Manager — свободное ПО под лицензией GPLv3. Релизы, сборка
+пакетов и документация форка требуют реальных часов неоплачиваемого труда —
+если проект экономит твоё время, донат может стать простым способом сказать
+спасибо. Донаты добровольные; они не покупают функции и не меняют приоритеты
+поддержки.
 
-[Liberapay](https://liberapay.com) is a way to donate money recurrently to provide a stable crowdfunded basic income to the team, enabling them to keep doing great work that benefits everyone.
+## DonationAlerts
 
-Please use the following button to proceed with Liberapay:
+Страница донатов: [donationalerts.com/r/simper007](https://www.donationalerts.com/r/simper007)
 
-<a href="https://liberapay.com/asbru-cm/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg" style="width: 128px;"></a>
+Оплата картой «Мир», по СБП или через ЮMoney — приём и вывод средств берёт на
+себя платформа.
 
-Even small or symbolic donation will be greatly appreciated.  You can stop at any time, including after the first donation.
+Donations page: [donationalerts.com/r/simper007](https://www.donationalerts.com/r/simper007)
 
-## Cryptocurrencies
+Pay with a Mir card, via SBP, or through YooMoney — the platform handles
+receiving and payouts.
 
-The AsbruX Connection Manager project also accepts donations to the following cryptocurrency wallets:
+## SBP / СБП
 
-![Bitcoin](images/bitcoin.svg){: width=48 style="vertical-align:middle; margin-right: 12px;" }<a href="bitcoin:19ZsvCafwRCwQSPcvfzgyiHD3Viptb4F45">19ZsvCafwRCwQSPcvfzgyiHD3Viptb4F45</a>
+![QR-код для доната по СБП](images/sbp-donate.jpg)
 
-![Ethereum](images/ethereum.svg){: width=48 style="vertical-align:middle; margin-right: 12px;" }<a href="ethereum:0x0c3bf9C1983d2Fa192d1A78DCF9DC30596E72B98">0x0c3bf9C1983d2Fa192d1A78DCF9DC30596E72B98</a>
+Отсканируй QR в банковском приложении (СБП) — прямой перевод без посредников
+и комиссии.
 
-![Dash](images/dash.svg){: width=48 style="vertical-align:middle; margin-right: 12px;" }<a href="dash:XqrupWsSeWRJwE9KCAPiaX7YEqnf4ks5pn">XqrupWsSeWRJwE9KCAPiaX7YEqnf4ks5pn</a>
+![SBP donation QR](images/sbp-donate.jpg)
+
+Scan the QR in your bank app (SBP) for a direct transfer with no intermediary
+and no fees.
+
+## USDT (TRC-20)
+
+Адрес для получения:
+
+```text
+TMjeww1tB7cUrYGLsy6HrLWmyZH9z6M7X7
+```
+
+- **Сеть: только TRC-20 (Tron).** Отправка USDT по другой сети (ERC-20,
+  BEP-20, ...) на этот адрес безвозвратно потеряет средства.
+- Комиссию сети (~1 $ в TRX) покрывает отправитель.
+- Примечание: в РФ приём цифровых валют может находиться в правовой серой
+  зоне — используй этот канал на своё усмотрение.
+
+Receive address:
+
+```text
+TMjeww1tB7cUrYGLsy6HrLWmyZH9z6M7X7
+```
+
+- **Network: TRC-20 (Tron) only.** Sending USDT from another network
+  (ERC-20, BEP-20, ...) to this address will permanently lose the funds.
+- The sender covers the network fee in TRX (about $1).
+- Note: in the Russian Federation, accepting digital assets may sit in a
+  legal grey area — use this channel at your own discretion.
+
+---
+
+Спасибо, что поддерживаешь проект! / Thank you for supporting the project!
