@@ -272,6 +272,10 @@ Issues and pull requests specific to this fork are welcome in the
 feature requests, please consider contributing to the
 [upstream project](https://github.com/asbru-cm/asbru-cm).
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guidelines (DCO,
+development setup, pull request process). Found a security issue? Please do
+not open a public issue — follow [SECURITY.md](SECURITY.md).
+
 ## 🎨 Logo
 
 The logo is a rainbow river-road woven from connection cables. AsbruX carries
