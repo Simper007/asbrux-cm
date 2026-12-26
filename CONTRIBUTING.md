@@ -1,36 +1,83 @@
 # Contributing
 
-Thanks for reading this document and showing your interest in contributing to this project.
-Contributing is very easy however we have some very basic rules we kindly ask to follow.
+Thanks for your interest in improving AsbruX Connection Manager!
 
-When contributing to this repository, please first discuss the change you wish to make via issue.
-This ensures that everybody can see what you are actually working on and will prevent unnecessary work for everybody.
+This repository is an independent fork maintained by Artem Naumov
+([@Simper007](https://github.com/Simper007)). Bug reports and pull requests
+specific to this fork are welcome in the
+[issue tracker](https://github.com/Simper007/asbrux-cm/issues) — the issue
+templates will help you start. For general feature requests that belong to the
+original project, please consider contributing to
+[Ásbrú Connection Manager](https://github.com/asbru-cm/asbru-cm) instead; see
+the [Original project and fork](README.md#original-project-and-fork) section
+of the README.
 
-Please note we have a code of conduct, please follow it in all your interactions with the project.
+Please read and follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all your
+interactions with the project.
 
-## Contributor Agreement
+## Ways to contribute
 
-By contributing code to AsbruX Connection Manager, you assert that:
+- Report bugs and request features via
+  [GitHub issues](https://github.com/Simper007/asbrux-cm/issues).
+- Fix bugs or implement features via pull requests.
+- Improve documentation and translations (`po/*.po`).
+- Test releases on your distribution — Alt Linux, Debian/Ubuntu, Fedora and
+  other targets are especially valuable.
 
-* You have the rights to include the code, either as its original author, or due to it being released to you under a compatible license.
-* You are not aware of any third party claims on the code, including copyright, patent, trademark, or any other legal claim.
+## Contributor agreement (DCO)
 
-To agree with these assertions, when you submit your first pull request you will be asked after submitting to sign the CLA, you do this by following the link provided in the PR and agreeing to the CLA using your GitHub account.
+This project uses the [Developer Certificate of Origin](https://developercertificate.org/)
+(DCO) instead of a Contributor License Agreement. Every commit you submit must
+carry a `Signed-off-by` line certifying the origin of your change:
 
-## Pull Request Process
+```text
+Signed-off-by: Random J Developer <random@developer.example.org>
+```
 
-1. Please ensure to test the work you have done and the build process prior to making the pull request.
-2. If enhancing or changing any interfaces, environment variables or requirements please update the README.md or any other document.
-3. The versioning scheme we use is [SemVer](http://semver.org/).
+The easiest way to add it is `git commit -s`. By signing off, you assert that
+you have the right to submit the code under the project's
+[GPLv3 license](LICENSE) — either as its original author or because it was
+released to you under a compatible license — and that you are not aware of any
+third-party claims (copyright, patent, trademark, or otherwise) on it.
 
-## Pull request title
+## Setting up a development environment
 
-Try to be as more descriptive as you can in your Pull Request title.
+- Install the runtime dependencies listed in the README for your distribution
+  (Perl 5, GTK 3, VTE 2.91, and the connection-method packages you need).
+- Run the app straight from a checkout: `./asbrux-cm`. The entry point adds
+  `lib/` to `@INC` via `FindBin`, so no installation step is required.
+- Use a separate configuration directory while testing:
+  `ASBRU_CFG=$PWD/.cfg ./asbrux-cm`.
 
-Particularly if you are submitting a new script or guide, include in the title,
-information about version, OS tested on and any other relevant info.
+## Before you open a pull request
 
-For example some good titles would be:
+1. Test your change and the build process.
+2. Run the library test suite: `prove -Ilib t/lib/*.pl`.
+3. Syntax-check the entry point:
+   `perl -Ilib -Ilib/ex -Ilib/edit -Ilib/method -c asbrux-cm`.
+4. For GUI changes, run the shell tests under `t/gui/` against a real X
+   display (a WSL Ubuntu instance with `DISPLAY=:0` works well). Tests must
+   never launch real user-facing programs (browsers, editors, terminals) or
+   attach to your real session bus — stub them instead.
+5. Update `README.md` or `doc/` if you change interfaces, options, or
+   user-visible behaviour.
+6. Follow the [Coding Standard](CODING_STANDARD.md).
 
-[Bugfix] - Fixed connection issue for old SSH versions
-[Doc] - Correct typo in installation docs
+## Pull request process
+
+1. Fork the repository on GitHub and create a focused topic branch.
+2. Keep each pull request to one logical change.
+3. Use a descriptive title, e.g. `Fix: RDP session drops on reconnect` or
+   `Docs: clarify config directory migration`.
+4. Explain what the change does and why in the description; link related
+   issues.
+5. Target the `master` branch on GitHub. The GitVerse repository
+   (https://gitverse.ru/simper/asbrux-cm) is a mirror; GitHub is the source of
+   truth, so please open pull requests there.
+6. A maintainer will review your contribution, possibly ask for changes, and
+   merge it once it is in good shape.
+
+We follow [Semantic Versioning](https://semver.org/).
+
+Found a security issue? Please do not use public issues — follow
+[SECURITY.md](SECURITY.md) instead.
