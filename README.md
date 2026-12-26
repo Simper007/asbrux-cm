@@ -1,5 +1,11 @@
 # AsbruX Connection Manager
 
+[![Build Packages](https://github.com/Simper007/asbrux-cm/actions/workflows/build-packages.yml/badge.svg)](https://github.com/Simper007/asbrux-cm/actions/workflows/build-packages.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL--3-blue.svg?style=flat)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Simper007/asbrux-cm)](https://github.com/Simper007/asbrux-cm/releases)
+[![Downloads](https://img.shields.io/github/downloads/Simper007/asbrux-cm/total)](https://github.com/Simper007/asbrux-cm/releases)
+[![Donate on DonationAlerts](https://img.shields.io/static/v1?label=Donate&message=DonationAlerts&color=ff3e80&style=flat)](https://www.donationalerts.com/r/simper007)
+
 [<img src="https://github.com/Simper007/asbrux-cm/blob/master/res/asbru-logo-text-400.png?raw=true" align="right" width="200" height="200" />](https://github.com/Simper007/asbrux-cm)
 
 **О программе на русском.** AsbruX Connection Manager — свободный менеджер
@@ -264,6 +270,14 @@ fork, not a member of the original Ásbrú project team.
 ## License
 
 GPL-3.0-or-later License - see [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT).
+
+## Financial support
+
+AsbruX Connection Manager is free, and the fork is maintained in spare time.
+If it saves you time, you can support the project via
+[DonationAlerts](https://www.donationalerts.com/r/simper007), a direct СБП
+transfer, or USDT (TRC-20) — all channels and details are in the
+[financial contribution guide](doc/Contributing/Financial_Contribution.md).
 
 ## Contributing
 
