@@ -3592,10 +3592,14 @@ msgstr "In orizzontale"
 msgid "Attach Window to main tab bar"
 msgstr "Aggancia la finestra alla barra delle schede principale"
 
-#: lib/PACTerminal.pm:2390
+#: lib/PACTerminal.pm:2402 lib/PACTerminal.pm:3187
 msgid "Put this connection window into main tabbed window"
 msgstr ""
 "Metti la finestra di questa connessione nella finestra principale a schede"
+
+#: lib/PACTerminal.pm:3183
+msgid "_Return to tab"
+msgstr "Riporta nella _scheda"
 
 #: lib/PACTerminal.pm:2403 lib/PACTerminal.pm:3479
 msgid "New Cluster..."

@@ -53,6 +53,10 @@ prove -v t/lib/test_encoding.pl
 # Windows conhost/Win32-input-mode escapes and their caret echoes are stripped
 prove -v t/lib/test_console_filter.pl
 
+# Return-to-tab: windowed terminals carry the button; tab<->window moves
+# reparent the content, so the running session is never interrupted
+prove -v t/lib/test_return_to_tab.pl
+
 # Title-bar close: hide to tray vs. confirm/cancel/exit the process
 t/gui/test_window_close.sh
 

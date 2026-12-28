@@ -3180,8 +3180,12 @@ msgstr ""
 msgid "Attach Window to main tab bar"
 msgstr ""
 
-#: lib/PACTerminal.pm:2390
+#: lib/PACTerminal.pm:2402 lib/PACTerminal.pm:3187
 msgid "Put this connection window into main tabbed window"
+msgstr ""
+
+#: lib/PACTerminal.pm:3183
+msgid "_Return to tab"
 msgstr ""
 
 #: lib/PACTerminal.pm:2403 lib/PACTerminal.pm:3479

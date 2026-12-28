@@ -1350,7 +1350,11 @@ sub _initGUI {
             $$self{_WINDOWTERMINAL}->maximize();
         }
         $$self{_WINDOWTERMINAL}->set_icon_name('gtk-disconnect');
-        $$self{_WINDOWTERMINAL}->add($$self{_GUI}{_VBOX});
+        # Wrap the terminal in the shared window container so a windowed
+        # terminal also gets the "Return to tab" button (called as a plain
+        # function: $self is not blessed yet at this point).
+        my $outer = _buildWindowContainer($self);
+        $outer->pack_start($$self{_GUI}{_VBOX}, 1, 1, 0);
         $$self{_WINDOWTERMINAL}->move(($NPOSX*$hsize+3), 5+($NPOSY*$vsize+($NPOSY*50)));
 
         if (($$self{_CFG}{environments}{$$self{_UUID}}{'terminal options'}{'use personal settings'} && $$self{_CFG}{environments}{$$self{_UUID}}{'terminal options'}{'terminal transparency'} > 0) || $$self{_CFG}{defaults}{'terminal support transparency'}) {
@@ -3158,46 +3162,83 @@ sub _clusterCommit {
     return 1;
 }
 
+# Build the shared container for a standalone connection window: a thin
+# toolbar holding the "Return to tab" button above the terminal content.
+# Used by _tabToWin (tab detached) and by the window branch of _initGUI
+# (connection opened directly as a window) so every windowed terminal offers
+# a one-click way back into the main tab bar.  Must be called as a plain
+# function (_buildWindowContainer($self)) because _initGUI runs before the
+# object is blessed; the clicked handler is deferred, so by the time it fires
+# $self is blessed and _winToTab can run as a method.
+sub _buildWindowContainer {
+    my $self = shift;
+
+    my $win = $$self{_WINDOWTERMINAL};
+    my $outer = Gtk3::VBox->new(0, 0);
+
+    # Thin toolbar with the Return-to-tab button.  It lives in the window,
+    # not inside _VBOX, so it stays visible even when the status bar is
+    # disabled and never travels back into the notebook tab.
+    my $hbox = Gtk3::HBox->new(0, 2);
+    my $btn = Gtk3::Button->new_with_mnemonic(_t('_Return to tab'));
+    $btn->set_image(PACIcons::icon_image('view-restore', 'view-restore'));
+    $btn->set_always_show_image(1);
+    $btn->set('can_focus', 0);
+    $btn->set_tooltip_text(_t('Put this connection window into main tabbed window'));
+    $btn->signal_connect('clicked' => sub {
+        $self->_winToTab();
+        return 1;
+    });
+    $hbox->pack_start($btn, 0, 0, 2);
+    $hbox->show_all();
+
+    $outer->pack_start($hbox, 0, 1, 2);
+    $$self{_GUI}{_BTNRETURNTAB} = $btn;
+
+    $win->add($outer);
+    $outer->show();
+
+    return $outer;
+}
+
 sub _tabToWin {
     my $self = shift;
     my $explode = shift;
 
+    # Nothing to detach when this terminal is not currently tabbed.
+    return 0 if !$$self{_TABBED};
+
     my $tabs = $self->{_NOTEBOOK};
 
-    my $i = $$self{_SPLIT} ? $$self{_GUI}{_SPLIT_VPANE} : $$self{_NOTEBOOK}->page_num($$self{_GUI}{_VBOX});
+    # The split partner may already be gone (stopped with deep=0 or removed
+    # by a script).  Fetch it through exists() so a stale _SPLIT pointer
+    # cannot autovivify a ghost entry in %PACMain::RUNNING; every partner
+    # update below is skipped when it is not a live terminal object.
+    my $partner = ($$self{_SPLIT} && exists $PACMain::RUNNING{$$self{_SPLIT}})
+        ? $PACMain::RUNNING{$$self{_SPLIT}}{terminal} : undef;
+
+    # The notebook page holding this terminal: the split pane while split,
+    # otherwise _VBOX (which _unsplit points straight at the wrapper page,
+    # so a plain page_num() on it is correct in every non-split case).
+    my $page_widget = $$self{_SPLIT_VPANE} || $$self{_GUI}{_VBOX};
 
     $self->{_WINDOWTERMINAL} = Gtk3::Window->new();
+    my $outer = _buildWindowContainer($self);
     if ($$self{_SPLIT_VPANE}) {
-        $$self{_SPLIT_VPANE}->reparent($self->{_WINDOWTERMINAL});
-        $PACMain::RUNNING{$$self{_SPLIT}}{terminal}{_TABBED} = 0;
-    } else {
-        if ($$self{EMBED}) {
-            my $vbox = Gtk3::VBox-> new(0, 0);
-            $$self{_WINDOWTERMINAL}->add($vbox);
-
-            my $sc2 = Gtk3::ScrolledWindow->new();
-            $sc2->set_shadow_type('none');
-            $sc2->set_policy('automatic', 'automatic');
-            $vbox->pack_start($sc2, 1, 1, 0);
-
-            my $vp = Gtk3::Viewport->new();
-            $sc2->add($vp);
-
-            my $btnfocus = Gtk3::Button->new_with_mnemonic(_t('Set _keyboard focus'));
-            $btnfocus->set_image(Gtk3::Image->new_from_icon_name('input-keyboard', 'GTK_ICON_SIZE_SMALL_TOOLBAR'));
-            $btnfocus->set('can_focus', 0);
-            $btnfocus->signal_connect ('clicked' => sub {
-                _safe_child_focus($$self{FOCUS});
-            });
-            $vbox->pack_start($btnfocus, 0, 1, 0);
-
-            $$self{_WINDOWTERMINAL}->set_default_size($$self{_GUI}{_VBOX}->get_allocated_width(), $$self{_GUI}{_VBOX}->get_allocated_height() - $$self{_GUI}{status}->get_allocated_height());
-            $$self{_WINDOWTERMINAL}->show_all();
-            $$self{_GUI}{_SOCKET}->reparent($vp);
-            $$self{_GUI}{_VBOX}->destroy();
-        } else {
-            $$self{_GUI}{_VBOX}->reparent($self->{_WINDOWTERMINAL});
+        $$self{_SPLIT_VPANE}->reparent($outer);
+        if ($partner) {
+            $partner->{_TABBED} = 0;
+            # The partner's content lives in this window too now: its
+            # dialogs must be parented to it, not to the old main window.
+            $partner->{_PARENTWINDOW} = $$self{_WINDOWTERMINAL};
         }
+    } else {
+        # Reparent (never destroy) the terminal content so the running
+        # session, its socket and its state survive the move.  This also
+        # keeps embedded (RDP/VNC) terminals alive on re-attach: the old code
+        # destroyed _VBOX here, which broke the return path and could kill
+        # the embedded session when the window was destroyed.
+        $$self{_GUI}{_VBOX}->reparent($outer);
     }
 
     $$self{_TABBED} = 0;
@@ -3224,14 +3265,28 @@ sub _tabToWin {
 
     $self->_updateCFG();
 
-    $$self{_SPLIT} and $PACMain::RUNNING{$$self{_SPLIT}}{terminal}{_WINDOWTERMINAL} = $$self{_WINDOWTERMINAL};
-    $$self{_POST_SPLIT} and $self->{_NOTEBOOK}->remove_page($i);
+    # Share the new window with the split partner (if still alive), so its
+    # later dialog/close operations reference the window it actually lives in.
+    $partner->{_WINDOWTERMINAL} = $$self{_WINDOWTERMINAL} if $partner;
+    # The reparent above detaches the page from the notebook by itself with
+    # current GTK; for the post-Unsplit wrapper the page can linger, so drop
+    # it by its current index if it is still attached.  The old code reused a
+    # stale page number here and could remove the wrong tab.
+    my $attached = $tabs->page_num($page_widget);
+    $tabs->remove_page($attached) if $attached >= 0;
+    $$self{_POST_SPLIT} = 0;
 
     return 1;
 }
 
 sub _winToTab {
     my $self = shift;
+
+    # Only meaningful for a windowed terminal; guard against re-entrant calls
+    # (e.g. the Return-to-tab button clicked twice, or F11 racing the menu)
+    # and against moves while the GUI is locked - lock() disables the tab
+    # label and the terminal content, the window toolbar must not bypass it.
+    return 0 if $$self{_GUILOCKED} || $$self{_TABBED} || !defined $$self{_WINDOWTERMINAL};
 
     my $tabs = $$self{_NOTEBOOK};
 
@@ -3297,12 +3352,29 @@ sub _winToTab {
         $$self{_SPLIT_VPANE}->reparent($tabs);
         $tabs->set_tab_label($$self{_SPLIT_VPANE}, $$self{_GUI}{_TABLBL});
         $tabs->set_tab_reorderable($$self{_SPLIT_VPANE}, 1);
-        $PACMain::RUNNING{$$self{_SPLIT}}{terminal}{_TABBED} = 1;
-        $PACMain::RUNNING{$$self{_SPLIT}}{terminal}{_WINDOWTERMINAL}->destroy();
-        undef($PACMain::RUNNING{$$self{_SPLIT}}{terminal}{_WINDOWTERMINAL});
-        if (!$PACMain::RUNNING{$$self{_SPLIT}}{'is_shell'}) {
-            $PACMain::RUNNING{$$self{_SPLIT}}{terminal}->_updateCFG();
+        # The split partner may already be gone (stopped with deep=0 or
+        # removed by a script); fetch it through exists() so a stale _SPLIT
+        # pointer cannot autovivify a ghost entry in %PACMain::RUNNING, and
+        # never destroy() through an undefined window reference.
+        my $partner = ($$self{_SPLIT} && exists $PACMain::RUNNING{$$self{_SPLIT}})
+            ? $PACMain::RUNNING{$$self{_SPLIT}}{terminal} : undef;
+        if ($partner) {
+            $partner->{_TABBED} = 1;
+            # Back in the notebook with us: its dialogs must not keep a
+            # parent pointing at the shared window destroyed below.
+            $partner->{_PARENTWINDOW} = $$self{_NOTEBOOKWINDOW};
+            delete $partner->{_GUI}{_BTNRETURNTAB} if defined $partner->{_GUI};
+            if (defined $partner->{_WINDOWTERMINAL}) {
+                $partner->{_WINDOWTERMINAL}->destroy();
+            }
+            undef($partner->{_WINDOWTERMINAL});
+            if (!$PACMain::RUNNING{$$self{_SPLIT}}{'is_shell'}) {
+                $partner->_updateCFG();
+            }
         }
+        # Both halves share the same window object; clear our own reference
+        # too so no dangling pointer to the destroyed window is left behind.
+        undef($$self{_WINDOWTERMINAL});
     } else {
         $$self{_GUI}{_VBOX}->reparent($tabs);
         $tabs->set_tab_label($$self{_GUI}{_VBOX}, $$self{_GUI}{_TABLBL});
@@ -3310,6 +3382,11 @@ sub _winToTab {
         $$self{_WINDOWTERMINAL}->destroy();
         undef($$self{_WINDOWTERMINAL});
     }
+
+    # The Return-to-tab button died with the window; drop the stale reference
+    # and reset the post-Unsplit marker so the next detach recomputes cleanly.
+    delete $$self{_GUI}{_BTNRETURNTAB};
+    $$self{_POST_SPLIT} = 0;
 
     $$self{_TABBED} = 1;
     $self->_updateCFG();
@@ -6276,13 +6353,20 @@ Update status information on Statusbar
 
 Transmit characters to other terminals in the same cluster using the _vteFeedChild routine
 
+=head2 sub _buildWindowContainer
+
+Build the shared standalone-window container (Return-to-tab toolbar above the
+terminal content); called as a plain function from _tabToWin and _initGUI.
+
 =head2 sub _tabToWin
 
-Move a tabbed terminal to a stand alone window
+Move a tabbed terminal to a stand alone window (reparents the content, so the
+running session and embedded RDP/VNC sockets stay alive; the window carries a
+Return-to-tab button).
 
 =head2 sub _winToTab
 
-Move a window terminal to a Tab
+Move a window terminal back to a Tab without reconnecting the session.
 
 =head2 sub _tabMenu
 

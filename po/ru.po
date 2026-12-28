@@ -3569,9 +3569,13 @@ msgstr "Горизонтально"
 msgid "Attach Window to main tab bar"
 msgstr "Присоединить окно к основной панели вкладок"
 
-#: lib/PACTerminal.pm:2390
+#: lib/PACTerminal.pm:2402 lib/PACTerminal.pm:3187
 msgid "Put this connection window into main tabbed window"
 msgstr "Поместить это окно подключения в главное окно с вкладками"
+
+#: lib/PACTerminal.pm:3183
+msgid "_Return to tab"
+msgstr "Вернуть во _вкладку"
 
 #: lib/PACTerminal.pm:2403 lib/PACTerminal.pm:3479
 msgid "New Cluster..."
