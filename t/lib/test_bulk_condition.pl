@@ -9,8 +9,9 @@
 #     fields match, missing/ref/undef never match)
 #   - source-wiring guards: the bulk-edit handler filters the affected set
 #     BEFORE any crypto runs, the export phase stays unconditional,
-#     _bulkEdit returns the parsed condition, _prepareBulkSecrets honors an
-#     explicit affected list (backward compatible when absent)
+#     _bulkEdit returns the parsed condition, the handler captures all four
+#     of its return values (B4), _prepareBulkSecrets honors an explicit
+#     affected list (backward compatible when absent)
 #
 # Headless: no Gtk3 initialization, no real dialogs.
 ###############################################################################
@@ -145,6 +146,23 @@ subtest 'wiring: _bulkEdit contract' => sub {
         '_bulkEdit returns the parsed condition (or undef)');
     like($main_src, qr/\$w\{gui\}\{entryCond\}->set_sensitive\(0\);\s*\n\s*\$w\{gui\}\{cbCond\}->signal_connect\('toggled' => sub \{\s*\n\s*\$w\{gui\}\{entryCond\}->set_sensitive\(\$w\{gui\}\{cbCond\}->get_active\(\)\);/,
         'the condition entry is insensitive until the checkbox is checked');
+};
+
+subtest 'wiring: bulk-edit handler captures all four return values' => sub {
+    # B4 regression: _bulkEdit returns (\%list, $all, cipher-slot, $cond).
+    # The handler passes cipher=0, so the cipher slot is always undef; it must
+    # be skipped explicitly.  Capturing only three variables put the cipher
+    # slot into $cond, the real condition was dropped and every connection
+    # was changed regardless of the condition.
+    like($main_src, qr/my \(\$list, \$all, undef, \$cond\) = \$self->_bulkEdit\(/,
+        'the bulk-edit call skips the cipher slot and captures $cond');
+    unlike($main_src, qr/my \(\$list, \$all, \$cond\) = \$self->_bulkEdit\(/,
+        'the three-variable capture that caused B4 is gone');
+    # Same silent-disable class as B4: without the trailing condition flag the
+    # condition row never appears and $cond stays undef while all guards above
+    # would still pass.
+    like($main_src, qr/scalar\(\@sel\)\), \$is_group, 0, 1\);/,
+        'the bulk-edit call requests the condition row (trailing flags intact)');
 };
 
 subtest 'wiring: _prepareBulkSecrets honors the explicit list' => sub {

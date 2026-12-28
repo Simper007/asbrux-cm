@@ -2736,7 +2736,11 @@ sub _setupCallbacks {
         if ((scalar(@sel) == 1) && (! $is_group)) {
             $$self{_EDIT}->show($sel[0]);
         } elsif ((scalar(@sel) > 1) || ((scalar(@sel) == 1) && $is_group)) {
-            my ($list, $all, $cond) = $self->_bulkEdit(sprintf(_t('%s (v%s) : Bulk Edit'), $APPNAME, $APPVERSION), sprintf(_t("Bulk Editing <b>%d</b> nodes.\nSelect and change the values you want to modify in the list below.\n<b>Only those checked will be affected.</b>\nFor Regular Expressions, <b>Match pattern</b> will substituted with <b>New value</b>,\nmuch like Perl's: <b>s/<span foreground=\"#E60023\">Match pattern</span>/<span foreground=\"#04C100\">New value</span>/g</b>"), scalar(@sel)), $is_group, 0, 1);
+            # _bulkEdit returns four values (\%list, $all, cipher-slot, $cond);
+            # this call passes cipher=0, so the cipher slot is always undef.
+            # Skip it explicitly - capturing only three variables put the cipher
+            # slot into $cond and the condition filter never ran (B4).
+            my ($list, $all, undef, $cond) = $self->_bulkEdit(sprintf(_t('%s (v%s) : Bulk Edit'), $APPNAME, $APPVERSION), sprintf(_t("Bulk Editing <b>%d</b> nodes.\nSelect and change the values you want to modify in the list below.\n<b>Only those checked will be affected.</b>\nFor Regular Expressions, <b>Match pattern</b> will substituted with <b>New value</b>,\nmuch like Perl's: <b>s/<span foreground=\"#E60023\">Match pattern</span>/<span foreground=\"#04C100\">New value</span>/g</b>"), scalar(@sel)), $is_group, 0, 1);
             if (!defined $list) {
                 return 1;
             }
@@ -7859,6 +7863,12 @@ Imports nodes from previous generated file
 =head2 sub _bulkEdit
 
 Creates GUI for a bulk editing of common properties to all selected nodes
+
+Returns four values (\%list, $all, $cipher, $cond): the field-change list,
+whether sub-levels are included, the cipher checkbox state (undef when the
+caller passed cipher=0), and the parsed 'field = value' condition (undef when
+the condition row was absent, unchecked or not shown).  On cancel or an
+invalid condition it returns undef alone - callers must check the first value.
 
 =head2 sub _setCFGChanged
 
