@@ -1928,6 +1928,7 @@ if ($do_connection_cmd =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/ || $do_connect
     PACLogger::log_error("Unresolved placeholders in command, aborting: $diag");
     ctrl("CLOSE:Unresolved placeholders remain in command. Check Global/Local variables and templates.");
     _hardClose($EXP, $UUID);
+    exit 1; # B1: abort for real - without this the script fell through to spawn() on a dead handle
 }
 
 # Build final wrapper: inject external env once; use POSIX sh -c for consistent parsing
@@ -1946,13 +1947,18 @@ if (defined $$CFG{'tmp'}{'xid'} && $$CFG{'tmp'}{'xid'} ne '') {
 if (!$ENV{ASBRU_DEBUG}) {
     PACLogger::log_start(sprintf(_t('Establishing %s connection...'), $METHOD));
 }
-# Validate SSH destination when applicable to avoid confusing ssh usage output
+# Validate SSH destination when applicable to avoid confusing ssh usage output.
+# No leading \b around the alternatives: they start with \s (or the -J token
+# may follow a quote), and a non-word character before them - e.g. the closing
+# quote of a ProxyCommand - killed the word boundary and rejected valid
+# commands as "missing destination" (B1).
 if ($METHOD =~ /^(?:ssh|autossh)$/i) {
-    my $_dest_ok = ($connection_cmd =~ /\b(?:-J\s+\S+\s+server|\b\w+@[^\s]+|\sserver\b|\s[^-][^\s]+)$/);
+    my $_dest_ok = ($connection_cmd =~ /(?:-J\s+\S+\s+server|\b\w+@[^\s]+|\sserver\b|\s[^-][^\s]+)$/);
     if (!$_dest_ok) {
         PACLogger::log_error("SSH command missing destination: $connection_cmd");
         ctrl("CLOSE:SSH command missing destination host. Check IP/Host and User.");
         _hardClose($EXP, $UUID);
+        exit 1; # B1: actually abort - falling through reached spawn() on a dead handle
     }
 }
 
