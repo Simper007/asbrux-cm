@@ -4284,10 +4284,6 @@ msgstr "RADICE"
 msgid "Adding new node into <b>%s</b>"
 msgstr "Aggiunta di un nuovo nodo in <b>%s</b>"
 
-#: lib/PACUtils.pm:2543
-msgid "Enter new NAME "
-msgstr "Inserisci il nuovo NOME"
-
 #: lib/PACUtils.pm:2563
 msgid "Enter new TITLE "
 msgstr "Inserisci il nuovo TITOLO"
@@ -6576,11 +6572,6 @@ msgid ""
 msgstr ""
 "  (vedi <b>Host-key</b> e <b>Chiave dell'host remoto</b> nella scheda "
 "'<i>Avanzate</i>')"
-
-#: res/asbru.glade:3943
-msgid "Automatically  append group name to title for new connections"
-msgstr ""
-"Aggiungi automaticamente il nome del gruppo al titolo delle nuove connessioni"
 
 #: res/asbru.glade:3961
 msgid "Show favourites connections on Unity's Launcher  right-click menu"

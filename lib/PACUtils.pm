@@ -761,6 +761,7 @@ require Exporter;
     _wExecEntry
     _cfgCheckMigrationV3
     _cfgSanityCheck
+    _syncAutoDescription
     _cfgGetTmpSessions
     _cfgAddSessions
     _updateSSHToIPv6
@@ -2559,24 +2560,24 @@ sub _wAddRenameNode {
     my $cfg = shift;
     my $uuid = shift;
 
-    my ($name, $parent_name, $title, $lblup);
+    my ($name, $parent_name, $prefill, $lblup);
 
     if ($action eq 'rename') {
         $name = $$cfg{'environments'}{$uuid}{'name'};
-        $parent_name = $$cfg{'environments'}{$$cfg{'environments'}{$uuid}{'parent'}}{'name'} // '';
-        $title = $$cfg{'environments'}{$uuid}{'title'};
+        # Name wins over a legacy title: the tree shows the name, so the
+        # single field is prefilled with it (name == title since F2).
+        $prefill = $name // $$cfg{'environments'}{$uuid}{'title'} // '';
         $lblup = sprintf(_t('Renaming node <b>%s</b>'), __($name));
     } elsif ($action eq 'add') {
         $name = '';
         $parent_name = $$cfg{'environments'}{$uuid}{'name'};
-        $title = $uuid eq '__PAC__ROOT__' || ! $$cfg{defaults}{'append group name'} ? '' : ($parent_name eq '' ? '' : " - $parent_name");
+        $prefill = '';
         my $parent_label = $uuid eq '__PAC__ROOT__' ? _t('ROOT') : __($parent_name);
         $lblup = sprintf(_t('Adding new node into <b>%s</b>'), $parent_label);
     }
 
     my %w;
-    my $new_name;
-    my $new_title;
+    my $new_value;
 
     # Create the dialog window,
     $w{window}{data} = Gtk3::Dialog->new_with_buttons("$APPNAME : " . _t('Enter data'), $PACMain::FUNCS{_MAIN}{_GUI}{main}, 'modal');
@@ -2604,26 +2605,8 @@ sub _wAddRenameNode {
     $w{window}{gui}{hbox}->pack_start($w{window}{gui}{lblup}, 1, 1, 0);
     $w{window}{gui}{lblup}->set_markup($lblup);
 
-    # Create an HBox to contain a label and an entry
-    $w{window}{gui}{hbox1} = Gtk3::HBox->new(0, 0);
-    $w{window}{data}->get_content_area->pack_start($w{window}{gui}{hbox1}, 0, 1, 0);
-    $w{window}{gui}{hbox1}->set_border_width(5);
-
-    # Create label
-    $w{window}{gui}{lbl1} = Gtk3::Label->new();
-    $w{window}{gui}{hbox1}->pack_start($w{window}{gui}{lbl1}, 0, 1, 0);
-    $w{window}{gui}{lbl1}->set_text(_t('Enter new NAME '));
-
-    # Create the entry widget
-    $w{window}{gui}{entry1} = Gtk3::Entry->new();
-    $w{window}{gui}{hbox1}->pack_start($w{window}{gui}{entry1}, 1, 1, 0);
-    $w{window}{gui}{entry1}->set_text($name);
-    $w{window}{gui}{entry1}->set_width_chars(30);
-    $w{window}{gui}{entry1}->set_activates_default(1);
-    $w{window}{gui}{entry1}->signal_connect('changed', sub {
-        $w{window}{gui}{entry2}->set_text($w{window}{gui}{entry1}->get_chars(0, -1) . ($uuid eq '__PAC__ROOT__' || ! $$cfg{defaults}{'append group name'} ? '' : ($parent_name eq '' ? '' :  " - $parent_name")));
-    });
-
+    # Single input field: since F2 the name always equals the title, so the
+    # dialog asks for the value once; callers store it under both keys.
     # Create an HBox to contain a label and an entry
     $w{window}{gui}{hbox2} = Gtk3::HBox->new(0, 0);
     $w{window}{data}->get_content_area->pack_start($w{window}{gui}{hbox2}, 0, 1, 0);
@@ -2637,7 +2620,7 @@ sub _wAddRenameNode {
     # Create the entry widget
     $w{window}{gui}{entry2} = Gtk3::Entry->new();
     $w{window}{gui}{hbox2}->pack_start($w{window}{gui}{entry2}, 1, 1, 0);
-    $w{window}{gui}{entry2}->set_text($title);
+    $w{window}{gui}{entry2}->set_text($prefill);
     $w{window}{gui}{entry2}->set_width_chars(30);
     $w{window}{gui}{entry2}->set_activates_default(1);
 
@@ -2646,10 +2629,10 @@ sub _wAddRenameNode {
     my $ok = $w{window}{data}->run();
 
     if ($ok eq 'ok') {
-        $new_name = $w{window}{gui}{entry1}->get_chars(0, -1);
-    }
-    if ($ok eq 'ok') {
-        $new_title = $w{window}{gui}{entry2}->get_chars(0, -1);
+        $new_value = $w{window}{gui}{entry2}->get_chars(0, -1);
+        $new_value =~ s/^\s+//go;
+        $new_value =~ s/\s+$//go;
+        $new_value = undef if $new_value eq '';
     }
 
     $w{window}{data}->destroy();
@@ -2657,7 +2640,7 @@ sub _wAddRenameNode {
         Gtk3::main_iteration;
     }
 
-    return ($new_name, $new_title);
+    return $new_value;
 }
 
 sub _wPopUpMenu {
@@ -3094,6 +3077,29 @@ sub _wSetPACPassword {
     return 1;
 }
 
+# F2: keep auto-generated descriptions in sync when a node is renamed (tree
+# rename, connection card).  Only rewrites descriptions that still carry the
+# auto-generated text - in the current locale or in the legacy English form -
+# so user-written descriptions are never touched.  $old_name is the node name
+# from before the rename; the new name is read back from the cfg.
+sub _syncAutoDescription {
+    my ($cfg, $uuid, $old_name) = @_;
+
+    my $new_name = $$cfg{'environments'}{$uuid}{'name'} // '';
+    my $desc = $$cfg{'environments'}{$uuid}{'description'} // '';
+    my $is_group = $$cfg{'environments'}{$uuid}{'_is_group'};
+
+    my $old_conn_desc  = sprintf(_t("Connection with '%s'"), $old_name);
+    my $old_group_desc = sprintf(_t("Connection group '%s'"), $old_name);
+    if ($desc eq $old_conn_desc || $desc eq "Connection with '$old_name'") {
+        $$cfg{'environments'}{$uuid}{'description'} = sprintf(_t("Connection with '%s'"), $new_name);
+    } elsif ($is_group && ($desc eq $old_group_desc || $desc eq "Connection group '$old_name'")) {
+        $$cfg{'environments'}{$uuid}{'description'} = sprintf(_t("Connection group '%s'"), $new_name);
+    }
+
+    return 1;
+}
+
 sub _cfgSanityCheck {
     my $cfg = shift;
 
@@ -3239,7 +3245,6 @@ sub _cfgSanityCheck {
     $$cfg{'defaults'}{'info font'} //= 'monospace';
     $$cfg{'defaults'}{'use login shell to connect'} //= 0;
     $$cfg{'defaults'}{'audible bell'} //= 0;
-    $$cfg{'defaults'}{'append group name'} //= 1;
     $$cfg{'defaults'}{'when no more tabs'} //= 0;
     $$cfg{'defaults'}{'selection to clipboard'} //= 1;
     $$cfg{'defaults'}{'remove control chars'} //= 0;
@@ -3393,7 +3398,12 @@ sub _cfgSanityCheck {
                 $$cfg{'environments'}{$uuid}{'description'} = $localized_group;
             }
         }
-        $$cfg{'environments'}{$uuid}{'title'} //= $$cfg{'environments'}{$uuid}{'name'};
+        # F2: name and title are a single value.  A missing OR empty title
+        # falls back to the name; this must run before the 'KPX title regexp'
+        # default below, which interpolates the title.
+        if (!defined $$cfg{'environments'}{$uuid}{'title'} || $$cfg{'environments'}{$uuid}{'title'} eq '') {
+            $$cfg{'environments'}{$uuid}{'title'} = $$cfg{'environments'}{$uuid}{'name'};
+        }
         $$cfg{'environments'}{$uuid}{'ip'} //= '';
         $$cfg{'environments'}{$uuid}{'port'} = defined $$cfg{'environments'}{$uuid}{'port'} ? $$cfg{'environments'}{$uuid}{'port'} || '0' : 22;
         $$cfg{'environments'}{$uuid}{'user'} //= '';
@@ -5890,9 +5900,12 @@ Cancel $val is undef. Over the asbru_conn WENTER wire a Cancel
 reaches the connection process as an empty response, indistinguishable
 from an empty answer.
 
-=head2 sub _wAddRenameNode
+=head2 sub _wAddRenameNode (action, cfg, uuid)
 
-Adds or renames a connection node in the node tree
+Adds or renames a node in the node tree.  Since F2 the dialog asks for the
+node's single name/title value once and returns that trimmed scalar; on
+Cancel or empty input it returns undef.  Callers store the value under both
+the 'name' and 'title' keys (groups: 'name' only).
 
 =head2 sub _wPopUpMenu
 
@@ -5944,6 +5957,14 @@ Create Yes, No, Cancel Dialog
 =head2 sub _wSetPACPassword
 
 Sets the Application password
+
+=head2 sub _syncAutoDescription (cfg, uuid, old_name)
+
+Keeps an auto-generated description in sync after a node rename: rewrites
+"Connection with 'X'" / "Connection group 'X'" (current locale or the
+legacy English form) to the new name.  User-written descriptions are left
+untouched.  $old_name is the name from before the rename; the new name is
+read back from the configuration.
 
 =head2 sub _cfgSanityCheck
 

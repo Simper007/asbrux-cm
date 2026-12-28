@@ -3830,10 +3830,6 @@ msgstr ""
 msgid "Adding new node into <b>%s</b>"
 msgstr ""
 
-#: lib/PACUtils.pm:2543
-msgid "Enter new NAME "
-msgstr ""
-
 #: lib/PACUtils.pm:2563
 msgid "Enter new TITLE "
 msgstr ""
@@ -5910,10 +5906,6 @@ msgstr ""
 #: res/asbru.glade:3924
 msgid ""
 "  (see <b>Host-key</b> and <b>Remote host key</b> on TAB '<i>Advanced</i>')"
-msgstr ""
-
-#: res/asbru.glade:3943
-msgid "Automatically  append group name to title for new connections"
 msgstr ""
 
 #: res/asbru.glade:3961

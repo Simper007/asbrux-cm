@@ -4240,10 +4240,6 @@ msgstr "КОРЕНЬ"
 msgid "Adding new node into <b>%s</b>"
 msgstr "Добавление нового узла в <b>%s</b>"
 
-#: lib/PACUtils.pm:2543
-msgid "Enter new NAME "
-msgstr "Введите новое ИМЯ "
-
 #: lib/PACUtils.pm:2563
 msgid "Enter new TITLE "
 msgstr "Введите новый ЗАГОЛОВОК "
@@ -6526,10 +6522,6 @@ msgid ""
 msgstr ""
 "  (см. <b>ключ хоста</b> и <b>ключ удалённого хоста</b> на вкладке "
 "«<i>Дополнительно</i>»)"
-
-#: res/asbru.glade:3943
-msgid "Automatically  append group name to title for new connections"
-msgstr "Автоматически добавлять имя группы к заголовку новых подключений"
 
 #: res/asbru.glade:3961
 msgid "Show favourites connections on Unity's Launcher  right-click menu"

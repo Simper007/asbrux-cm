@@ -1153,7 +1153,12 @@ sub _updateGUIPreferences {
     _($self, 'cbCfgAuthFallback')->set_active(! $$self{_CFG}{'environments'}{$uuid}{'auth fallback'});
     _($self, 'comboMethod')->set_active($$self{_METHODS}{$$self{_CFG}{'environments'}{$uuid}{'method'}}{'position'} // 4);
     require PACIcons; my $img_method = PACIcons::icon_image($$self{_CFG}{'environments'}{$uuid}{'method'}, 'asbru-' . $$self{_CFG}{'environments'}{$uuid}{'method'}); _($self, 'imageMethod')->set_from_pixbuf($img_method->get_pixbuf) if $img_method->get_storage_type eq 'pixbuf';
-    _($self, 'entryTabWindowTitle')->set_text($$self{_CFG}{'environments'}{$uuid}{'title'} || "$$self{_CFG}{'environments'}{$uuid}{'name'} ");
+    # F2: the card's single TITLE field shows the node name; name wins over a
+    # legacy divergent title, which converges on save.
+    my $card_title = ($$self{_CFG}{'environments'}{$uuid}{'name'} // '') ne ''
+        ? $$self{_CFG}{'environments'}{$uuid}{'name'}
+        : ($$self{_CFG}{'environments'}{$uuid}{'title'} // '');
+    _($self, 'entryTabWindowTitle')->set_text($card_title);
     _($self, 'cbEditSendString')->set_active($$self{_CFG}{'environments'}{$uuid}{'send string active'});
     _($self, 'hboxEditSendString')->set_sensitive($$self{_CFG}{'environments'}{$uuid}{'send string active'});
     _($self, 'cbEditSendStringIntro')->set_active($$self{_CFG}{'environments'}{$uuid}{'send string intro'});
@@ -1340,7 +1345,24 @@ sub _saveConfiguration {
     $$self{_CFG}{'environments'}{$uuid}{'user'} = $cfg_user;
     $$self{_CFG}{'environments'}{$uuid}{'pass'} = _($self, 'entryPassword')->get_property('text');
     $$self{_CFG}{'environments'}{$uuid}{'method'} = _($self, 'comboMethod')->get_active_text();
-    $$self{_CFG}{'environments'}{$uuid}{'title'} = _($self, 'entryTabWindowTitle')->get_chars(0, -1) || "$$self{_CFG}{'environments'}{$uuid}{'name'} ";
+    # F2: the card's single TITLE field is the node name.  Write 'name' and
+    # 'title' together (asbru_conn reads them as separate values) and keep an
+    # auto-generated description in sync.  An empty field never clears the
+    # name: it leaves the current name/title untouched.  Quick Connect is a
+    # throwaway placeholder node, so it keeps its legacy title-only write.
+    my $card_title = _($self, 'entryTabWindowTitle')->get_chars(0, -1);
+    $card_title =~ s/^\s+//go;
+    $card_title =~ s/\s+$//go;
+    my $old_name = $$self{_CFG}{'environments'}{$uuid}{'name'};
+    my $renamed = 0;
+    if ($uuid eq '__PAC__QUICK__CONNECT__') {
+        $$self{_CFG}{'environments'}{$uuid}{'title'} = $card_title ne '' ? $card_title : ($old_name // '');
+    } elsif ($card_title ne '') {
+        $$self{_CFG}{'environments'}{$uuid}{'name'} = $card_title;
+        $$self{_CFG}{'environments'}{$uuid}{'title'} = $card_title;
+        _syncAutoDescription($$self{_CFG}, $uuid, $old_name);
+        $renamed = (!defined $old_name || $old_name ne $card_title);
+    }
     $$self{_CFG}{'environments'}{$uuid}{'auth fallback'} = ! _($self, 'cbCfgAuthFallback')->get_active();
     $$self{_CFG}{'environments'}{$uuid}{'send string active'} = _($self, 'cbEditSendString')->get_active();
     $$self{_CFG}{'environments'}{$uuid}{'send string txt'} = _($self, 'entryEditSendString')->get_chars(0,-1);
@@ -1417,6 +1439,21 @@ sub _saveConfiguration {
     my ($path) = _getSelectedRows($selection);
 
     $model->set($modelsort->convert_iter_to_child_iter($modelsort->get_iter($path) ), 0, $$self{_METHODS}{$$self{_CFG}{'environments'}{$uuid}{'method'}}{'icon'});
+
+    # F2: a rename through the card must refresh the tree label, the tray
+    # menu and the description pane, not just the method icon.
+    if ($renamed) {
+        my $tree = $PACMain::FUNCS{_MAIN}{_GUI}{treeConnections};
+        my $node_path = $tree->_getPath($uuid);
+        if (defined $node_path) {
+            my $node_modelsort = $tree->get_model();
+            my $node_model = $node_modelsort->get_model();
+            $node_model->set($node_modelsort->convert_iter_to_child_iter($node_modelsort->get_iter($node_path)), 1,
+                $PACMain::FUNCS{_MAIN}->__treeBuildNodeName($uuid));
+        }
+        $PACMain::FUNCS{_TRAY}->set_tray_menu();
+        $PACMain::FUNCS{_MAIN}->_updateGUIWithUUID($uuid);
+    }
 
     return 1;
 }

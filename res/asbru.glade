@@ -3939,24 +3939,6 @@ If you have the option "Automatically save every configuration change" checked, 
                       </packing>
                     </child>
                     <child>
-                      <object class="GtkCheckButton" id="cbCfgAutoAppendGroupName">
-                        <property name="label" translatable="yes">Automatically  append group name to title for new connections</property>
-                        <property name="use_action_appearance">False</property>
-                        <property name="visible">True</property>
-                        <property name="can_focus">True</property>
-                        <property name="receives_default">False</property>
-                        <property name="halign">start</property>
-                        <property name="xalign">0.5</property>
-                        <property name="active">True</property>
-                        <property name="draw_indicator">True</property>
-                      </object>
-                      <packing>
-                        <property name="expand">False</property>
-                        <property name="fill">True</property>
-                        <property name="position">11</property>
-                      </packing>
-                    </child>
-                    <child>
                       <object class="GtkCheckButton" id="cbCfgShowFavOnUnity">
                         <property name="label" translatable="yes">Show favourites connections on Unity's Launcher  right-click menu</property>
                         <property name="use_action_appearance">False</property>

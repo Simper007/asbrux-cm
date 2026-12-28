@@ -2077,37 +2077,27 @@ sub _setupCallbacks {
             return _wMessage($$self{_GUI}{main}, _t("Cannot rename selection:\nSelected node is <b>Protected</b>"));
         }
 
-        my ($new_name, $new_title);
+        my $new_name;
         if ($$self{_CFG}{'environments'}{$node_uuid}{'_is_group'}) {
             $new_name = _wEnterValue($$self{_GUI}{main}, _t("<b>Renaming Group</b>"), sprintf(_t('Enter a new name for Group <b>%s</b>'), $node), $node);
-            $new_title = 'x';
         } else {
-            ($new_name, $new_title) = _wAddRenameNode('rename', $$self{_CFG}, $node_uuid);
+            # F2: one value for name and title; the dialog returns it trimmed.
+            $new_name = _wAddRenameNode('rename', $$self{_CFG}, $node_uuid);
         }
-        if ((!defined $new_name)||($new_name =~ /^\s*$/go)||($new_name eq '__PAC__ROOT__')||(!defined $new_title)||($new_title =~ /^\s*$/go)) {
+        if ((!defined $new_name)||($new_name =~ /^\s*$/go)||($new_name eq '__PAC__ROOT__')) {
             return 1;
         }
         my $gui_name = $self->__treeBuildNodeName($node_uuid,$new_name);
 
         $model->set($modelsort->convert_iter_to_child_iter($modelsort->get_iter($path)), 1, $gui_name);
 
-        # Keep auto-generated descriptions in sync with the new name, in both
-        # the current locale and the legacy English form.
         my $old_name = $$self{_CFG}{'environments'}{$node_uuid}{'name'};
-        my $old_desc = $$self{_CFG}{'environments'}{$node_uuid}{'description'} // '';
-        my $is_group = $$self{_CFG}{'environments'}{$node_uuid}{'_is_group'};
-        my $old_conn_desc  = sprintf(_t("Connection with '%s'"), $old_name);
-        my $old_group_desc = sprintf(_t("Connection group '%s'"), $old_name);
-        if ($old_desc eq $old_conn_desc || $old_desc eq "Connection with '$old_name'") {
-            $$self{_CFG}{'environments'}{$node_uuid}{'description'} = sprintf(_t("Connection with '%s'"), $new_name);
-        } elsif ($is_group && ($old_desc eq $old_group_desc || $old_desc eq "Connection group '$old_name'")) {
-            $$self{_CFG}{'environments'}{$node_uuid}{'description'} = sprintf(_t("Connection group '%s'"), $new_name);
-        }
-
         $$self{_CFG}{'environments'}{$node_uuid}{'name'} = $new_name;
-        if (!$$self{_CFG}{'environments'}{$node_uuid}{'_is_group'}) {
-            $$self{_CFG}{'environments'}{$node_uuid}{'title'} = $new_title;
-        }
+        # Groups carry a name only; connections keep name == title (F2).
+        $$self{_CFG}{'environments'}{$node_uuid}{'title'} = $new_name
+            if !$$self{_CFG}{'environments'}{$node_uuid}{'_is_group'};
+        # Keep auto-generated descriptions in sync with the new name.
+        _syncAutoDescription($$self{_CFG}, $node_uuid, $old_name);
 
         $self->_setCFGChanged(1);
         $FUNCS{_TRAY}->set_tray_menu();
@@ -2478,7 +2468,8 @@ sub _setupCallbacks {
             return 1;
         }
         # Prepare the input window
-        my ($new_conn, $new_title) = _wAddRenameNode('add', $$self{_CFG}, $group_uuid);
+        # F2: one value for name and title; the dialog returns it trimmed.
+        my $new_conn = _wAddRenameNode('add', $$self{_CFG}, $group_uuid);
         if ((! defined $new_conn) || ($new_conn =~ /^\s*$/go) || ($new_conn eq '__PAC__ROOT__')) {
             return 1;
         }
@@ -2492,7 +2483,9 @@ sub _setupCallbacks {
         $$self{_CFG}{'environments'}{$txt_uuid}{'parent'} = $group_uuid;
         $$self{_CFG}{'environments'}{$txt_uuid}{'description'} = sprintf(_t("Connection with '%s'"), $new_conn);
         $$self{_CFG}{'environments'}{$txt_uuid}{'screenshots'} = [];
-        $$self{_CFG}{'environments'}{$txt_uuid}{'title'} = $new_title;
+        # F2: name and title are a single value - store the same scalar under
+        # both keys (asbru_conn reads them separately).
+        $$self{_CFG}{'environments'}{$txt_uuid}{'title'} = $new_conn;
         $$self{_CFG}{'environments'}{$txt_uuid}{'method'} = 'ssh';
         $$self{_CFG}{'environments'}{$txt_uuid}{'ip'} = '';
         $$self{_CFG}{'environments'}{$txt_uuid}{'port'} = 22;
@@ -6075,6 +6068,9 @@ sub _pasteNodes {
     if ($parent ne $$self{_COPY}{'data'}{$uuid}{'original_parent'}) {
         # If paste is under different parent, remove copy message, it is not necessary
         $$self{_COPY}{'data'}{$uuid}{'name'} =~ s/ - copy//;
+        # F2: keep the title in sync with the de-suffixed name
+        $$self{_COPY}{'data'}{$uuid}{'title'} =~ s/ - copy//
+            if defined $$self{_COPY}{'data'}{$uuid}{'title'};
     }
     # Remove original_parent value is not part of the configuration standard
     delete $$self{_COPY}{'data'}{$uuid}{'original_parent'};
@@ -6129,6 +6125,15 @@ sub __dupNodes {
     if (!$cut) {
         # If action is not a cut, add 'copy' to the name, so it is different from previous node
         $$cfg{$new_txt_uuid}{'name'} = "$$self{_CFG}{'environments'}{$uuid}{'name'} - copy";
+        # F2: the copy's title follows its name - a legacy divergent title
+        # gets the suffix too, a missing/empty one falls back to the name.
+        # Groups carry a name only (F2 invariant), so they get no title.
+        if (!$$self{_CFG}{'environments'}{$uuid}{'_is_group'}) {
+            my $src_title = $$self{_CFG}{'environments'}{$uuid}{'title'};
+            $$cfg{$new_txt_uuid}{'title'} = (defined $src_title && $src_title ne '')
+                ? "$src_title - copy"
+                : $$cfg{$new_txt_uuid}{'name'};
+        }
     }
     $$cfg{$parent}{'children'}{$new_txt_uuid} = 1;
     $$cfg{$new_txt_uuid}{'cluster'} = [];

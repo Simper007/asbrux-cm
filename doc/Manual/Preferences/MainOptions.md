@@ -107,5 +107,4 @@ Starting with Ásbru 6.2 the applications offers 4 themes for icons.
 + __Hide on Connection__ : This option only has meaning when using a windows driven mode. What will do is hide the main interface to the system tray after launching your new terminal with your window
 + __Auto accept remove offending SSH keys__ : Will add, remove, replace your local ssh known hosts keys when they have changed on the remote server.
 + __Check port status at connect__ : Set a timeout and port reachability before trying to connect.
-+ __Automatically append group names to new connection names__ : (recommended) when connecting AsbruX will display a connection message in your terminal, if you use the same name on different connections, this will give you a better hint of where you have connected.
 
