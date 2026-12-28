@@ -2386,12 +2386,22 @@ sub _setupCallbacks {
         my $selection = $tree->get_selection();
         my $model = $tree->get_model();
         my @paths = _getSelectedRows($selection);
+        return 0 unless defined $paths[0];
         my $uuid = $model->get_value($model->get_iter($paths[0]), 2);
+        return 0 unless defined $uuid;
 
-        if (($uuid eq '__PAC__ROOT__') || ($$self{_CFG}{'environments'}{$uuid}{'_is_group'})) {
-            if (!(($uuid eq '__PAC__ROOT__') || ($$self{_CFG}{'environments'}{$uuid}{'_is_group'}))) {
+        if ($uuid eq '__PAC__ROOT__') {
+            # Double-clicking the root "My connections" node opens the
+            # new-connection dialog; groups still toggle expansion and
+            # connections still launch.  The modal dialog is deferred out
+            # of the GDK double-click event so the tree's pointer grab is
+            # released before its nested main loop starts.
+            Glib::Timeout->add(0, sub {
+                $$self{_GUI}{connAddBtn}->clicked();
                 return 0;
-            }
+            });
+            return 1;
+        } elsif ($$self{_CFG}{'environments'}{$uuid}{'_is_group'}) {
             $tree->row_expanded($paths[0]) ? $tree->collapse_row($paths[0]) : $tree->expand_row($paths[0], 0);
         } else {
             $$self{_GUI}{connExecBtn}->clicked();
