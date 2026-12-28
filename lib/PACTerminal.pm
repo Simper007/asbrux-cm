@@ -1349,7 +1349,7 @@ sub _initGUI {
         if ($$self{_CFG}{'defaults'}{'start maximized'}) {
             $$self{_WINDOWTERMINAL}->maximize();
         }
-        $$self{_WINDOWTERMINAL}->set_icon_name('gtk-disconnect');
+        $$self{_WINDOWTERMINAL}->set_icon_from_file($APPICON);
         # Wrap the terminal in the shared window container so a windowed
         # terminal also gets the "Return to tab" button (called as a plain
         # function: $self is not blessed yet at this point).
@@ -3011,7 +3011,10 @@ sub _setTabColour {
             $$self{_GUI}{_TABLBL}{_LABEL}->set_markup("<span $back $fore>@{[__($$self{_TITLE})]}</span>");
         }
     } else {
-        defined $$self{_WINDOWTERMINAL} and $$self{_WINDOWTERMINAL}->set_icon_from_file($$self{CONNECTED} ? "$RealBin/res/asbru_terminal64x64.png" : "$RealBin/res/asbru_terminal_x64x64.png");
+        # Window identity: always the high-contrast app logo.  The old
+        # low-contrast asbru_terminal* artwork is retired for window icons;
+        # connection state stays visible via the status bar icon/text.
+        defined $$self{_WINDOWTERMINAL} and $$self{_WINDOWTERMINAL}->set_icon_from_file($APPICON);
     }
 
     # Set correct icon for hide/show button bar button
@@ -3244,7 +3247,7 @@ sub _tabToWin {
     $$self{_TABBED} = 0;
 
     $$self{_WINDOWTERMINAL}->set_title("$APPNAME (v$APPVERSION) : $$self{_TITLE}");
-    $$self{_WINDOWTERMINAL}->set_icon_name($$self{CONNECTED} ? 'gtk-connect' : 'gtk-disconnect');
+    $$self{_WINDOWTERMINAL}->set_icon_from_file($APPICON);
     $$self{_WINDOWTERMINAL}->set_size_request(200, 100);
 
     my $hsize = $$self{_CFG}{environments}{$$self{_UUID}}{'terminal options'}{'use personal settings'} ? $$self{_CFG}{environments}{$$self{_UUID}}{'terminal options'}{'terminal window hsize'} : $$self{_CFG}{'defaults'}{'terminal windows hsize'};

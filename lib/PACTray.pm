@@ -54,7 +54,7 @@ use Glib qw/TRUE FALSE/;
 my $APPNAME = $PACUtils::APPNAME;
 my $APPVERSION = $PACUtils::APPVERSION;
 my $APPICON = "$RealBin/res/asbru-logo-64.png";
-my $TRAYICON = "$RealBin/res/asbru_terminal64x64.png";
+my $TRAYICON = "$RealBin/res/asbru-logo-tray.png";
 my $GROUPICON_ROOT = _pixBufFromFile("$RealBin/res/themes/default/asbru_group.svg");
 my $CALLBACKS_INITIALIZED = 0;
 
@@ -350,7 +350,7 @@ XML
 sub _all_props {
     my ($self) = @_;
     # Use icon name from resources; ensure theme path provided
-    my $icon_name = 'asbru-tray';
+    my $icon_name = 'asbru-logo-tray';
     my $icon_path = $FindBin::RealBin . '/res';
     return (
         Category => 'ApplicationStatus',

@@ -98,7 +98,7 @@ use PACCompat;
 my $APPNAME = $PACUtils::APPNAME;
 my $APPVERSION = $PACUtils::APPVERSION;
 my $APPICON = "$RealBin/res/asbru-logo-64.png";
-my $TRAYICON = "$RealBin/res/asbru_terminal64x64.png";
+my $TRAYICON = "$RealBin/res/asbru-logo-tray.png";
 my $GROUPICON_ROOT = _pixBufFromFile("$RealBin/res/themes/default/asbru_group.svg");
 my $CALLBACKS_INITIALIZED = 0;
 
@@ -419,13 +419,13 @@ XML
                 *{$package.'::_sni_property'} = sub { my ($o,$p)=@_; my %h=$o->_sni_all_props(); return $h{$p}; } unless defined &{ $package.'::_sni_property' };
         *{$package.'::_sni_all_props'} = sub {
             my ($o)=@_;
-            my $abs_icon = "$RealBin/res/asbru_terminal64x64.png";
+            my $abs_icon = "$RealBin/res/asbru-logo-tray.png";
             return (
                                 Category => 'ApplicationStatus',
                                 Id => 'asbrux-cm',
                                 Title => $APPNAME,
                                 Status => 'Active',
-                                IconName => 'asbru_terminal64x64',
+                                IconName => 'asbru-logo-tray',
                 IconThemePath => "$RealBin/res",
                 AbsoluteIconPath => $abs_icon,
                                 Menu => '/StatusNotifierMenu'
@@ -472,7 +472,7 @@ sub _initAppIndicator {
     my $ok = eval {
         print "INFO: Initializing AppIndicator (package=$AI_PACKAGE) ...\n";
         my $icon_path = "$RealBin/res";
-        my $tray_icon = 'asbru_terminal64x64';
+        my $tray_icon = 'asbru-logo-tray';
         my $tray_icon_file = "$icon_path/$tray_icon.png";
         # Use same call signature as Unity implementation
         $APPINDICATOR = AppIndicator::Indicator->new('asbrux-cm', $tray_icon, 'application-status');

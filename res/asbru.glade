@@ -8284,7 +8284,7 @@ If you don't use transparency, leave ths option unchecked as it will slightly im
                   <object class="GtkImage" id="image2">
                     <property name="visible">True</property>
                     <property name="can_focus">False</property>
-                    <property name="pixbuf">asbru_terminal16x16.png</property>
+                    <property name="pixbuf">asbru-logo-24.png</property>
                     <property name="icon_size">3</property>
                   </object>
                   <packing>
