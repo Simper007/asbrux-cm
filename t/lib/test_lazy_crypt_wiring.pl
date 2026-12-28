@@ -62,6 +62,8 @@ like($main, qr/\(\$ENV\{ASBRU_LAZY_DECRYPT\} \/\/ 1\) eq '0'/,
 # actually overwrites - per-field decrypt_env_field()/decrypt_expect_send()
 # for regexp changes, marker-only clear_env_marker() for literal overwrites -
 # instead of decrypt_env() on every marked field of the affected envs.
+# F5: the gate receives the explicit (condition-filtered) affected list, so
+# excluded connections are never decrypted at all.
 like($main, qr/if \(_bulkListTouchesSecrets\(\$list\)\) \{/,
     'bulk edit gates the decipher on the secret-field list');
 my $helper = extract_sub($main, '_bulkListTouchesSecrets');
@@ -70,9 +72,9 @@ like($helper, qr/'pass', 'passphrase', 'EXPECT:expect', 'EXPECT:send'/,
     'the gate covers pass/passphrase/expect/send');
 like($helper, qr/__delete_hidden_fields__/,
     'the gate covers the hidden-field deletion flag');
-is(count_matches($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all\);/),
+is(count_matches($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all, \\\@affected\);/),
     1, 'bulk edit prepares the secret fields via _prepareBulkSecrets');
-like($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all\);\s*\n\s*\}\s*\n\s*foreach my \$parent_uuid \(\@sel\) \{/,
+like($main, qr/\$self->_prepareBulkSecrets\(\\\@sel, \$list, \$all, \\\@affected\);\s*\n\s*\}\s*\n\s*foreach my \$uuid \(\@affected\) \{/,
     'the plan runs before the _substCFG loop it prepares for');
 is(count_matches($main,
         qr/PACCryptStore::decrypt_env\(\$\$self\{_CFG\}, \$_\) for keys %affected;/),

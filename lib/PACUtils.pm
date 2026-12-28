@@ -769,6 +769,8 @@ require Exporter;
     _decipherCFG
     _decipherDefaults
     _substCFG
+    _parseBulkCondition
+    _bulkConditionMatches
     _subst
     _wakeOnLan
     _deleteOldestSessionLog
@@ -3887,6 +3889,46 @@ sub _decipherCFG {
     return 1;
 }
 
+# F5: bulk-edit condition.  A condition is a single 'field = value' clause;
+# only connections whose field equals the value exactly (case-sensitive) are
+# substituted.  Secret fields (the ones that may be encrypted) are refused:
+# the condition always matches against plaintext, and the filtering must run
+# before the bulk edit decrypts anything.
+my @BULK_CONDITION_SECRET_FIELDS = qw(pass passphrase EXPECT:expect EXPECT:send);
+
+sub _parseBulkCondition {
+    my ($text) = @_;
+
+    return undef unless defined $text;
+    $text =~ s/^\s+//go;
+    $text =~ s/\s+$//go;
+    return undef if $text eq '';
+    # '=' is required; split on the FIRST one only, so the value may contain
+    # further '=' characters.
+    return undef unless $text =~ /=/go;
+    my ($field, $value) = split(/=/, $text, 2);
+    $value = '' unless defined $value;
+    $field =~ s/^\s+//go; $field =~ s/\s+$//go;
+    $value =~ s/^\s+//go; $value =~ s/\s+$//go;
+    return undef if $field eq '';
+    return undef if grep { $_ eq $field } @BULK_CONDITION_SECRET_FIELDS;
+
+    return { field => $field, value => $value };
+}
+
+sub _bulkConditionMatches {
+    my ($env, $field, $value) = @_;
+
+    return 0 unless ref $env eq 'HASH';
+    return 0 unless defined $field && $field ne '';
+    return 0 unless defined $value;
+    my $current = $$env{$field};
+    # Only defined, non-reference (scalar) fields can match.
+    return 0 unless defined $current && !ref $current;
+    # Exact match, case-sensitive.
+    return ($current eq $value) ? 1 : 0;
+}
+
 sub _substCFG {
     my $cfg = shift;
     my $list = shift;
@@ -6016,6 +6058,20 @@ that connection's secrets (plus the defaults sudo/keepass passwords) are
 decrypted; global variables are only decrypted on a full decipher.  A field
 that fails to decrypt keeps its ciphertext and logs an ERROR instead of being
 wiped to an empty string.
+
+=head2 sub _parseBulkCondition
+
+Parses the bulk-edit condition C<'field = value'> text into a
+C<{field, value}> hash reference.  Splits on the first C<=>, trims both
+sides, and refuses empty fields and secret fields (pass, passphrase,
+EXPECT:expect, EXPECT:send) - conditions always match against plaintext.
+Returns undef for invalid input (no C<=>, empty field, secret field).
+
+=head2 sub _bulkConditionMatches
+
+Exact, case-sensitive match of one connection field against a condition
+value.  Only defined scalar (non-reference) fields can match; anything
+else returns 0.
 
 =head2 sub _substCFG
 

@@ -2736,9 +2736,24 @@ sub _setupCallbacks {
         if ((scalar(@sel) == 1) && (! $is_group)) {
             $$self{_EDIT}->show($sel[0]);
         } elsif ((scalar(@sel) > 1) || ((scalar(@sel) == 1) && $is_group)) {
-            my ($list, $all) = $self->_bulkEdit(sprintf(_t('%s (v%s) : Bulk Edit'), $APPNAME, $APPVERSION), sprintf(_t("Bulk Editing <b>%d</b> nodes.\nSelect and change the values you want to modify in the list below.\n<b>Only those checked will be affected.</b>\nFor Regular Expressions, <b>Match pattern</b> will substituted with <b>New value</b>,\nmuch like Perl's: <b>s/<span foreground=\"#E60023\">Match pattern</span>/<span foreground=\"#04C100\">New value</span>/g</b>"), scalar(@sel)), $is_group);
+            my ($list, $all, $cond) = $self->_bulkEdit(sprintf(_t('%s (v%s) : Bulk Edit'), $APPNAME, $APPVERSION), sprintf(_t("Bulk Editing <b>%d</b> nodes.\nSelect and change the values you want to modify in the list below.\n<b>Only those checked will be affected.</b>\nFor Regular Expressions, <b>Match pattern</b> will substituted with <b>New value</b>,\nmuch like Perl's: <b>s/<span foreground=\"#E60023\">Match pattern</span>/<span foreground=\"#04C100\">New value</span>/g</b>"), scalar(@sel)), $is_group, 0, 1);
             if (!defined $list) {
                 return 1;
+            }
+            # F5: when a condition is set, filter the affected connections
+            # BEFORE any crypto runs - the condition matches plaintext only,
+            # and connections it excludes must not be decrypted at all.
+            my @affected = $self->_bulkListAffectedEnvs(\@sel, $all);
+            if ($cond && @affected) {
+                # F5 review: an empty expansion (e.g. an empty group) stays a
+                # silent no-op like the condition-less path - only a non-empty
+                # set filtered down to zero earns the 'no match' message.
+                @affected = grep {
+                    _bulkConditionMatches($$self{_CFG}{'environments'}{$_}, $cond->{'field'}, $cond->{'value'})
+                } @affected;
+                if (!@affected) {
+                    return _wMessage($$self{_GUI}{main}, sprintf(_t("No connection matches the condition:\n\n\t<b>%s</b>\n\nNothing was changed."), __($cond->{'field'} . ' = ' . $cond->{'value'})));
+                }
             }
             # Lazy-crypt: _substCFG() works on raw field values, so when the
             # list touches encrypted fields (pass, passphrase, expect/send,
@@ -2747,16 +2762,10 @@ sub _setupCallbacks {
             # are cleared.  Idempotent; the save path re-encrypts the
             # unmarked plaintext via cipher_pending().
             if (_bulkListTouchesSecrets($list)) {
-                $self->_prepareBulkSecrets(\@sel, $list, $all);
+                $self->_prepareBulkSecrets(\@sel, $list, $all, \@affected);
             }
-            foreach my $parent_uuid (@sel) {
-                if ($$self{_CFG}{'environments'}{$parent_uuid}{'_is_group'} || $parent_uuid eq '__PAC__ROOT__') {
-                    foreach my $uuid ($$self{_GUI}{treeConnections}->_getChildren($parent_uuid, 0, $all)) {
-                        _substCFG($$self{_CFG}{'environments'}{$uuid}, $list);
-                    }
-                } else {
-                    _substCFG($$self{_CFG}{'environments'}{$parent_uuid}, $list);
-                }
+            foreach my $uuid (@affected) {
+                _substCFG($$self{_CFG}{'environments'}{$uuid}, $list);
             }
             $self->_setCFGChanged(1);
         }
@@ -6415,6 +6424,9 @@ sub _bulkEdit {
     my $label = shift // _t("Select and change the values you want to modify in the list below.\n<b>Only those checked will be affected.</b>\nFor Regular Expressions, <b>Match pattern</b> will be substituted with <b>New value</b>,\nmuch like Perl's: <b>s/Match pattern/New value/g</b>");
     my $groups = shift // 0;
     my $cipher = shift // 0;
+    # F5: offer the 'field = value' condition row.  The export phase passes
+    # 0 explicitly - exporting stays unconditional.
+    my $condition = shift // 0;
     my %list;
     my %w;
 
@@ -6742,6 +6754,27 @@ sub _bulkEdit {
         $w{gui}{cbCipher}->set_tooltip_text(_t("If checked, every passord-like and field marked as 'hide' (for example, under 'Expect' TAB) will be ciphered.\nThis may cause incompatibilities when importing from a server other than this."));
     }
 
+    # F5: optional 'field = value' condition.  When checked, only the
+    # connections whose field equals the value exactly (case-sensitive) are
+    # substituted; the caller filters the affected set before any crypto.
+    if ($condition) {
+        $w{gui}{hboxCond} = create_box('horizontal', 5);
+        $w{data}->get_content_area->pack_start($w{gui}{hboxCond}, 0, 1, 0);
+        $w{gui}{cbCond} = Gtk3::CheckButton->new(_t('Apply only to connections matching:'));
+        $w{gui}{hboxCond}->pack_start($w{gui}{cbCond}, 0, 1, 0);
+        $w{gui}{cbCond}->set('can_focus', 0);
+        $w{gui}{entryCond} = create_entry();
+        $w{gui}{hboxCond}->pack_start($w{gui}{entryCond}, 1, 1, 0);
+        $w{gui}{entryCond}->set_activates_default(1);
+        $w{gui}{entryCond}->set_tooltip_text(_t("Condition format: field = value (exact, case-sensitive match).\nExample:  user = Simper\nSecret fields (pass, passphrase, EXPECT:expect, EXPECT:send) cannot be used in conditions."));
+        # F5 review: the entry follows the checkbox, so a typed condition can
+        # never be silently ignored while the box is unchecked.
+        $w{gui}{entryCond}->set_sensitive(0);
+        $w{gui}{cbCond}->signal_connect('toggled' => sub {
+            $w{gui}{entryCond}->set_sensitive($w{gui}{cbCond}->get_active());
+        });
+    }
+
     $w{data}->get_content_area->pack_start(create_separator(), 0, 1, 0);
 
     $w{data}->show_all();
@@ -6749,6 +6782,19 @@ sub _bulkEdit {
     if ($w{data}->run ne 'ok') {
         defined $w{data} and $w{data}->destroy();
         return undef;
+    }
+
+    # F5: validate the condition once OK is pressed; a typo closes the dialog
+    # and aborts instead of silently widening the edit to every selected
+    # connection.
+    my $cond;
+    if ($condition && $w{gui}{cbCond}->get_active()) {
+        $cond = _parseBulkCondition($w{gui}{entryCond}->get_chars(0, -1));
+        if (!defined $cond) {
+            $w{data}->destroy();
+            _wMessage($$self{_GUI}{main}, _t("The condition is not valid.\nUse the format: field = value (for example: user = Simper).\nSecret fields (pass, passphrase, EXPECT:expect, EXPECT:send) cannot be used in conditions."));
+            return undef;
+        }
     }
 
     # Get the GUI data
@@ -6764,7 +6810,7 @@ sub _bulkEdit {
     $list{'__delete_hidden_fields__'} = $w{gui}{cbDelHidden}->get_active();
 
     $w{data}->destroy();
-    return \%list, $w{gui}{rballlevel}->get_active(), $cipher ? $w{gui}{cbCipher}->get_active() : undef;
+    return \%list, $w{gui}{rballlevel}->get_active(), $cipher ? $w{gui}{cbCipher}->get_active() : undef, $cond;
 }
 
 # Lazy-crypt helper: does a _bulkEdit() list carry a change that touches
@@ -6817,10 +6863,16 @@ sub _bulkListAffectedEnvs {
 # Idempotent; the save path re-encrypts the unmarked plaintext via
 # cipher_pending().
 sub _prepareBulkSecrets {
-    my ($self, $sel, $list, $all) = @_;
+    my ($self, $sel, $list, $all, $affected) = @_;
     my $cfg = $$self{_CFG};
 
-    foreach my $uuid ($self->_bulkListAffectedEnvs($sel, $all)) {
+    # $affected: an explicit list of env UUIDs (F5: the condition-filtered
+    # set).  When absent, the selection is expanded as usual.
+    my @targets = (defined $affected && ref $affected eq 'ARRAY')
+        ? @$affected
+        : $self->_bulkListAffectedEnvs($sel, $all);
+
+    foreach my $uuid (@targets) {
         my $env = $cfg->{'environments'}{$uuid};
         next unless ref $env eq 'HASH';
 
