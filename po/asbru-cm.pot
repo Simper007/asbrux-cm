@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-28 19:30+0500\n"
+"POT-Creation-Date: 2026-12-28 22:35+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -34,7 +34,7 @@ msgid "Cluster Administration : %s (v%s)"
 msgstr ""
 
 #: lib/PACCluster.pm:158 lib/PACCluster.pm:416 lib/PACMain.pm:1093
-#: lib/PACMain.pm:2026 lib/PACMain.pm:4990 lib/PACMain.pm:6364
+#: lib/PACMain.pm:2026 lib/PACMain.pm:5004 lib/PACMain.pm:6378
 msgid "My Connections"
 msgstr ""
 
@@ -176,7 +176,7 @@ msgid ""
 msgstr ""
 
 #: lib/PACCluster.pm:793 lib/PACCluster.pm:822 lib/PACCluster.pm:1012
-#: lib/PACMain.pm:3580 lib/PACMain.pm:3949 lib/PACTerminal.pm:2419
+#: lib/PACMain.pm:3580 lib/PACMain.pm:3963 lib/PACTerminal.pm:2419
 #: lib/PACTerminal.pm:3570
 msgid "Enter a name for the <b>New Cluster</b>"
 msgstr ""
@@ -235,7 +235,7 @@ msgstr ""
 msgid "%s (v%s) : Auto Cluster matching"
 msgstr ""
 
-#: lib/PACCluster.pm:1363 lib/PACKeePass.pm:420 lib/PACMain.pm:6440
+#: lib/PACCluster.pm:1363 lib/PACKeePass.pm:420 lib/PACMain.pm:6454
 #: lib/PACScreenshots.pm:313 lib/PACTerminal.pm:3970 lib/PACTerminal.pm:4419
 #: lib/PACUtils.pm:2476 lib/PACUtils.pm:2586 lib/PACUtils.pm:2814
 #: lib/PACUtils.pm:4287
@@ -264,117 +264,121 @@ msgstr ""
 msgid "Unclustered"
 msgstr ""
 
-#: lib/PACConfig.pm:141
+#: lib/PACConfig.pm:143
 #, perl-format
 msgid "Default Global Options : %s (v%s)"
 msgstr ""
 
-#: lib/PACConfig.pm:163 lib/PACMain.pm:1467
+#: lib/PACConfig.pm:165 lib/PACMain.pm:1467
 msgid "Preferences"
 msgstr ""
 
-#: lib/PACConfig.pm:172
+#: lib/PACConfig.pm:174
 msgid "_Reset to DEFAULT values"
 msgstr ""
 
-#: lib/PACConfig.pm:290
+#: lib/PACConfig.pm:292
 msgid "Set..."
 msgstr ""
 
-#: lib/PACConfig.pm:292
+#: lib/PACConfig.pm:294
 msgid "Export config..."
 msgstr ""
 
-#: lib/PACConfig.pm:308 lib/PACEdit.pm:234 lib/PACEdit.pm:237
+#: lib/PACConfig.pm:296
+msgid "Import sessions..."
+msgstr ""
+
+#: lib/PACConfig.pm:312 lib/PACEdit.pm:234 lib/PACEdit.pm:237
 #: lib/PACScreenshots.pm:382
 msgid "Show _hidden files"
 msgstr ""
 
-#: lib/PACConfig.pm:323
+#: lib/PACConfig.pm:327
 msgid ""
 "Tray icon not available, install an extension for tray functionality, <a "
 "href='https://docs.asbru-cm.net/Manual/Preferences/SytemTrayExtensions/'>see "
 "online help for more details</a>."
 msgstr ""
 
-#: lib/PACConfig.pm:435
+#: lib/PACConfig.pm:439
 msgid "Settings as yml"
 msgstr ""
 
-#: lib/PACConfig.pm:437
+#: lib/PACConfig.pm:441
 msgid "Anonymized Data for DEBUG"
 msgstr ""
 
-#: lib/PACConfig.pm:462
+#: lib/PACConfig.pm:474
 msgid "AsbruX GUI Password Removal"
 msgstr ""
 
-#: lib/PACConfig.pm:462
+#: lib/PACConfig.pm:474
 msgid "Enter current AsbruX GUI Password to remove protection..."
 msgstr ""
 
-#: lib/PACConfig.pm:467 lib/PACMain.pm:551 lib/PACMain.pm:3156
+#: lib/PACConfig.pm:479 lib/PACMain.pm:551 lib/PACMain.pm:3156
 msgid "ERROR: Wrong password!!"
 msgstr ""
 
-#: lib/PACConfig.pm:489 lib/PACEdit.pm:733
+#: lib/PACConfig.pm:501 lib/PACEdit.pm:733
 msgid "Interactive Password input"
 msgstr ""
 
-#: lib/PACConfig.pm:510 lib/PACEdit.pm:643 lib/PACEdit.pm:749
+#: lib/PACConfig.pm:522 lib/PACEdit.pm:643 lib/PACEdit.pm:749
 #: lib/PACTerminal.pm:2627 lib/edit/PACExpectEntry.pm:674
 #: lib/edit/PACExpectEntry.pm:752 lib/edit/PACPrePostEntry.pm:285
 msgid "User variables..."
 msgstr ""
 
-#: lib/PACConfig.pm:526 lib/PACEdit.pm:661 lib/PACEdit.pm:767
-#: lib/PACMain.pm:6559 lib/PACMain.pm:6686 lib/PACPCC.pm:609
+#: lib/PACConfig.pm:538 lib/PACEdit.pm:661 lib/PACEdit.pm:767
+#: lib/PACMain.pm:6573 lib/PACMain.pm:6700 lib/PACPCC.pm:609
 #: lib/PACScripts.pm:929 lib/PACTerminal.pm:2648 lib/edit/PACExecEntry.pm:437
 #: lib/edit/PACExpectEntry.pm:689 lib/edit/PACExpectEntry.pm:767
 #: lib/edit/PACPrePostEntry.pm:300
 msgid "Global variables..."
 msgstr ""
 
-#: lib/PACConfig.pm:546 lib/PACEdit.pm:681 lib/PACEdit.pm:784
-#: lib/PACMain.pm:6579 lib/PACMain.pm:6705 lib/PACPCC.pm:631
+#: lib/PACConfig.pm:558 lib/PACEdit.pm:681 lib/PACEdit.pm:784
+#: lib/PACMain.pm:6593 lib/PACMain.pm:6719 lib/PACPCC.pm:631
 #: lib/PACScripts.pm:952 lib/PACTerminal.pm:2673 lib/edit/PACExecEntry.pm:455
 #: lib/edit/PACExpectEntry.pm:783 lib/edit/PACPrePostEntry.pm:316
 msgid "Environment variables..."
 msgstr ""
 
-#: lib/PACConfig.pm:552 lib/PACEdit.pm:790 lib/edit/PACExpectEntry.pm:789
+#: lib/PACConfig.pm:564 lib/PACEdit.pm:790 lib/edit/PACExpectEntry.pm:789
 msgid "Interactive user input"
 msgstr ""
 
-#: lib/PACConfig.pm:553 lib/PACEdit.pm:791 lib/edit/PACExpectEntry.pm:790
+#: lib/PACConfig.pm:565 lib/PACEdit.pm:791 lib/edit/PACExpectEntry.pm:790
 msgid ""
 "User will be prompted to provide a value with a text box (free data type)"
 msgstr ""
 
-#: lib/PACConfig.pm:563 lib/PACEdit.pm:801 lib/PACMain.pm:6593
-#: lib/PACMain.pm:6721 lib/PACPCC.pm:645 lib/PACScripts.pm:966
+#: lib/PACConfig.pm:575 lib/PACEdit.pm:801 lib/PACMain.pm:6607
+#: lib/PACMain.pm:6735 lib/PACPCC.pm:645 lib/PACScripts.pm:966
 #: lib/edit/PACExecEntry.pm:471 lib/edit/PACExpectEntry.pm:801
 msgid "Interactive user choose from list"
 msgstr ""
 
-#: lib/PACConfig.pm:564 lib/PACEdit.pm:802 lib/PACMain.pm:6594
-#: lib/PACMain.pm:6722 lib/PACPCC.pm:646 lib/edit/PACExecEntry.pm:472
+#: lib/PACConfig.pm:576 lib/PACEdit.pm:802 lib/PACMain.pm:6608
+#: lib/PACMain.pm:6736 lib/PACPCC.pm:646 lib/edit/PACExecEntry.pm:472
 #: lib/edit/PACExpectEntry.pm:802
 msgid ""
 "User will be prompted to choose a value form a user defined list separated "
 "with \"|\" (pipes without quotes)"
 msgstr ""
 
-#: lib/PACConfig.pm:574 lib/PACEdit.pm:687 lib/PACEdit.pm:812
-#: lib/PACMain.pm:6603 lib/PACMain.pm:6732 lib/PACPCC.pm:653
+#: lib/PACConfig.pm:586 lib/PACEdit.pm:687 lib/PACEdit.pm:812
+#: lib/PACMain.pm:6617 lib/PACMain.pm:6746 lib/PACPCC.pm:653
 #: lib/PACScripts.pm:974 lib/edit/PACExecEntry.pm:482
 #: lib/edit/PACExpectEntry.pm:696 lib/edit/PACExpectEntry.pm:813
 #: lib/edit/PACPrePostEntry.pm:322
 msgid "Use a command output as value"
 msgstr ""
 
-#: lib/PACConfig.pm:575 lib/PACEdit.pm:688 lib/PACEdit.pm:813
-#: lib/PACMain.pm:6604 lib/PACMain.pm:6733 lib/PACPCC.pm:654
+#: lib/PACConfig.pm:587 lib/PACEdit.pm:688 lib/PACEdit.pm:813
+#: lib/PACMain.pm:6618 lib/PACMain.pm:6747 lib/PACPCC.pm:654
 #: lib/PACScripts.pm:975 lib/edit/PACExecEntry.pm:483
 #: lib/edit/PACExpectEntry.pm:697 lib/edit/PACExpectEntry.pm:814
 #: lib/edit/PACPrePostEntry.pm:323
@@ -383,7 +387,7 @@ msgid ""
 "and STDERR) will be used to replace this value"
 msgstr ""
 
-#: lib/PACConfig.pm:759
+#: lib/PACConfig.pm:771
 msgid ""
 "You are about to create a file containing an anonymized version of your "
 "settings.\n"
@@ -399,17 +403,18 @@ msgid ""
 "<b>Do you wish to continue?</b>"
 msgstr ""
 
-#: lib/PACConfig.pm:761
+#: lib/PACConfig.pm:773
 msgid "Export process has been canceled."
 msgstr ""
 
-#: lib/PACConfig.pm:769
+#: lib/PACConfig.pm:781
 #, perl-format
 msgid "%s (v.%s) Choose file to Export configuration as '%s'"
 msgstr ""
 
-#: lib/PACConfig.pm:772 lib/PACKeePass.pm:415 lib/PACMain.pm:6205
-#: lib/PACMain.pm:6323 lib/PACMain.pm:6444 lib/PACPCC.pm:761 lib/PACPCC.pm:814
+#: lib/PACConfig.pm:784 lib/PACConfig.pm:961 lib/PACConfig.pm:1045
+#: lib/PACKeePass.pm:415 lib/PACMain.pm:6219 lib/PACMain.pm:6337
+#: lib/PACMain.pm:6458 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
 #: lib/PACTerminal.pm:4415 lib/PACUtils.pm:2476 lib/PACUtils.pm:2586
 #: lib/PACUtils.pm:3027 lib/PACUtils.pm:4287 lib/PACWayland.pm:239
@@ -417,22 +422,22 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: lib/PACConfig.pm:773 lib/PACMain.pm:6204
+#: lib/PACConfig.pm:785 lib/PACMain.pm:6218
 msgid "Export"
 msgstr ""
 
-#: lib/PACConfig.pm:786
+#: lib/PACConfig.pm:798
 #, perl-format
 msgid "Please, wait while file '%s' is being created..."
 msgstr ""
 
-#: lib/PACConfig.pm:863
+#: lib/PACConfig.pm:875
 msgid ""
 "ERROR: Could not encrypt all secrets - configuration has not been exported. "
 "Please try again."
 msgstr ""
 
-#: lib/PACConfig.pm:868
+#: lib/PACConfig.pm:880
 #, perl-format
 msgid ""
 "ERROR: Could not save AsbruX Config file '%s':\n"
@@ -440,7 +445,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACConfig.pm:879
+#: lib/PACConfig.pm:891
 #, perl-format
 msgid ""
 "'%s' file succesfully saved to:\n"
@@ -448,77 +453,187 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACConfig.pm:1075
+#: lib/PACConfig.pm:934
+msgid "Imported from Putty"
+msgstr ""
+
+#: lib/PACConfig.pm:935
+msgid "Imported from SuperPutty"
+msgstr ""
+
+#: lib/PACConfig.pm:936
+msgid "Imported from Remmina"
+msgstr ""
+
+#: lib/PACConfig.pm:937
+msgid "Imported sessions"
+msgstr ""
+
+#: lib/PACConfig.pm:950
+msgid ""
+"Cannot import into the selected node:\n"
+"the target must be a group (protected groups cannot receive imports)."
+msgstr ""
+
+#: lib/PACConfig.pm:957
+msgid ""
+"Choose a PuTTY .reg, SuperPutty .xml or Remmina .remmina file, or a folder "
+"with .remmina files"
+msgstr ""
+
+#: lib/PACConfig.pm:960 lib/PACConfig.pm:1046 lib/PACMain.pm:6336
+msgid "Import"
+msgstr ""
+
+#: lib/PACConfig.pm:965
+msgid "Supported exports"
+msgstr ""
+
+#: lib/PACConfig.pm:966
+msgid "PuTTY registry export"
+msgstr ""
+
+#: lib/PACConfig.pm:967
+msgid "SuperPutty sessions file"
+msgstr ""
+
+#: lib/PACConfig.pm:968
+msgid "Remmina profile files"
+msgstr ""
+
+#: lib/PACConfig.pm:986
+#, perl-format
+msgid "File <b>%s</b> is not a recognized PuTTY / SuperPutty / Remmina export."
+msgstr ""
+
+#: lib/PACConfig.pm:1003
+#, perl-format
+msgid "Import from %s"
+msgstr ""
+
+#: lib/PACConfig.pm:1019
+#, perl-format
+msgid ""
+"Source: <b>%s</b>\n"
+"\n"
+"Sessions to import: <b>%d</b>\n"
+"Entries skipped: <b>%d</b>\n"
+"Passwords not imported: <b>%d</b>"
+msgstr ""
+
+#: lib/PACConfig.pm:1035 lib/PACConfig.pm:1073 lib/PACConfig.pm:1252
+#, perl-format
+msgid "...and %d more warning(s)."
+msgstr ""
+
+#: lib/PACConfig.pm:1041
+msgid "Also import the proxy passwords (ProxyPassword)"
+msgstr ""
+
+#: lib/PACConfig.pm:1067
+#, perl-format
+msgid "No importable sessions found in <b>%s</b>."
+msgstr ""
+
+#: lib/PACConfig.pm:1113 lib/PACMain.pm:2048 lib/PACUtils.pm:3095
+#: lib/PACUtils.pm:3099 lib/PACUtils.pm:3396
+#, perl-format
+msgid "Connection group '%s'"
+msgstr ""
+
+#: lib/PACConfig.pm:1144
+msgid "Import failed: the main window is not available."
+msgstr ""
+
+#: lib/PACConfig.pm:1197 lib/PACMain.pm:2484 lib/PACUtils.pm:3094
+#: lib/PACUtils.pm:3097 lib/PACUtils.pm:3388 lib/PACUtils.pm:3395
+#, perl-format
+msgid "Connection with '%s'"
+msgstr ""
+
+#: lib/PACConfig.pm:1246
+#, perl-format
+msgid ""
+"Import finished:\n"
+"<b>%d</b> session(s) added to group <b>%s</b>."
+msgstr ""
+
+#: lib/PACConfig.pm:1255
+#, perl-format
+msgid "%d password(s) were NOT imported."
+msgstr ""
+
+#: lib/PACConfig.pm:1446
 msgid "Traditional"
 msgstr ""
 
-#: lib/PACConfig.pm:1076
+#: lib/PACConfig.pm:1447
 msgid "Compact"
 msgstr ""
 
-#: lib/PACConfig.pm:1086
+#: lib/PACConfig.pm:1457
 msgid "Language:"
 msgstr ""
 
-#: lib/PACConfig.pm:1091
+#: lib/PACConfig.pm:1462
 msgid "System (automatic)"
 msgstr ""
 
-#: lib/PACConfig.pm:1095
+#: lib/PACConfig.pm:1466
 msgid "Interface language. Takes effect after restart."
 msgstr ""
 
-#: lib/PACConfig.pm:1233
+#: lib/PACConfig.pm:1604
 msgid "Force internal icon files (override system icons)"
 msgstr ""
 
-#: lib/PACConfig.pm:1266 lib/PACConfig.pm:1334
+#: lib/PACConfig.pm:1637 lib/PACConfig.pm:1705
 msgid "No system icon themes found in ~/.local/share/icons or /usr/share/icons"
 msgstr ""
 
-#: lib/PACConfig.pm:1301
+#: lib/PACConfig.pm:1672
 msgid "Preview"
 msgstr ""
 
-#: lib/PACConfig.pm:1303
+#: lib/PACConfig.pm:1674
 msgid "Preview & apply the selected system icon theme now"
 msgstr ""
 
-#: lib/PACConfig.pm:1304
+#: lib/PACConfig.pm:1675
 msgid ""
 "List of detected system icon themes (from ~/.local/share/icons, /usr/share/"
 "icons)"
 msgstr ""
 
-#: lib/PACConfig.pm:1314
+#: lib/PACConfig.pm:1685
 msgid "Select a theme first."
 msgstr ""
 
-#: lib/PACConfig.pm:1314
+#: lib/PACConfig.pm:1685
 #, perl-format
 msgid "Theme '%s' not found."
 msgstr ""
 
-#: lib/PACConfig.pm:1319
+#: lib/PACConfig.pm:1690
 msgid "Refresh"
 msgstr ""
 
-#: lib/PACConfig.pm:1321
+#: lib/PACConfig.pm:1692
 msgid "Re-scan system icon themes (clears 60s cache)"
 msgstr ""
 
-#: lib/PACConfig.pm:1692
+#: lib/PACConfig.pm:2063
 #, perl-format
 msgid "Icon theme '%s' not found (will fall back)."
 msgstr ""
 
-#: lib/PACConfig.pm:1862
+#: lib/PACConfig.pm:2233
 msgid ""
 "<span foreground=\"steelblue\" size=\"small\">Some icons may require restart "
 "to fully update.</span>"
 msgstr ""
 
-#: lib/PACConfig.pm:2275
+#: lib/PACConfig.pm:2646
 msgid "Initializing..."
 msgstr ""
 
@@ -847,19 +962,19 @@ msgstr ""
 msgid "Collapse tree completely"
 msgstr ""
 
-#: lib/PACKeyBindings.pm:557 lib/PACMain.pm:3861
+#: lib/PACKeyBindings.pm:557 lib/PACMain.pm:3875
 msgid "Clone connection"
 msgstr ""
 
-#: lib/PACKeyBindings.pm:558 lib/PACMain.pm:3871
+#: lib/PACKeyBindings.pm:558 lib/PACMain.pm:3885
 msgid "Copy node"
 msgstr ""
 
-#: lib/PACKeyBindings.pm:559 lib/PACMain.pm:3883
+#: lib/PACKeyBindings.pm:559 lib/PACMain.pm:3897
 msgid "Cut node"
 msgstr ""
 
-#: lib/PACKeyBindings.pm:560 lib/PACMain.pm:3892
+#: lib/PACKeyBindings.pm:560 lib/PACMain.pm:3906
 msgid "Paste node"
 msgstr ""
 
@@ -1250,7 +1365,7 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: lib/PACMain.pm:1481 lib/PACMain.pm:6949
+#: lib/PACMain.pm:1481 lib/PACMain.pm:6963
 msgid ""
 "Save the latest configuration changes, see also the \"Automatically save "
 "every configuration change\" field under \"Preferences\"->\"Main Options\""
@@ -1319,12 +1434,6 @@ msgstr ""
 msgid "Enter a name for the new group under '%s'"
 msgstr ""
 
-#: lib/PACMain.pm:2048 lib/PACUtils.pm:3095 lib/PACUtils.pm:3099
-#: lib/PACUtils.pm:3396
-#, perl-format
-msgid "Connection group '%s'"
-msgstr ""
-
 #: lib/PACMain.pm:2077
 msgid ""
 "Cannot rename selection:\n"
@@ -1357,12 +1466,6 @@ msgstr ""
 msgid "Delete node <b>%s</b> and ALL of its contents?"
 msgstr ""
 
-#: lib/PACMain.pm:2484 lib/PACUtils.pm:3094 lib/PACUtils.pm:3097
-#: lib/PACUtils.pm:3388 lib/PACUtils.pm:3395
-#, perl-format
-msgid "Connection with '%s'"
-msgstr ""
-
 #: lib/PACMain.pm:2528
 msgid "Quick Connection"
 msgstr ""
@@ -1379,7 +1482,7 @@ msgid ""
 "There are <b>Protected</b> nodes selected"
 msgstr ""
 
-#: lib/PACMain.pm:2739 lib/PACMain.pm:6423
+#: lib/PACMain.pm:2739 lib/PACMain.pm:6437
 #, perl-format
 msgid "%s (v%s) : Bulk Edit"
 msgstr ""
@@ -1430,43 +1533,43 @@ msgstr ""
 msgid "Bulk edit some values of selected connection's"
 msgstr ""
 
-#: lib/PACMain.pm:3516 lib/PACMain.pm:3778
+#: lib/PACMain.pm:3516 lib/PACMain.pm:3792
 msgid "Enter a NEW value or close to keep this value..."
 msgstr ""
 
-#: lib/PACMain.pm:3529 lib/PACMain.pm:3791
+#: lib/PACMain.pm:3529 lib/PACMain.pm:3805
 msgid "Edit Local Variables"
 msgstr ""
 
-#: lib/PACMain.pm:3539 lib/PACMain.pm:3911
+#: lib/PACMain.pm:3539 lib/PACMain.pm:3925
 msgid "(can't, PROXY configured!!)"
 msgstr ""
 
-#: lib/PACMain.pm:3539 lib/PACMain.pm:3911
+#: lib/PACMain.pm:3539 lib/PACMain.pm:3925
 msgid "Wake On LAN..."
 msgstr ""
 
-#: lib/PACMain.pm:3550 lib/PACMain.pm:3921
+#: lib/PACMain.pm:3550 lib/PACMain.pm:3935
 #, perl-format
 msgid "%d instances"
 msgstr ""
 
-#: lib/PACMain.pm:3565 lib/PACMain.pm:3935 lib/PACUtils.pm:2276
+#: lib/PACMain.pm:3565 lib/PACMain.pm:3949 lib/PACUtils.pm:2276
 #: lib/PACUtils.pm:2361
 msgid "Start"
 msgstr ""
 
-#: lib/PACMain.pm:3576 lib/PACMain.pm:3945
+#: lib/PACMain.pm:3576 lib/PACMain.pm:3959
 msgid "Execute in New Cluster..."
 msgstr ""
 
-#: lib/PACMain.pm:3608 lib/PACMain.pm:3984 lib/PACTerminal.pm:2437
+#: lib/PACMain.pm:3608 lib/PACMain.pm:3998 lib/PACTerminal.pm:2437
 #: lib/PACTerminal.pm:3588
 #, perl-format
 msgid "%s (%d terminals connected)"
 msgstr ""
 
-#: lib/PACMain.pm:3626 lib/PACMain.pm:4009
+#: lib/PACMain.pm:3626 lib/PACMain.pm:4023
 msgid "Execute in existing Cluster"
 msgstr ""
 
@@ -1532,83 +1635,91 @@ msgstr ""
 msgid "Import connection(s) from a file"
 msgstr ""
 
-#: lib/PACMain.pm:3804
+#: lib/PACMain.pm:3775
+msgid "Import from PuTTY / SuperPutty / Remmina..."
+msgstr ""
+
+#: lib/PACMain.pm:3777
+msgid "Import sessions from PuTTY, SuperPutty or Remmina export files"
+msgstr ""
+
+#: lib/PACMain.pm:3818
 msgid "Start Group"
 msgstr ""
 
-#: lib/PACMain.pm:3807
+#: lib/PACMain.pm:3821
 msgid "Start all connections of this group"
 msgstr ""
 
-#: lib/PACMain.pm:3817
+#: lib/PACMain.pm:3831
 msgid "Add Connection"
 msgstr ""
 
-#: lib/PACMain.pm:3819
+#: lib/PACMain.pm:3833
 #, perl-format
 msgid "Create a new connection under '%s'"
 msgstr ""
 
-#: lib/PACMain.pm:3827
+#: lib/PACMain.pm:3841
 msgid "Add Group"
 msgstr ""
 
-#: lib/PACMain.pm:3829
+#: lib/PACMain.pm:3843
 #, perl-format
 msgid "Create a new group under '%s'"
 msgstr ""
 
-#: lib/PACMain.pm:3838
+#: lib/PACMain.pm:3852
 msgid "Rename Connection"
 msgstr ""
 
-#: lib/PACMain.pm:3838
+#: lib/PACMain.pm:3852
 msgid "Rename Group"
 msgstr ""
 
-#: lib/PACMain.pm:3848
+#: lib/PACMain.pm:3862
 msgid "Delete..."
 msgstr ""
 
-#: lib/PACMain.pm:4058 lib/PACMain.pm:4064 lib/PACMain.pm:4116
+#: lib/PACMain.pm:4072 lib/PACMain.pm:4078 lib/PACMain.pm:4130
 #: lib/PACTray.pm:243 lib/PACTrayCosmic.pm:536 lib/PACTrayCosmic.pm:731
 #: lib/PACTrayUnity.pm:190
 msgid "About"
 msgstr ""
 
-#: lib/PACMain.pm:4066 lib/PACMain.pm:4076
+#: lib/PACMain.pm:4080 lib/PACMain.pm:4090
 msgid "License"
 msgstr ""
 
-#: lib/PACMain.pm:4072 lib/PACMain.pm:4128
+#: lib/PACMain.pm:4086 lib/PACMain.pm:4142
 msgid "Website"
 msgstr ""
 
-#: lib/PACMain.pm:4078
+#: lib/PACMain.pm:4092
 msgid "Close"
 msgstr ""
 
-#: lib/PACMain.pm:4094 lib/PACMain.pm:4101
+#: lib/PACMain.pm:4108 lib/PACMain.pm:4115
 msgid "Copyright © 2026 Artem Naumov"
 msgstr ""
 
-#: lib/PACMain.pm:4095 lib/PACMain.pm:4102
+#: lib/PACMain.pm:4109 lib/PACMain.pm:4116
 msgid "Copyright © 2025 Anton Isaiev"
 msgstr ""
 
-#: lib/PACMain.pm:4096 lib/PACMain.pm:4103
+#: lib/PACMain.pm:4110 lib/PACMain.pm:4117
 msgid "Copyright © 2017-2022 Ásbrú Connection Manager team"
 msgstr ""
 
-#: lib/PACMain.pm:4097 lib/PACMain.pm:4104
+#: lib/PACMain.pm:4111 lib/PACMain.pm:4118
 msgid "Copyright © 2010-2016 David Torrejón Vaquerizas"
 msgstr ""
 
-#: lib/PACMain.pm:4100
+#: lib/PACMain.pm:4114
 msgid "AsbruX Connection Manager"
 msgstr ""
 
-#: lib/PACMain.pm:4105
+#: lib/PACMain.pm:4119
 msgid ""
 "This program is free software: you can redistribute it and/or modify\n"
 "it under the terms of the GNU General Public License as published by\n"
@@ -1616,7 +1727,7 @@ msgid ""
 "(at your option) any later version."
 msgstr ""
 
-#: lib/PACMain.pm:4106
+#: lib/PACMain.pm:4120
 msgid ""
 "This program is distributed in the hope that it will be useful,\n"
 "but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
@@ -1624,96 +1735,96 @@ msgid ""
 "GNU General Public License for more details."
 msgstr ""
 
-#: lib/PACMain.pm:4107
+#: lib/PACMain.pm:4121
 msgid ""
 "You should have received a copy of the GNU General Public License\n"
 "along with this program.  If not, see <http://www.gnu.org/licenses/>."
 msgstr ""
 
-#: lib/PACMain.pm:4108
+#: lib/PACMain.pm:4122
 msgid ""
 "Connection manager for Alt Linux 11.4 with KDE Plasma; GTK3, Wayland via "
 "XWayland"
 msgstr ""
 
-#: lib/PACMain.pm:4109
+#: lib/PACMain.pm:4123
 msgid "GitHub: https://github.com/Simper007/asbrux-cm"
 msgstr ""
 
-#: lib/PACMain.pm:4110
+#: lib/PACMain.pm:4124
 msgid "Features: KeePassXC integration, session recording, modern UI themes"
 msgstr ""
 
-#: lib/PACMain.pm:4181
+#: lib/PACMain.pm:4195
 #, perl-format
 msgid "Are you sure you want to start <b>%d</b> terminals from cluster '%s'?"
 msgstr ""
 
-#: lib/PACMain.pm:4184
+#: lib/PACMain.pm:4198
 #, perl-format
 msgid "Cluster <b>%s</b> contains no elements"
 msgstr ""
 
-#: lib/PACMain.pm:4221
+#: lib/PACMain.pm:4235
 #, perl-format
 msgid "Starting <b><big>%d</big></b> terminals..."
 msgstr ""
 
-#: lib/PACMain.pm:4229
+#: lib/PACMain.pm:4243
 #, perl-format
 msgid ""
 "ERROR: UUID <b>%s</b> does not exist in DDBB\n"
 "Not starting connection!"
 msgstr ""
 
-#: lib/PACMain.pm:4272
+#: lib/PACMain.pm:4286
 #, perl-format
 msgid ""
 "ERROR: Could not start terminal '%s':\n"
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:4387
+#: lib/PACMain.pm:4401
 #, perl-format
 msgid "Are you sure you want to <b>exit</b> %s ?"
 msgstr ""
 
-#: lib/PACMain.pm:4388
+#: lib/PACMain.pm:4402
 #, perl-format
 msgid "there are %d open terminals"
 msgstr ""
 
-#: lib/PACMain.pm:4388
+#: lib/PACMain.pm:4402
 #, perl-format
 msgid "there is %d open terminal"
 msgstr ""
 
-#: lib/PACMain.pm:4400
+#: lib/PACMain.pm:4414
 msgid ""
 "<b>Configuration has changed.</b>\n"
 "\n"
 "Save changes?"
 msgstr ""
 
-#: lib/PACMain.pm:4695
+#: lib/PACMain.pm:4709
 msgid "Saving configuration"
 msgstr ""
 
-#: lib/PACMain.pm:4696
+#: lib/PACMain.pm:4710
 msgid "Encrypting connection secrets..."
 msgstr ""
 
-#: lib/PACMain.pm:4697
+#: lib/PACMain.pm:4711
 msgid "<b>Saving configuration...</b>"
 msgstr ""
 
-#: lib/PACMain.pm:4729
+#: lib/PACMain.pm:4743
 msgid ""
 "ERROR: Could not encrypt all secrets - the configuration was NOT saved. "
 "Please try again."
 msgstr ""
 
-#: lib/PACMain.pm:4745
+#: lib/PACMain.pm:4759
 #, perl-format
 msgid ""
 "ERROR: Could not save config file '%s':\n"
@@ -1721,7 +1832,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:4754
+#: lib/PACMain.pm:4768
 #, perl-format
 msgid ""
 "ERROR: Could not save config file '%s':\n"
@@ -1731,17 +1842,17 @@ msgid ""
 "Local copy saved at '%s'"
 msgstr ""
 
-#: lib/PACMain.pm:4917
+#: lib/PACMain.pm:4931
 #, perl-format
 msgid "%s (v%s): Migrating config..."
 msgstr ""
 
-#: lib/PACMain.pm:4951
+#: lib/PACMain.pm:4965
 #, perl-format
 msgid "%s (v%s): Checking config..."
 msgstr ""
 
-#: lib/PACMain.pm:5260
+#: lib/PACMain.pm:5274
 #, perl-format
 msgid ""
 "\n"
@@ -1789,34 +1900,34 @@ msgid ""
 "Start exploring by expanding 'My Connections' in the tree! 🎯\n"
 msgstr ""
 
-#: lib/PACMain.pm:5307
+#: lib/PACMain.pm:5321
 msgid "Insert your comments for this connection here ..."
 msgstr ""
 
-#: lib/PACMain.pm:5358
+#: lib/PACMain.pm:5372
 msgid " Connections"
 msgstr ""
 
-#: lib/PACMain.pm:5741
+#: lib/PACMain.pm:5755
 msgid " Favourites"
 msgstr ""
 
-#: lib/PACMain.pm:5776
+#: lib/PACMain.pm:5790
 msgid " History"
 msgstr ""
 
-#: lib/PACMain.pm:5808
+#: lib/PACMain.pm:5822
 msgid " Clusters"
 msgstr ""
 
-#: lib/PACMain.pm:6020
+#: lib/PACMain.pm:6034
 msgid ""
 "Cannot cut selection.\n"
 "\n"
 "There are <b>protected</b> nodes selected."
 msgstr ""
 
-#: lib/PACMain.pm:6026
+#: lib/PACMain.pm:6040
 #, perl-format
 msgid ""
 "Cannot cut a protected folder:\n"
@@ -1824,7 +1935,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6034
+#: lib/PACMain.pm:6048
 #, perl-format
 msgid ""
 "Cannot cut from a protected folder:\n"
@@ -1832,7 +1943,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6074
+#: lib/PACMain.pm:6088
 #, perl-format
 msgid ""
 "Cannot paste into a protected folder:\n"
@@ -1840,7 +1951,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6179
+#: lib/PACMain.pm:6193
 #, perl-format
 msgid ""
 "Cannot duplicate into a protected folder:\n"
@@ -1848,39 +1959,39 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6179
+#: lib/PACMain.pm:6193
 msgid "Cannot duplicate the root folder."
 msgstr ""
 
-#: lib/PACMain.pm:6194
+#: lib/PACMain.pm:6208
 #, perl-format
 msgid "%s (v%s) Choose fields to skip during Export phase"
 msgstr ""
 
-#: lib/PACMain.pm:6194
+#: lib/PACMain.pm:6208
 msgid ""
 "Please, <b>check</b> the fields to be changed during the Export phase\n"
 "and put a new (may be empty) value for them.\n"
 "<b>Unchecked</b> elements will be exported with their original values."
 msgstr ""
 
-#: lib/PACMain.pm:6201
+#: lib/PACMain.pm:6215
 #, perl-format
 msgid "%s (v%s) Choose file to Export"
 msgstr ""
 
-#: lib/PACMain.pm:6220
+#: lib/PACMain.pm:6234
 #, perl-format
 msgid "Please, wait while file <b>%s</b> is being exported..."
 msgstr ""
 
-#: lib/PACMain.pm:6294
+#: lib/PACMain.pm:6308
 msgid ""
 "ERROR: Could not encrypt all secrets - nothing has been exported. Please try "
 "again."
 msgstr ""
 
-#: lib/PACMain.pm:6299
+#: lib/PACMain.pm:6313
 #, perl-format
 msgid ""
 "Connection(s) succesfully exported to:\n"
@@ -1888,7 +1999,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6304
+#: lib/PACMain.pm:6318
 #, perl-format
 msgid ""
 "ERROR: Could not export connection(s) to file <b>%s</b>:\n"
@@ -1896,21 +2007,17 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6319
+#: lib/PACMain.pm:6333
 #, perl-format
 msgid "%s (v%s) Choose a YAML file to Import"
 msgstr ""
 
-#: lib/PACMain.pm:6322
-msgid "Import"
-msgstr ""
-
-#: lib/PACMain.pm:6339
+#: lib/PACMain.pm:6353
 #, perl-format
 msgid "Please, wait while file <b>%s</b> is being imported..."
 msgstr ""
 
-#: lib/PACMain.pm:6347
+#: lib/PACMain.pm:6361
 #, perl-format
 msgid ""
 "ERROR: Could not import connection from file <b>%s</b>:\n"
@@ -1918,7 +2025,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6355
+#: lib/PACMain.pm:6369
 msgid ""
 "Selected config file is a <b>FULL</b> backup.\n"
 "Importing it will result in all current data being <b>substituted</b> by the "
@@ -1927,26 +2034,26 @@ msgid ""
 "Replace current configuration?"
 msgstr ""
 
-#: lib/PACMain.pm:6378
+#: lib/PACMain.pm:6392
 #, perl-format
 msgid ""
 "File <b>%s</b> succesfully imported.\n"
 " now <b>restarting</b>!"
 msgstr ""
 
-#: lib/PACMain.pm:6393
+#: lib/PACMain.pm:6407
 #, perl-format
 msgid "File <b>%s</b> does not look like a valid exported connection!"
 msgstr ""
 
-#: lib/PACMain.pm:6410
+#: lib/PACMain.pm:6424
 #, perl-format
 msgid ""
 "File <b>%s</b> succesfully imported:\n"
 "<b>%d</b> element(s) added"
 msgstr ""
 
-#: lib/PACMain.pm:6424
+#: lib/PACMain.pm:6438
 msgid ""
 "Select and change the values you want to modify in the list below.\n"
 "<b>Only those checked will be affected.</b>\n"
@@ -1955,68 +2062,68 @@ msgid ""
 "much like Perl's: <b>s/Match pattern/New value/g</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6477
+#: lib/PACMain.pm:6491
 msgid " There are <b>GROUP(S)</b> in the selection. Apply to: "
 msgstr ""
 
-#: lib/PACMain.pm:6484
+#: lib/PACMain.pm:6498
 msgid "1st level children"
 msgstr ""
 
-#: lib/PACMain.pm:6484
+#: lib/PACMain.pm:6498
 msgid "level affected"
 msgstr ""
 
-#: lib/PACMain.pm:6486
+#: lib/PACMain.pm:6500
 msgid "ALL sub-levels children"
 msgstr ""
 
-#: lib/PACMain.pm:6495
+#: lib/PACMain.pm:6509
 msgid " <b><span foreground=\"orange\">COMMON</span></b> entries: "
 msgstr ""
 
-#: lib/PACMain.pm:6507 lib/PACMain.pm:6632
+#: lib/PACMain.pm:6521 lib/PACMain.pm:6646
 #, perl-format
 msgid "Set '%s': "
 msgstr ""
 
-#: lib/PACMain.pm:6514 lib/PACMain.pm:6639
+#: lib/PACMain.pm:6528 lib/PACMain.pm:6653
 msgid "change "
 msgstr ""
 
-#: lib/PACMain.pm:6521 lib/PACMain.pm:6646
+#: lib/PACMain.pm:6535 lib/PACMain.pm:6660
 msgid " with "
 msgstr ""
 
-#: lib/PACMain.pm:6527 lib/PACMain.pm:6652
+#: lib/PACMain.pm:6541 lib/PACMain.pm:6666
 msgid "RegExp"
 msgstr ""
 
-#: lib/PACMain.pm:6584 lib/PACMain.pm:6711 lib/PACPCC.pm:638
+#: lib/PACMain.pm:6598 lib/PACMain.pm:6725 lib/PACPCC.pm:638
 #: lib/PACScripts.pm:959 lib/edit/PACExecEntry.pm:461
 msgid "Runtime substitution (<ASK:change_by_number>)"
 msgstr ""
 
-#: lib/PACMain.pm:6620
+#: lib/PACMain.pm:6634
 msgid " <b><span foreground=\"orange\">EXPECT</span></b> entries: "
 msgstr ""
 
-#: lib/PACMain.pm:6747
+#: lib/PACMain.pm:6761
 msgid "Remove strings checked 'Hide' from the 'Expect' configuration"
 msgstr ""
 
-#: lib/PACMain.pm:6749
+#: lib/PACMain.pm:6763
 msgid ""
 "If checked, every field marked as 'hide' (for example, under 'Expect' TAB) "
 "will be erased.\n"
 "This overrides any value set for both 'pass' and 'passphrase'"
 msgstr ""
 
-#: lib/PACMain.pm:6752
+#: lib/PACMain.pm:6766
 msgid "Cipher secure strings"
 msgstr ""
 
-#: lib/PACMain.pm:6754
+#: lib/PACMain.pm:6768
 msgid ""
 "If checked, every passord-like and field marked as 'hide' (for example, "
 "under 'Expect' TAB) will be ciphered.\n"
@@ -2024,11 +2131,11 @@ msgid ""
 "this."
 msgstr ""
 
-#: lib/PACMain.pm:6763
+#: lib/PACMain.pm:6777
 msgid "Apply only to connections matching:"
 msgstr ""
 
-#: lib/PACMain.pm:6769
+#: lib/PACMain.pm:6783
 msgid ""
 "Condition format: field = value (exact, case-sensitive match).\n"
 "Example:  user = Simper\n"
@@ -2036,7 +2143,7 @@ msgid ""
 "in conditions."
 msgstr ""
 
-#: lib/PACMain.pm:6795
+#: lib/PACMain.pm:6809
 msgid ""
 "The condition is not valid.\n"
 "Use the format: field = value (for example: user = Simper).\n"
@@ -2044,21 +2151,21 @@ msgid ""
 "in conditions."
 msgstr ""
 
-#: lib/PACMain.pm:6940
+#: lib/PACMain.pm:6954
 msgid "READ ONLY INSTANCE"
 msgstr ""
 
-#: lib/PACMain.pm:6943
+#: lib/PACMain.pm:6957
 msgid "Auto saving ACTIVE"
 msgstr ""
 
-#: lib/PACMain.pm:6944
+#: lib/PACMain.pm:6958
 msgid ""
 "Every configuration change will be saved automatically.  You can disable "
 "this feature in Preferences > Main Options."
 msgstr ""
 
-#: lib/PACMain.pm:6948
+#: lib/PACMain.pm:6962
 msgid "_Save"
 msgstr ""
 
@@ -5848,7 +5955,7 @@ msgstr ""
 msgid "label"
 msgstr ""
 
-#: res/asbru.glade:3281 res/asbru.glade:9687
+#: res/asbru.glade:3281 res/asbru.glade:9702
 msgid "Save current config"
 msgstr ""
 

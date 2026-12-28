@@ -110,8 +110,16 @@ my $doimport = extract_sub($config, '_doImport');
 ok(defined $doimport, '_doImport body extracted');
 like($doimport, qr/_parseImportFile\(\$path, \$format, \$include_proxy_pass\)/,
     'the import re-parses with the confirmed options');
-# Container group name: translated base + sibling-unique suffix.
-like($doimport, qr/_t\(\$IMPORT_GROUP_BASE\{\$format\}/, 'the container group name is translated');
+# Container group name: translated base + sibling-unique suffix.  The base
+# names are direct _t() literals in a helper (not a hash lookup) so that
+# xgettext extracts them into the catalog.
+like($doimport, qr/_importGroupBaseName\(\$format\)/, 'the container group name goes through the base-name helper');
+my $basename = extract_sub($config, '_importGroupBaseName');
+ok(defined $basename, '_importGroupBaseName body extracted');
+like($basename, qr/_t\('Imported from Putty'\)/, 'the PuTTY container name is a translatable literal');
+like($basename, qr/_t\('Imported from SuperPutty'\)/, 'the SuperPutty container name is a translatable literal');
+like($basename, qr/_t\('Imported from Remmina'\)/, 'the Remmina container name is a translatable literal');
+like($basename, qr/_t\('Imported sessions'\)/, 'the fallback container name is a translatable literal');
 like($doimport, qr/PACImport::resolve_group_name\(\$\$self\{_CFG\}, \$parent_uuid, \$base_name\)/,
     'the container group name is sibling-unique');
 like($doimport, qr/PACImport::resolve_group_name\(\$\$self\{_CFG\}, \$parent, \$folders\[\$i\]\)/,

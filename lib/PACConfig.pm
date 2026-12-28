@@ -926,13 +926,16 @@ my %IMPORT_FORMAT_LABEL = (
     'remmina_ini'    => 'Remmina (*.remmina)',
 );
 
-# Format key -> container group base name (owner decision OQ-4).
-# Translated at use time with _t(); resolve_group_name() may append " (N)".
-my %IMPORT_GROUP_BASE = (
-    'putty_reg'      => 'Imported from Putty',
-    'superputty_xml' => 'Imported from SuperPutty',
-    'remmina_ini'    => 'Imported from Remmina',
-);
+# Container group base name (owner decision OQ-4).  Direct _t() literals in
+# branches (not a hash lookup) so xgettext extracts them; translated at use
+# time, resolve_group_name() may append " (N)".
+sub _importGroupBaseName {
+    my ($format) = @_;
+    return _t('Imported from Putty')      if $format eq 'putty_reg';
+    return _t('Imported from SuperPutty') if $format eq 'superputty_xml';
+    return _t('Imported from Remmina')    if $format eq 'remmina_ini';
+    return _t('Imported sessions');
+}
 
 sub _importWizard {
     my $self = shift;
@@ -1150,7 +1153,7 @@ sub _doImport {
     my $uuid_gen = Data::UUID->new();
 
     # --- container group ------------------------------------------------------
-    my $base_name = _t($IMPORT_GROUP_BASE{$format} // 'Imported sessions');
+    my $base_name = _importGroupBaseName($format);
     my $container_name = PACImport::resolve_group_name($$self{_CFG}, $parent_uuid, $base_name);
     my $container_uuid = lc($uuid_gen->create_str());
     _addImportGroup($self, $container_uuid, $parent_uuid, $container_name, $group_icon);
