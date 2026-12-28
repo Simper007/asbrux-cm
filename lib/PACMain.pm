@@ -3764,6 +3764,20 @@ sub _treeConnections_menu {
         sensitive =>  (scalar(@sel) == 1) && ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__'),
         code => sub { $self->__importNodes }
     });
+    # F6: Import from foreign session managers (PuTTY / SuperPutty / Remmina).
+    # Delegates to the PACConfig wizard; the container group lands under the
+    # selected group (or the selected connection's parent group).  Protected
+    # targets are refused inside the wizard itself.
+    my $ext_import_parent = ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__')
+        ? $sel[0]
+        : ($$self{_CFG}{'environments'}{$sel[0]}{'parent'} // '__PAC__ROOT__');
+    push(@tree_menu_items, {
+        label => _t('Import from PuTTY / SuperPutty / Remmina...'),
+    logical_icon => 'open', stockicon => 'gtk-open',
+        tooltip => _t('Import sessions from PuTTY, SuperPutty or Remmina export files'),
+        sensitive => 1,
+        code => sub { $PACMain::FUNCS{_CONFIG}->_importWizard($ext_import_parent); }
+    });
     # Quick Edit variables
     my @var_submenu;
     my $i = 0;

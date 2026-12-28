@@ -42,6 +42,8 @@ use Storable qw(dclone);
 # use Glib::IO; # GSettings - commented out as not available on all systems
 use PACCryptoCompat;
 use PACCryptStore;  # Lazy-crypt store: mark/decrypt/cipher secret fields on demand
+use PACImport;  # F6: headless import parsers (PuTTY / SuperPutty / Remmina)
+use Data::UUID;
 use Time::HiRes ();  # ms-precision stamps for the exporter DIAG
 
 # GTK
@@ -290,6 +292,8 @@ sub _initGUI {
     _($self, 'btnCfgSetGUIPassword')->set_label(_t('Set...'));
     _($self, 'btnExportYAML')->set_image(Gtk3::Image->new_from_icon_name('document-save-as', 'button'));
     _($self, 'btnExportYAML')->set_label(_t('Export config...'));
+    _($self, 'btnImportExternal')->set_image(Gtk3::Image->new_from_icon_name('document-open', 'button'));
+    _($self, 'btnImportExternal')->set_label(_t('Import sessions...'));
     _($self, 'alignShellOpts')->add(($$self{_SHELL} = PACTermOpts->new())->{container});
     _($self, 'alignGlobalVar')->add(($$self{_VARIABLES} = PACGlobalVarEntry->new())->{container});
     _($self, 'alignCmdRemote')->add(($$self{_CMD_REMOTE} = PACExecEntry->new(undef, undef, 'remote'))->{container});
@@ -436,6 +440,14 @@ sub _setupCallbacks {
         #push(@type, {label => _t('as Perl Data'), code => sub {$self->_exporter('perl');} });
         push(@type, {label => _t('Anonymized Data for DEBUG'), code => sub {$self->_exporter('debug');} });
         _wPopUpMenu(\@type, $event, 1);
+        return 1;
+    });
+
+    # F6: Capture 'import from PuTTY/SuperPutty/Remmina' button clicked.
+    # The wizard imports under the root; the tree context menu (PACMain)
+    # delegates here with the selected group as parent.
+    _($self, 'btnImportExternal')->signal_connect('clicked' => sub {
+        $self->_importWizard();
         return 1;
     });
 
@@ -886,6 +898,362 @@ sub _exporter {
     ) if $ENV{ASBRU_CRYPT_PROFILE};
 
     return $file;
+}
+
+###############################################################################
+# F6: External import wizard (PuTTY .reg / SuperPutty Sessions.XML / Remmina)
+#
+# Entry points:
+#   - the 'btnImportExternal' footer button (imports under __PAC__ROOT__)
+#   - the tree context menu: PACMain delegates here via $PACMain::FUNCS{_CONFIG}
+#     and passes the selected group as the parent.
+# The parsing itself lives in PACImport (headless, never dies); this code only
+# runs the dialogs and turns raw records into environment records.
+#
+# Secrets policy (owner decisions OQ-2/OQ-5, TODO.md):
+#   - Remmina "password=" and PuTTY "ProxyPassword" are NOT imported by
+#     default; the preview dialog offers a PuTTY-only checkbox that re-parses
+#     with include_proxy_pass => 1.
+#   - Imported plaintext secrets stay plaintext until the usual _cipherCFG
+#     save (lazy-crypt contract): PACCryptStore::mark_all() marks them, this
+#     code never hand-encrypts and never logs secret values.
+###############################################################################
+
+# Format key -> human-readable label (preview dialog title/body).
+my %IMPORT_FORMAT_LABEL = (
+    'putty_reg'      => 'PuTTY (.reg)',
+    'superputty_xml' => 'SuperPutty (Sessions.XML)',
+    'remmina_ini'    => 'Remmina (*.remmina)',
+);
+
+# Format key -> container group base name (owner decision OQ-4).
+# Translated at use time with _t(); resolve_group_name() may append " (N)".
+my %IMPORT_GROUP_BASE = (
+    'putty_reg'      => 'Imported from Putty',
+    'superputty_xml' => 'Imported from SuperPutty',
+    'remmina_ini'    => 'Imported from Remmina',
+);
+
+sub _importWizard {
+    my $self = shift;
+    my $parent_uuid = shift // '__PAC__ROOT__';
+
+    # The target must be the root or a (non-protected) group: only those can
+    # receive children.  The tree menu resolves the parent itself, so this is
+    # the single choke point validating both entry paths.
+    if ($parent_uuid ne '__PAC__ROOT__') {
+        my $parent = $$self{_CFG}{'environments'}{$parent_uuid};
+        if ((ref $parent // '') ne 'HASH' || !$parent->{'_is_group'} || $parent->{'_protected'}) {
+            _wMessage($$self{_WINDOWCONFIG}, _t("Cannot import into the selected node:\nthe target must be a group (protected groups cannot receive imports)."));
+            return 1;
+        }
+    }
+
+    # 1. Choose the source: one export file or a folder full of *.remmina.
+    my $choose = Gtk3::FileChooserDialog->new(
+        _t('Choose a PuTTY .reg, SuperPutty .xml or Remmina .remmina file, or a folder with .remmina files'),
+        $$self{_WINDOWCONFIG},
+        'GTK_FILE_CHOOSER_ACTION_OPEN',
+        _t('Import') , 'GTK_RESPONSE_ACCEPT',
+        _t('Cancel') , 'GTK_RESPONSE_CANCEL',
+    );
+    $choose->set_current_folder($ENV{'HOME'} // '/tmp');
+    for my $spec (
+        [ _t('Supported exports'),        ['*.reg', '*.xml', '*.remmina'] ],
+        [ _t('PuTTY registry export'),    ['*.reg'] ],
+        [ _t('SuperPutty sessions file'), ['*.xml'] ],
+        [ _t('Remmina profile files'),    ['*.remmina'] ],
+    ) {
+        my $filter = Gtk3::FileFilter->new();
+        $filter->set_name($spec->[0]);
+        $filter->add_pattern($_) for @{ $spec->[1] };
+        $choose->add_filter($filter);
+    }
+
+    my $out = $choose->run();
+    my $path = $choose->get_filename();
+    $choose->destroy();
+    if ($out ne 'accept' || !defined $path || !length $path) {
+        return 1;
+    }
+
+    # 2. Detect the format (extension first, then a content sanity check).
+    my $format = PACImport::detect_format($path);
+    if (!defined $format) {
+        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("File <b>%s</b> is not a recognized PuTTY / SuperPutty / Remmina export."), __($path)));
+        return 1;
+    }
+
+    # 3. First parse WITHOUT proxy passwords (OQ-5 default) for the preview.
+    my $summary = $self->_parseImportFile($path, $format, 0);
+    my @sessions = @{ $summary->{'sessions'} };
+
+    # 4. Nothing importable: report (with the parser warnings) and change nothing.
+    if (!@sessions) {
+        _wMessage($$self{_WINDOWCONFIG}, $self->_importNoSessionsMessage($path, $summary));
+        return 1;
+    }
+
+    # 5. Preview: counts, warnings and - PuTTY only, when proxy passwords were
+    #    dropped (OQ-5) - the opt-in checkbox that carries them.
+    my $dlg = Gtk3::Dialog->new_with_buttons(
+        sprintf(_t('Import from %s'), $IMPORT_FORMAT_LABEL{$format} // 'PuTTY / SuperPutty / Remmina'),
+        $$self{_WINDOWCONFIG},
+        'modal',
+    );
+    $dlg->set_border_width(5);
+    $dlg->set_icon_name('asbru-app-big');
+
+    my $vbox = Gtk3::VBox->new(0, 5);
+    $dlg->get_content_area->pack_start($vbox, 1, 1, 5);
+
+    my $lbl = Gtk3::Label->new();
+    $lbl->set_line_wrap(1);
+    $lbl->set_xalign(0);
+    # The label renders markup: every dynamic part (path, names) is escaped
+    # with __() as elsewhere in the codebase.
+    $lbl->set_markup(sprintf(
+        _t("Source: <b>%s</b>\n\nSessions to import: <b>%d</b>\nEntries skipped: <b>%d</b>\nPasswords not imported: <b>%d</b>"),
+        __($path),
+        scalar @sessions,
+        $summary->{'skipped'},
+        $summary->{'secrets_skipped'},
+    ));
+    $vbox->pack_start($lbl, 0, 0, 0);
+
+    my @warnings = @{ $summary->{'warnings'} };
+    if (@warnings) {
+        my $more = (@warnings > 5) ? @warnings - 5 : 0;
+        @warnings = @warnings[0 .. 4] if $more;
+        my $wlbl = Gtk3::Label->new();
+        $wlbl->set_line_wrap(1);
+        $wlbl->set_xalign(0);
+        $wlbl->set_markup(join("\n", map { __($_) } @warnings)
+            . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
+        $vbox->pack_start($wlbl, 0, 0, 0);
+    }
+
+    my $cb_proxy = undef;
+    if ($format eq 'putty_reg' && $summary->{'secrets_skipped'} > 0) {
+        $cb_proxy = Gtk3::CheckButton->new(_t('Also import the proxy passwords (ProxyPassword)'));
+        $vbox->pack_start($cb_proxy, 0, 0, 5);
+    }
+
+    my $btn_cancel = Gtk3::Button->new(); $btn_cancel->set_label(_t('Cancel'));
+    my $btn_ok = Gtk3::Button->new(); $btn_ok->set_label(_t('Import')); $btn_ok->set_can_default(1);
+    $dlg->add_action_widget($btn_cancel, 'cancel');
+    $dlg->add_action_widget($btn_ok, 'accept');
+    $dlg->set_default_response('accept');
+
+    $dlg->show_all();
+    my $resp = $dlg->run();
+    # Read the checkbox BEFORE destroying the dialog (widget lifetime).
+    my $include_proxy = ($cb_proxy && $cb_proxy->get_active()) ? 1 : 0;
+    $dlg->destroy();
+    if ($resp ne 'accept') {
+        return 1;
+    }
+
+    # 6. Apply: re-parse (with proxy passwords when asked) and create the records.
+    return $self->_doImport($path, $format, $include_proxy, $parent_uuid);
+}
+
+# "Nothing found" message for a source that yielded zero sessions.
+sub _importNoSessionsMessage {
+    my ($self, $path, $summary) = @_;
+    my $msg = sprintf(_t("No importable sessions found in <b>%s</b>."), __($path));
+    my @warnings = @{ $summary->{'warnings'} };
+    if (@warnings) {
+        my $more = (@warnings > 5) ? @warnings - 5 : 0;
+        @warnings = @warnings[0 .. 4] if $more;
+        $msg .= "\n\n" . join("\n", map { __($_) } @warnings);
+        $msg .= "\n" . sprintf(_t('...and %d more warning(s).'), $more) if $more;
+    }
+    return $msg;
+}
+
+# Parse the source once and return the PACImport summary.  PACImport never
+# dies by contract, but the dispatch is wrapped defensively like elsewhere:
+# an unexpected failure becomes an empty summary with one warning.
+sub _parseImportFile {
+    my ($self, $path, $format, $include_proxy_pass) = @_;
+
+    my $summary;
+    eval {
+        if ($format eq 'putty_reg') {
+            $summary = PACImport::parse_putty_reg($path, include_proxy_pass => ($include_proxy_pass ? 1 : 0));
+        } elsif ($format eq 'superputty_xml') {
+            $summary = PACImport::parse_superputty_xml($path);
+        } elsif ($format eq 'remmina_ini') {
+            $summary = PACImport::parse_remmina($path);
+        }
+        die "unknown import format '$format'" unless (ref $summary // '') eq 'HASH';
+        1;
+    } or do {
+        my $err = $@ || 'unknown error';
+        chomp $err;
+        print STDERR "ERROR: import parse failed ($format, '$path'): $err\n";
+        $summary = { sessions => [], skipped => 0, secrets_skipped => 0, warnings => [$err] };
+    };
+    return $summary;
+}
+
+# Create one imported group record + tree node.  $name is raw (translation
+# already applied by the caller); the tree markup escaping happens inside
+# PACMain::__treeBuildNodeName.
+sub _addImportGroup {
+    my ($self, $uuid, $parent_uuid, $name, $icon) = @_;
+
+    $$self{_CFG}{'environments'}{$uuid}{'_is_group'} = 1;
+    $$self{_CFG}{'environments'}{$uuid}{'name'} = $name;
+    $$self{_CFG}{'environments'}{$uuid}{'uuid'} = $uuid;
+    $$self{_CFG}{'environments'}{$uuid}{'description'} = sprintf(_t("Connection group '%s'"), $name);
+    $$self{_CFG}{'environments'}{$uuid}{'parent'} = $parent_uuid;
+    $$self{_CFG}{'environments'}{$uuid}{'screenshots'} = [];
+    $$self{_CFG}{'environments'}{$uuid}{'children'} = {};
+
+    # Parent's child list (same shape as groupAddBtn/connAddBtn).
+    $$self{_CFG}{'environments'}{$parent_uuid}{'children'}{$uuid} = 1;
+
+    my $main = $PACMain::FUNCS{_MAIN};
+    $main->{_GUI}{treeConnections}->_addNode($parent_uuid, $uuid, $main->__treeBuildNodeName($uuid), $icon);
+    return 1;
+}
+
+# Apply the import: re-parse the source and turn every raw session into an
+# environment record inside a dedicated container group (the folder structure
+# from folder_path is recreated below it).  Returns 1 on every exit path.
+sub _doImport {
+    my $self = shift;
+    my ($path, $format, $include_proxy_pass, $parent_uuid) = @_;
+    $parent_uuid = '__PAC__ROOT__' unless defined $parent_uuid && length $parent_uuid;
+
+    my $summary = $self->_parseImportFile($path, $format, $include_proxy_pass);
+    my @sessions = @{ $summary->{'sessions'} };
+    if (!@sessions) {
+        _wMessage($$self{_WINDOWCONFIG}, $self->_importNoSessionsMessage($path, $summary));
+        return 1;
+    }
+
+    my $main = $PACMain::FUNCS{_MAIN};
+    if (!defined $main || !defined $main->{_GUI}{treeConnections}) {
+        print STDERR "ERROR: external import aborted - main window/tree unavailable\n";
+        _wMessage($$self{_WINDOWCONFIG}, _t('Import failed: the main window is not available.'));
+        return 1;
+    }
+    my $tree = $main->{_GUI}{treeConnections};
+
+    # Group icon: PACMain's $GROUPICON is file-lexical, so load the same asset
+    # from PACConfig's theme dir (as _initGUI does for the banner icon).
+    my $group_icon = _pixBufFromFile("$THEME_DIR/asbru_group_open_16x16.svg");
+
+    my $uuid_gen = Data::UUID->new();
+
+    # --- container group ------------------------------------------------------
+    my $base_name = _t($IMPORT_GROUP_BASE{$format} // 'Imported sessions');
+    my $container_name = PACImport::resolve_group_name($$self{_CFG}, $parent_uuid, $base_name);
+    my $container_uuid = lc($uuid_gen->create_str());
+    _addImportGroup($self, $container_uuid, $parent_uuid, $container_name, $group_icon);
+
+    # --- sessions -------------------------------------------------------------
+    my %folder_groups;   # joined folder path (root..level) -> group uuid
+    my $added = 0;
+    for my $rec (@sessions) {
+        my $parent = $container_uuid;
+
+        # Folder chain: one group per level, created on demand and reused.
+        # Keys are added incrementally (root..level), so a cache hit implies
+        # every shorter prefix is cached too - re-parent from the cache, or
+        # records sharing a folder chain would land at the wrong level
+        # (shared folders are the norm in SuperPutty/Remmina exports).
+        my @folders = @{ $rec->{'folder_path'} // [] };
+        for (my $i = 0; $i < @folders; ++$i) {
+            my $key = join("\x{0}", @folders[0 .. $i]);
+            if (defined $folder_groups{$key}) {
+                $parent = $folder_groups{$key};
+                next;
+            }
+            my $fname = PACImport::resolve_group_name($$self{_CFG}, $parent, $folders[$i]);
+            my $fuuid = lc($uuid_gen->create_str());
+            _addImportGroup($self, $fuuid, $parent, $fname, $group_icon);
+            $folder_groups{$key} = $fuuid;
+            $parent = $fuuid;
+        }
+
+        # Connection: name unique among the final parent's children
+        # (resolve_group_name sees the records added so far in this batch too).
+        my $cname = PACImport::resolve_group_name($$self{_CFG}, $parent, $rec->{'name'});
+        my $cuuid = lc($uuid_gen->create_str());
+        my $method = $rec->{'method'};
+
+        # Same key layout as connAddBtn + the _cfgSanityCheck defaults.
+        $$self{_CFG}{'environments'}{$cuuid}{'_is_group'} = 0;
+        $$self{_CFG}{'environments'}{$cuuid}{'name'} = $cname;
+        $$self{_CFG}{'environments'}{$cuuid}{'title'} = $cname;   # F2: name == title
+        $$self{_CFG}{'environments'}{$cuuid}{'parent'} = $parent;
+        $$self{_CFG}{'environments'}{$cuuid}{'description'} = sprintf(_t("Connection with '%s'"), $cname);
+        $$self{_CFG}{'environments'}{$cuuid}{'method'} = $method;
+        $$self{_CFG}{'environments'}{$cuuid}{'ip'} = $rec->{'host'} // '';
+        $$self{_CFG}{'environments'}{$cuuid}{'port'} = $rec->{'port'};
+        $$self{_CFG}{'environments'}{$cuuid}{'user'} = $rec->{'user'} // '';
+        $$self{_CFG}{'environments'}{$cuuid}{'pass'} = '';          # secrets are never imported
+        $$self{_CFG}{'environments'}{$cuuid}{'screenshots'} = [];
+
+        # Proxy (PuTTY only): flat keys as consumed by asbru_conn.  Note:
+        # 'proxy pass' is NOT in the PACCryptStore secret inventory - an
+        # imported proxy password stays plaintext like any other hand-typed
+        # one until the save-time cipher pass (accepted, OQ-5).
+        my $proxy = $rec->{'proxy'};
+        if ((ref $proxy // '') eq 'HASH') {
+            $$self{_CFG}{'environments'}{$cuuid}{'use proxy'} = 1;
+            $$self{_CFG}{'environments'}{$cuuid}{'proxy ip'} = $proxy->{'ip'} // '';
+            $$self{_CFG}{'environments'}{$cuuid}{'proxy port'} = $proxy->{'port'} // '';
+            $$self{_CFG}{'environments'}{$cuuid}{'proxy user'} = $proxy->{'user'} // '';
+            $$self{_CFG}{'environments'}{$cuuid}{'proxy pass'} = $proxy->{'pass'} // '';
+        } else {
+            $$self{_CFG}{'environments'}{$cuuid}{'use proxy'} = 0;
+        }
+
+        # Tree node (the name escaping happens inside __treeBuildNodeName).
+        my $conn_icon = $main->{_METHODS}{$method}{'icon'};
+        $conn_icon = $group_icon unless defined $conn_icon;
+        $tree->_addNode($parent, $cuuid, $main->__treeBuildNodeName($cuuid), $conn_icon);
+
+        $$self{_CFG}{'environments'}{$parent}{'children'}{$cuuid} = 1;
+        $added++;
+    }
+
+    # Fill every remaining default key once for the whole batch (the same call
+    # connAddBtn makes, hoisted out of the loop).
+    _cfgSanityCheck($$self{_CFG});
+
+    # Lazy-crypt: imported records arrive as plaintext; mark the secret fields
+    # so the next save encrypts them.  No crypto here (same contract as
+    # __importNodes/_pasteNodes).
+    PACCryptStore::mark_all($$self{_CFG});
+
+    # Land the user on the imported tree.
+    $tree->_setTreeFocus($container_uuid);
+
+    my $tray = $PACMain::FUNCS{_TRAY};
+    $tray->set_tray_menu() if defined $tray;
+    $main->_setCFGChanged(1);
+
+    # Success report: counts + warnings + the not-imported passwords note.
+    my $msg = sprintf(_t("Import finished:\n<b>%d</b> session(s) added to group <b>%s</b>."), $added, __($container_name));
+    my @warnings = @{ $summary->{'warnings'} };
+    if (@warnings) {
+        my $more = (@warnings > 5) ? @warnings - 5 : 0;
+        @warnings = @warnings[0 .. 4] if $more;
+        $msg .= "\n\n" . join("\n", map { __($_) } @warnings);
+        $msg .= "\n" . sprintf(_t('...and %d more warning(s).'), $more) if $more;
+    }
+    if ($summary->{'secrets_skipped'} > 0) {
+        $msg .= "\n" . sprintf(_t('%d password(s) were NOT imported.'), $summary->{'secrets_skipped'});
+    }
+    _wMessage($$self{_WINDOWCONFIG}, $msg);
+
+    return 1;
 }
 
 sub cleanUpPersonalData {
