@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfSessionData xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <SessionData SessionId="FolderA/host1.example" SessionName="host1" Host="10.1.0.1" Port="22" Proto="SSH" Username="user1" />
+  <SessionData SessionId="FolderA/Sub/host2.example" SessionName="host2" Host="10.1.0.2" Port="2222" Proto="SSH" Username="" />
+  <SessionData SessionId="FolderB/rdp-box" SessionName="rdp-box" Host="10.2.0.1" Port="3389" Proto="RDP" Username="admin" />
+  <SessionData SessionId="root-session" SessionName="root-session" Host="10.3.0.1" Port="22" Proto="SSH" Username="" />
+  <SessionData SessionId="FolderA/weird&amp;name" SessionName="weird &amp; name" Host="10.4.0.1" Port="22" Proto="SSH" Username="" />
+  <SessionData SessionId="FolderA/nohost" SessionName="nohost" Host="" Port="22" Proto="SSH" />
+  <SessionData SessionId="FolderA/badproto" SessionName="badproto" Host="10.5.0.1" Port="22" Proto="XYZ" Username="" />
+</ArrayOfSessionData>

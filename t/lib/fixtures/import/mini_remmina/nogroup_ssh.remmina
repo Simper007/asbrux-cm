@@ -1,0 +1,6 @@
+[remmina]
+name=orphan
+server=orphan.example.com
+protocol=SSH
+username=user
+group=

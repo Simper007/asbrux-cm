@@ -1,0 +1,7 @@
+[remmina]
+name=has-preprod
+server=has-preprod.example.com
+protocol=RDP
+username=admin
+group=SZ
+password=Di51W+gcRmw=

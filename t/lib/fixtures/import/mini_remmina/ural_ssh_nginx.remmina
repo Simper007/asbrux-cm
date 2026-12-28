@@ -1,0 +1,7 @@
+[remmina]
+name=nginx
+server=nginx.example.com
+protocol=SSH
+username=naumov
+group=Ural
+password=L3GQZxxrQyc=

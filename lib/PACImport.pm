@@ -1,0 +1,635 @@
+package PACImport;
+
+###############################################################################
+# This file is part of AsbruX Connection Manager
+#
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
+#
+# AsbruX Connection Manager is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License version 3
+# along with AsbruX Connection Manager.
+# If not, see <http://www.gnu.org/licenses/gpl-3.0.html>.
+###############################################################################
+
+# F6: headless import core for foreign session managers.
+#
+# This module turns the export files of three popular tools into plain
+# "raw session" records that the import wizard (PACConfig) converts into
+# AsbruX environment records:
+#
+#   - PuTTY      a Windows .reg registry export of
+#                HKCU\Software\SimonTatham\PuTTY\Sessions\<Name>
+#   - SuperPutty the Sessions.XML add-in export (flat <SessionData/> list,
+#                folders encoded in the SessionId "Folder/Name" prefix)
+#   - Remmina    one or more *.remmina INI-style files (folder in the "group="
+#                key)
+#
+# DESIGN RULES (owner decisions 2026-12-28, recorded in TODO.md):
+#   * No Gtk3 here - every function is pure and headless-testable.  The GUI
+#     wizard lives in PACConfig.pm and only consumes the records below.
+#   * Secrets are NEVER imported by default and NEVER logged:
+#       - Remmina "password=" is an opaque libsecret artifact, not plaintext;
+#         it is counted (secrets_skipped) and dropped (OQ-2).
+#       - PuTTY "ProxyPassword" is only carried when the caller explicitly
+#         asks for it (include_proxy_pass => 1, the wizard checkbox); by
+#         default it is counted and dropped (OQ-5).
+#     Warning strings carry session/file names only, never secret values.
+#   * Defensive parsing: a malformed entry is skipped with a counter and a
+#     warning.  Read errors are converted to warnings inside the summary too:
+#     none of these functions ever dies.
+#   * No new CPAN dependencies: .reg is parsed as text (never Win32::TieRegistry,
+#     which does not exist on Linux), the XML is parsed with a line/attribute
+#     regex (no XML::Parser), Remmina is parsed as INI.
+#
+# Raw record shape returned inside the summaries (all keys always present):
+#   {
+#     name        => $str,  # display name (already percent/XML decoded)
+#     host        => $str,  # ip or hostname, never empty for a kept session
+#     port        => $int,  # numeric port
+#     method      => $str,  # canonical AsbruX method: 'SSH'|'Telnet'|'RDP (xfreerdp)'
+#     user        => $str,  # may be ''
+#     proxy       => $href, # undef, or { ip, port, user[, pass] } (PuTTY only)
+#     folder_path => \@arr, # arrayref of folder names root..leaf (may be empty)
+#   }
+#
+# Summary shape:
+#   {
+#     sessions        => \@records,
+#     skipped         => $int,  # entries dropped for non-secret reasons
+#     secrets_skipped => $int,  # passwords present but deliberately not imported
+#     warnings        => \@str, # human-readable reasons (no secret values)
+#   }
+
+use strict;
+use warnings;
+use utf8;
+
+use Encode qw(decode);
+use Exporter 'import';
+use Scalar::Util qw(reftype);
+
+our @EXPORT_OK = qw(
+    detect_format
+    parse_putty_reg
+    parse_superputty_xml
+    parse_remmina
+    resolve_group_name
+    IMPORT_MAX_FILE_SIZE
+);
+our $VERSION = '1.0';
+
+# Refuse absurdly large inputs (pathological files); 50 MiB is far beyond any
+# real export (the largest sample, putty.reg, is ~2 MiB).
+use constant IMPORT_MAX_FILE_SIZE => 50 * 1024 * 1024;
+
+# Protocol -> canonical AsbruX method.  Keys that AsbruX has no method for are
+# simply absent, which makes the parsers skip them with a warning.
+#   PuTTY: ssh/telnet exist in AsbruX; rlogin does not (OQ-6: skip + warn).
+#   SuperPutty/Remmina: SSH and RDP; RDP maps to xfreerdp (OQ-3).
+my %PUTTY_PROTO = (
+    ssh    => 'SSH',
+    telnet => 'Telnet',
+);
+my %RDP_METHOD = (
+    ssh => 'SSH',
+    rdp => 'RDP (xfreerdp)',
+);
+my %DEFAULT_PORT = (
+    'SSH'             => 22,
+    'Telnet'          => 23,
+    'RDP (xfreerdp)'  => 3389,
+);
+
+###############################################################################
+# Public API
+###############################################################################
+
+=head1 NAME
+
+PACImport - headless parsers for PuTTY / SuperPutty / Remmina session exports
+
+=head1 DESCRIPTION
+
+Converts foreign session-manager export files into plain raw-session records
+that the import wizard (PACConfig) turns into AsbruX environment records.  No
+Gtk3, no new dependencies, secrets never imported by default and never logged.
+
+=head2 detect_format($path)
+
+Returns C<'putty_reg'>, C<'superputty_xml'>, C<'remmina_ini'> or C<undef>.
+A directory is recognised as C<'remmina_ini'> when it contains C<*.remmina>
+files.  Detection is extension-first with a content sanity check.
+
+=cut
+
+sub detect_format {
+    my ($path) = @_;
+    return undef unless defined $path && length $path;
+
+    if (-d $path) {
+        opendir(my $dh, $path) or return undef;
+        my @f = grep { /\.remmina$/i } readdir($dh);
+        closedir($dh);
+        return 'remmina_ini' if @f;
+        return undef;
+    }
+    return undef unless -f $path;
+
+    if ($path =~ /\.reg$/i) {
+        my $head = _read_text_head($path, 65536);
+        # Require the PuTTY key marker, not just any registry-export header.
+        return 'putty_reg' if defined $head && $head =~ /SimonTatham/i;
+        return undef;
+    }
+    if ($path =~ /\.xml$/i) {
+        my $head = _read_text_head($path, 65536);
+        return 'superputty_xml' if defined $head
+            && $head =~ /<ArrayOfSessionData|<SessionData\b/i;
+        return undef;
+    }
+    if ($path =~ /\.remmina$/i) {
+        my $head = _read_text_head($path, 8192);
+        return 'remmina_ini' if defined $head && $head =~ /\[remmina\]|^protocol=/im;
+        return undef;
+    }
+
+    # Unknown extension: content sniff, line-anchored so that a file merely
+    # mentioning the markers (e.g. this module's own source) is not detected.
+    my $head = _read_text_head($path, 65536);
+    return undef unless defined $head;
+    return 'putty_reg'      if $head =~ /^\[HKEY_CURRENT_USER\\Software\\SimonTatham/im;
+    return 'superputty_xml' if $head =~ /^\s*<ArrayOfSessionData\b/im;
+    return 'remmina_ini'    if $head =~ /^\[remmina\]/im;
+    return undef;
+}
+
+=head2 parse_putty_reg($path, %opts)
+
+Parses a PuTTY C<.reg> registry export.  Options: C<include_proxy_pass> (bool,
+default 0) carries C<ProxyPassword> into the record's proxy hash only when set.
+The C<Default Settings> template session is always skipped.
+
+=cut
+
+sub parse_putty_reg {
+    my ($path, %opts) = @_;
+
+    my $too_big = _check_size($path);
+    return $too_big if $too_big;
+
+    my $text = eval { _decode_bytes(_read_file_bytes($path)) };
+    if (my $err = $@) {
+        chomp $err;
+        return _summary([], 0, 0, ["cannot read $path: $err"]);
+    }
+
+    # First pass: collect the raw values of every session section.
+    my @raw;
+    my ($cur, $cur_name, $is_default);
+    for my $line (split /\r?\n/, $text) {
+        if ($line =~ m{^\[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\(.+?)\]\s*$}) {
+            push @raw, { name => $cur_name, vals => $cur, is_default => $is_default } if $cur;
+            $cur_name   = _percent_decode_name($1);
+            $is_default = ($cur_name eq 'Default Settings') ? 1 : 0;
+            $cur        = {};
+            next;
+        }
+        if ($line =~ /^\s*\[/) {
+            # Any other section closes the current session.
+            push @raw, { name => $cur_name, vals => $cur, is_default => $is_default } if $cur;
+            $cur = undef;
+            $cur_name = undef;
+            next;
+        }
+        next unless $cur;
+        if    ($line =~ /^"([^"]+)"="(.*)"\s*$/) {
+            my ($k, $v) = ($1, $2);   # lexical copies: s/// below clobbers $1
+            $v =~ s/\\"/"/g;          # regedit stores embedded quotes as \"
+            $cur->{$k} = $v;
+        }
+        elsif ($line =~ /^"([^"]+)"=dword:([0-9A-Fa-f]+)\s*$/) { $cur->{$1} = hex($2); }
+        # hex(...)/hex(7)/multi-line values are irrelevant here and ignored.
+    }
+    push @raw, { name => $cur_name, vals => $cur, is_default => $is_default } if $cur;
+
+    # Second pass: filter and map.
+    my (@sessions, @warnings);
+    my ($skipped, $secrets_skipped) = (0, 0);
+    for my $r (@raw) {
+        my $name = $r->{name};
+        my $vals = $r->{vals} || {};
+        if ($r->{is_default}) { $skipped++; next; }
+
+        my $host = $vals->{HostName};
+        if (!defined $host || $host eq '') {
+            $skipped++;
+            push @warnings, "session '$name': no HostName, skipped";
+            next;
+        }
+        my $proto  = lc($vals->{Protocol} // 'ssh');
+        my $method = $PUTTY_PROTO{$proto};
+        if (!defined $method) {
+            $skipped++;
+            push @warnings, "session '$name': unsupported protocol '$proto', skipped";
+            next;
+        }
+        my $port = _normalize_port($vals->{PortNumber}, $method,
+            "session '$name'", \@warnings);
+
+        my $proxy;
+        my $phost = $vals->{ProxyHost};
+        if (defined $phost && $phost ne '') {
+            my $pp = $vals->{ProxyPort};
+            $proxy = {
+                ip   => $phost,
+                port => ((defined $pp && $pp =~ /^\d+$/) ? $pp : 80),
+                user => ($vals->{ProxyUsername} // ''),
+            };
+            my $ppass = $vals->{ProxyPassword};
+            if (defined $ppass && $ppass ne '') {
+                if ($opts{include_proxy_pass}) { $proxy->{pass} = $ppass; }
+                else                           { $secrets_skipped++; }
+            }
+        }
+
+        push @sessions, {
+            name        => $name,
+            host        => $host,
+            port        => $port + 0,
+            method      => $method,
+            user        => ($vals->{UserName} // ''),
+            proxy       => $proxy,
+            folder_path => [],
+        };
+    }
+    return _summary(\@sessions, $skipped, $secrets_skipped, \@warnings);
+}
+
+=head2 parse_superputty_xml($path)
+
+Parses a SuperPutty C<Sessions.XML> export.  Folder structure is recovered from
+the C<SessionId> C<"Folder/Name"> prefix (arbitrary depth); a SessionId without
+C</> is a root-level session.  C<ExtraArgs> and C<PuttySession> are ignored.
+
+=cut
+
+sub parse_superputty_xml {
+    my ($path) = @_;
+
+    my $too_big = _check_size($path);
+    return $too_big if $too_big;
+
+    my $text = eval { _decode_bytes(_read_file_bytes($path)) };
+    if (my $err = $@) {
+        chomp $err;
+        return _summary([], 0, 0, ["cannot read $path: $err"]);
+    }
+
+    my (@sessions, @warnings);
+    my ($skipped, $secrets_skipped) = (0, 0);
+
+    # <SessionData .../> is self-closing.  The scan is attribute-aware: a '>'
+    # inside a quoted attribute value (legal XML - only '<' and '&' must be
+    # escaped there) does not end the element.  Non-self-closing
+    # <SessionData> tags are not produced by SuperPutty's XmlWriter and are
+    # not matched (they would be silently ignored).
+    while ($text =~ m{<SessionData\b((?:[^>"]|"[^"]*")*)\s*/>}gs) {
+        my $attrs = $1;
+        my %a;
+        while ($attrs =~ /(\w+)="([^"]*)"/g) { $a{$1} = _xml_decode($2); }
+
+        my $sid  = $a{SessionId}  // '';
+        my $name = $a{SessionName};
+        $name = '' unless defined $name;
+
+        my (@folder, $base);
+        if ($sid =~ m{^(.*)/([^/]+)$}) {
+            @folder = grep { length } split m{/}, $1;
+            $base   = ($name ne '' ? $name : $2);
+        } else {
+            $base = ($name ne '' ? $name : $sid);
+        }
+        if ($base eq '') {
+            $skipped++;
+            push @warnings, 'session: empty name and SessionId, skipped';
+            next;
+        }
+
+        my $host = $a{Host} // '';
+        if ($host eq '') {
+            $skipped++;
+            push @warnings, "session '$base': empty Host, skipped";
+            next;
+        }
+        my $proto  = uc($a{Proto} // '');
+        my $method = $RDP_METHOD{ lc $proto };
+        if (!defined $method) {
+            $skipped++;
+            push @warnings, "session '$base': unsupported proto '$proto', skipped";
+            next;
+        }
+        my $port = _normalize_port($a{Port}, $method,
+            "session '$base'", \@warnings);
+
+        push @sessions, {
+            name        => $base,
+            host        => $host,
+            port        => $port + 0,
+            method      => $method,
+            user        => ($a{Username} // ''),
+            proxy       => undef,
+            folder_path => \@folder,
+        };
+    }
+    return _summary(\@sessions, $skipped, $secrets_skipped, \@warnings);
+}
+
+=head2 parse_remmina($path)
+
+Parses Remmina C<*.remmina> file(s).  C<$path> may be a single file or a
+directory (every C<*.remmina> inside is imported).  The folder comes from the
+C<group=> key (a single top-level folder); the port falls back to the protocol
+default (Remmina exports do not carry one).  C<password=> is an opaque
+libsecret artifact and is never imported - it is only counted.
+
+=cut
+
+sub parse_remmina {
+    my ($path) = @_;
+
+    my @files;
+    if (-d $path) {
+        opendir(my $dh, $path)
+            or return _summary([], 0, 0, ["cannot open directory $path: $!"]);
+        my @f = sort grep { /\.remmina$/i } readdir($dh);
+        closedir($dh);
+        @files = map { "$path/$_" } @f;
+    } elsif (-f $path) {
+        @files = ($path);
+    } else {
+        return _summary([], 0, 0, ["path not found: $path"]);
+    }
+
+    my (@sessions, @warnings);
+    my ($skipped, $secrets_skipped) = (0, 0);
+
+    for my $file (@files) {
+        my $too_big = _check_size($file);
+        if ($too_big) {
+            push @warnings, @{ $too_big->{warnings} };
+            $skipped++;
+            next;
+        }
+        my $text = eval { _decode_bytes(_read_file_bytes($file)) };
+        if (my $err = $@) {
+            chomp $err;
+            $skipped++;
+            push @warnings, "cannot read $file: $err";
+            next;
+        }
+
+        my %kv;
+        my $section = '_none_';
+        for my $line (split /\r?\n/, $text) {
+            $line =~ s/^\s+//;
+            $line =~ s/\s+$//;
+            next if $line eq '' || $line =~ /^[#;]/;
+            if ($line =~ /^\[(.+?)\]\s*$/) { $section = lc $1; next; }
+            next unless $section eq '_none_' || $section eq 'remmina';
+            if ($line =~ /^([^=]+?)=(.*)$/) { $kv{$1} = $2; }
+        }
+
+        my $server = $kv{server};
+        $server = '' unless defined $server;
+        if ($server eq '') {
+            $skipped++;
+            push @warnings, "remmina file '$file': no server, skipped";
+            next;
+        }
+        my $proto  = uc($kv{protocol} // '');
+        my $method = $RDP_METHOD{ lc $proto };
+        if (!defined $method) {
+            $skipped++;
+            push @warnings, "remmina file '$file': unsupported protocol '$proto', skipped";
+            next;
+        }
+
+        my $name = $kv{name};
+        $name = '' unless defined $name;
+        if ($name eq '') {
+            # Fallback: the basename without extension (Remmina names files
+            # "<group>_<protocol>_<name>_<server>"; the name key is normally set).
+            (my $base = $file) =~ s{.*/}{};
+            $base =~ s/\.remmina$//i;
+            $name = $base;
+        }
+
+        # Remmina exports do not carry a port at all: a missing key is normal
+        # and silently defaults, a present-but-invalid one is warned about.
+        my $port = exists $kv{port}
+            ? _normalize_port($kv{port}, $method, "remmina file '$file'", \@warnings)
+            : ($DEFAULT_PORT{$method} // 22);
+
+        my $group = $kv{group};
+        $group = '' unless defined $group;
+        my @folder = ($group ne '' ? ($group) : ());
+
+        if (defined $kv{password} && $kv{password} ne '') { $secrets_skipped++; }
+
+        push @sessions, {
+            name        => $name,
+            host        => $server,
+            port        => $port + 0,
+            method      => $method,
+            user        => ($kv{username} // ''),
+            proxy       => undef,
+            folder_path => \@folder,
+        };
+    }
+    return _summary(\@sessions, $skipped, $secrets_skipped, \@warnings);
+}
+
+=head2 resolve_group_name($cfg, $parent_uuid, $base_name)
+
+Returns a sibling-unique name under C<$parent_uuid> inside the configuration
+C<$cfg>: C<$base_name> when free, otherwise C<<"$base_name (1)">, C<<" (2)">, ...
+Collisions are checked among the children of the same parent only (never across
+the whole tree).  Used for the import container group and, with the same rule,
+for imported connection names.
+
+=cut
+
+sub resolve_group_name {
+    my ($cfg, $parent_uuid, $base_name) = @_;
+    $base_name = '' unless defined $base_name;
+    $parent_uuid = '__PAC__ROOT__' unless defined $parent_uuid;
+
+    # reftype() so blessed references are handled like plain hashes too.
+    my $envs = ((reftype($cfg) // '') eq 'HASH') ? $cfg->{'environments'} : undef;
+    $envs = {} unless (reftype($envs) // '') eq 'HASH';
+
+    my %taken;
+    for my $uuid (keys %$envs) {
+        my $e = $envs->{$uuid};
+        next unless (reftype($e) // '') eq 'HASH';
+        my $p = defined $e->{'parent'} ? $e->{'parent'} : '__PAC__ROOT__';
+        next unless $p eq $parent_uuid;
+        $taken{ defined $e->{'name'} ? $e->{'name'} : '' } = 1;
+    }
+    return $base_name unless $taken{$base_name};
+    my $n = 1;
+    while ($taken{ "$base_name ($n)" }) { $n++; }
+    return "$base_name ($n)";
+}
+
+###############################################################################
+# Private helpers
+###############################################################################
+
+sub _summary {
+    my ($sessions, $skipped, $secrets_skipped, $warnings) = @_;
+    return {
+        sessions        => $sessions,
+        skipped         => $skipped,
+        secrets_skipped => $secrets_skipped,
+        warnings        => $warnings,
+    };
+}
+
+# Port normalisation shared by all parsers: only 1..65535 is accepted;
+# anything else (missing, zero, out of range, non-numeric) falls back to the
+# protocol default with a warning, so imported records stay sane.
+sub _normalize_port {
+    my ($raw, $method, $ctx, $warnings) = @_;
+    my $default = $DEFAULT_PORT{$method} // 22;
+    if (defined $raw && $raw =~ /\A\d+\z/ && $raw >= 1 && $raw <= 65535) {
+        return $raw + 0;
+    }
+    my $shown = (defined $raw && $raw ne '') ? "port '$raw'" : 'no port';
+    push @$warnings, "$ctx: $shown, using protocol default $default";
+    return $default;
+}
+
+sub _check_size {
+    my ($path) = @_;
+    my $size = -s $path;
+    if (defined $size && $size > IMPORT_MAX_FILE_SIZE) {
+        return _summary([], 1, 0, ["file too large (>$size bytes): $path"]);
+    }
+    return undef;
+}
+
+sub _read_file_bytes {
+    my ($path) = @_;
+    open my $fh, '<:raw', $path or die "open $path: $!";
+    local $/;
+    my $bytes = <$fh>;
+    close $fh;
+    return $bytes;
+}
+
+sub _read_text_head {
+    my ($path, $n) = @_;
+    $n ||= 65536;
+    open my $fh, '<:raw', $path or return undef;
+    my $bytes;
+    my $got = read($fh, $bytes, $n);
+    close $fh;
+    return undef unless defined $got && length $bytes;
+    return _decode_bytes($bytes);
+}
+
+# Decode raw file bytes to text.  regedit exports are UTF-16LE with a BOM on
+# modern Windows and ANSI/CP1251 on older ones; SuperPutty/Remmina are UTF-8.
+# The BOM is sniffed explicitly; without a BOM a strict UTF-8 decode is tried
+# first and CP1251 (1:1 byte mapping for 0x80-0xFF) is the fallback.
+sub _decode_bytes {
+    my ($bytes) = @_;
+    return '' unless defined $bytes;
+    my $len = length $bytes;
+
+    if ($len >= 2) {
+        my $b0 = ord substr($bytes, 0, 1);
+        my $b1 = ord substr($bytes, 1, 1);
+        if ($b0 == 0xFF && $b1 == 0xFE) {          # UTF-16LE BOM
+            my $body = substr($bytes, 2);
+            $body = substr($body, 0, length($body) - (length($body) % 2)) if length($body) % 2;
+            return decode('UTF-16LE', $body);
+        }
+        if ($b0 == 0xFE && $b1 == 0xFF) {          # UTF-16BE BOM
+            my $body = substr($bytes, 2);
+            $body = substr($body, 0, length($body) - (length($body) % 2)) if length($body) % 2;
+            return decode('UTF-16BE', $body);
+        }
+    }
+    if ($len >= 3
+        && ord(substr($bytes, 0, 1)) == 0xEF
+        && ord(substr($bytes, 1, 1)) == 0xBB
+        && ord(substr($bytes, 2, 1)) == 0xBF) {    # UTF-8 BOM: drop it
+        return substr($bytes, 3);
+    }
+
+    my $text = eval { decode('UTF-8', $bytes, Encode::FB_CROAK) };
+    return $text if defined $text;
+    return decode('cp1251', $bytes);
+}
+
+# Percent-decode a PuTTY session name.  PuTTY stores non-ASCII names as %XX
+# bytes in the system code page.  Collect the bytes, then try a strict UTF-8
+# decode and fall back to CP1251 (owner-confirmed order).  Literal characters
+# (always ASCII in a .reg key) pass through unchanged.
+sub _percent_decode_name {
+    my ($s) = @_;
+    return '' unless defined $s && length $s;
+
+    my $bytes = '';
+    pos($s) = 0;
+    while ($s =~ /\G(%[0-9A-Fa-f]{2}|.)/gs) {
+        my $tok = $1;
+        if ($tok =~ /^%([0-9A-Fa-f]{2})$/) { $bytes .= chr hex $1; }
+        else                               { $bytes .= $tok; }
+    }
+    if (utf8::is_utf8($bytes)) {
+        eval { utf8::downgrade($bytes, 1) };   # wide chars: keep as-is on failure
+    }
+    my $decoded = eval { decode('UTF-8', $bytes, Encode::FB_CROAK) };
+    return $decoded if defined $decoded;
+    my $cp = eval { decode('cp1251', $bytes) };
+    return defined $cp ? $cp : $bytes;
+}
+
+# Decode the five XML predefined entities plus numeric character references.
+# &amp; is replaced last so that "&amp;lt;" becomes "&lt;" and not "<".
+sub _xml_decode {
+    my ($s) = @_;
+    return '' unless defined $s;
+    $s =~ s/&lt;/</g;
+    $s =~ s/&gt;/>/g;
+    $s =~ s/&quot;/"/g;
+    $s =~ s/&apos;/'/g;
+    $s =~ s/&#([0-9]+);/chr($1)/ge;
+    $s =~ s/&#x([0-9A-Fa-f]+);/chr(hex($1))/ge;
+    $s =~ s/&amp;/&/g;
+    return $s;
+}
+
+1;
+
+__END__
+
+=head1 AUTHOR
+
+Artem Naumov <simper@outlook.com>
+
+=head1 LICENSE
+
+GPL-3.0-or-later, same as AsbruX Connection Manager.

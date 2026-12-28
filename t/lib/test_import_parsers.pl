@@ -1,0 +1,415 @@
+#!/usr/bin/env perl
+###############################################################################
+# F6: headless import parsers (PACImport).
+#
+# Covers:
+#   - detect_format for .reg / .xml / .remmina / directory / unknown
+#   - parse_putty_reg: percent-decoded CP1251 names, hex dword ports, protocol
+#     mapping (ssh/telnet kept, rlogin skipped), Default Settings skipped,
+#     empty-host skipped, proxy mapping, ProxyPassword dropped by default and
+#     carried only with include_proxy_pass
+#   - parse_superputty_xml: folder tree from SessionId (nested + root), XML
+#     entity decoding, SSH/RDP mapping, custom port, empty-host/unknown-proto skip
+#   - parse_remmina: group= -> folder, protocol defaults (22/3389), password
+#     counted but never imported, no-server skipped, directory scanning
+#   - resolve_group_name: sibling-unique " (N)" suffixing, per-parent scope
+#   - UTF-16LE BOM .reg decoding
+#   - source guards: PACImport stays Gtk3-free (headless)
+#
+# Headless: no Gtk3 initialization, no real dialogs, no real programs.
+###############################################################################
+
+use strict; use warnings; use utf8;
+use FindBin qw($RealBin);
+use lib "$RealBin/../../lib";
+use Test::More;
+use File::Temp qw(tempdir);
+use Encode qw(encode);
+use PACImport qw(detect_format parse_putty_reg parse_superputty_xml parse_remmina resolve_group_name IMPORT_MAX_FILE_SIZE);
+binmode STDOUT, ':utf8';
+
+my $FIX = "$RealBin/fixtures/import";
+
+sub slurp {
+    my ($path) = @_;
+    open my $fh, '<', $path or die "cannot open $path: $!";
+    local $/;
+    my $content = <$fh>;
+    close $fh;
+    return $content;
+}
+
+sub write_text {
+    my ($path, $content) = @_;
+    open my $fh, '>:raw', $path or die "cannot write $path: $!";
+    print {$fh} $content;
+    close $fh;
+}
+
+###############################################################################
+# detect_format
+###############################################################################
+
+subtest 'detect_format: by extension and content' => sub {
+    is(detect_format("$FIX/mini_putty.reg"), 'putty_reg', '.reg -> putty_reg');
+    is(detect_format("$FIX/mini_superputty.xml"), 'superputty_xml', '.xml -> superputty_xml');
+    is(detect_format("$FIX/mini_remmina/ural_ssh_nginx.remmina"), 'remmina_ini', '.remmina -> remmina_ini');
+    is(detect_format("$FIX/mini_remmina"), 'remmina_ini', 'directory with *.remmina -> remmina_ini');
+    is(detect_format("$RealBin/../../lib/PACImport.pm"), undef, 'non-matching file -> undef');
+    is(detect_format('/nonexistent/path.reg'), undef, 'missing file -> undef');
+    is(detect_format(undef), undef, 'undef -> undef');
+    is(detect_format(''), undef, 'empty string -> undef');
+};
+
+###############################################################################
+# parse_putty_reg
+###############################################################################
+
+subtest 'parse_putty_reg: names, ports, protocols, skips' => sub {
+    my $r = parse_putty_reg("$FIX/mini_putty.reg");
+    is(ref $r, 'HASH', 'returns a hashref');
+    ok(exists $r->{$_}, "summary has key '$_'") for qw(sessions skipped secrets_skipped warnings);
+
+    my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
+    is(scalar @{ $r->{sessions} }, 3, 'three sessions kept (Default Settings/rlogin/nohost skipped)');
+    is($r->{skipped}, 3, 'three entries skipped');
+    is($r->{secrets_skipped}, 1, 'one ProxyPassword counted but not imported');
+
+    # CP1251 percent-decoded name + hex port + ssh
+    ok(exists $by_name{'Сервер tr17'}, 'CP1251 percent-name decoded to "Сервер tr17"');
+    is($by_name{'Сервер tr17'}{host}, '10.0.0.1', 'HostName mapped');
+    is($by_name{'Сервер tr17'}{port}, 22, 'hex dword 0x16 -> 22');
+    is($by_name{'Сервер tr17'}{method}, 'SSH', 'ssh -> SSH');
+    is($by_name{'Сервер tr17'}{user}, 'admin', 'UserName mapped');
+    is($by_name{'Сервер tr17'}{proxy}, undef, 'empty ProxyHost -> no proxy');
+
+    # custom hex port + proxy
+    is($by_name{'proxy-box'}{port}, 443, 'hex dword 0x1bb -> 443');
+    is_deeply($by_name{'proxy-box'}{proxy},
+        { ip => 'proxy.corp', port => 80, user => 'puser' },
+        'proxy mapped without pass by default');
+
+    # telnet
+    is($by_name{telny}{method}, 'Telnet', 'telnet -> Telnet');
+    is($by_name{telny}{port}, 23, 'telnet port 0x17 -> 23');
+
+    # skipped reasons present, secret value absent
+    my $warn = join("\n", @{ $r->{warnings} });
+    like($warn, qr/rlogin/, 'rlogin skip warned');
+    like($warn, qr/no HostName/, 'empty host skip warned');
+    unlike($warn, qr/p\@ss/, 'ProxyPassword value never appears in warnings');
+    ok(!exists $by_name{'Default Settings'}, 'Default Settings not imported');
+    ok(!exists $by_name{rloginny}, 'rlogin not imported');
+    ok(!exists $by_name{nohost}, 'empty-host session not imported');
+};
+
+subtest 'parse_putty_reg: include_proxy_pass carries the password' => sub {
+    my $r = parse_putty_reg("$FIX/mini_putty.reg", include_proxy_pass => 1);
+    my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
+    is($by_name{'proxy-box'}{proxy}{pass}, 'p@ss', 'ProxyPassword carried when requested');
+    is($r->{secrets_skipped}, 0, 'no secret counted when it is imported');
+};
+
+subtest 'parse_putty_reg: UTF-16LE BOM file' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $reg_text = join("\n",
+        'Windows Registry Editor Version 5.00',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\%D1%E5%F0%E2%E5%F0]',
+        '"HostName"="10.9.9.9"',
+        '"Protocol"="ssh"',
+        '"PortNumber"=dword:00000016',
+        '"UserName"="u1"',
+        '') . "\n";
+    my $bytes = "\xFF\xFE" . encode('UTF-16LE', $reg_text);
+    my $path = "$dir/utf16.reg";
+    open my $fh, '>:raw', $path or die "cannot write $path: $!";
+    print {$fh} $bytes;
+    close $fh;
+
+    my $r = parse_putty_reg($path);
+    is(scalar @{ $r->{sessions} }, 1, 'UTF-16LE .reg parsed');
+    my $s = $r->{sessions}[0];
+    is($s->{name}, 'Сервер', 'percent-name decoded through UTF-16 path');
+    is($s->{host}, '10.9.9.9', 'HostName read from UTF-16 file');
+    is($s->{port}, 22, 'port read from UTF-16 file');
+};
+
+subtest 'parse_putty_reg: unreadable file is reported, not fatal' => sub {
+    my $r = parse_putty_reg("$FIX/does_not_exist.reg");
+    is(ref $r, 'HASH', 'still returns a summary');
+    is(scalar @{ $r->{sessions} }, 0, 'no sessions');
+    like(join("\n", @{ $r->{warnings} }), qr/cannot read/, 'read failure warned');
+};
+
+###############################################################################
+# parse_superputty_xml
+###############################################################################
+
+subtest 'parse_superputty_xml: folders, entities, protocols' => sub {
+    my $r = parse_superputty_xml("$FIX/mini_superputty.xml");
+    ok(exists $r->{$_}, "summary has key '$_'") for qw(sessions skipped secrets_skipped warnings);
+    is($r->{skipped}, 2, 'nohost + badproto skipped');
+    is($r->{secrets_skipped}, 0, 'SuperPutty carries no passwords');
+
+    my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
+    is(scalar @{ $r->{sessions} }, 5, 'five sessions kept');
+
+    is_deeply($by_name{host1}{folder_path}, ['FolderA'], 'single-level folder');
+    is($by_name{host1}{port}, 22, 'port 22');
+    is($by_name{host1}{user}, 'user1', 'username');
+
+    is_deeply($by_name{host2}{folder_path}, ['FolderA', 'Sub'], 'nested folder path');
+    is($by_name{host2}{port}, 2222, 'custom port kept');
+
+    is($by_name{'rdp-box'}{method}, 'RDP (xfreerdp)', 'RDP -> RDP (xfreerdp)');
+    is($by_name{'rdp-box'}{port}, 3389, 'RDP port');
+
+    is_deeply($by_name{'root-session'}{folder_path}, [], 'SessionId without slash -> root');
+
+    is($by_name{'weird & name'}{host}, '10.4.0.1', 'XML entity decoded in SessionName');
+    ok(!exists $by_name{nohost}, 'empty-host skipped');
+    ok(!exists $by_name{badproto}, 'unknown proto skipped');
+
+    my $warn = join("\n", @{ $r->{warnings} });
+    like($warn, qr/empty Host/, 'empty host warned');
+    like($warn, qr/unsupported proto/, 'unknown proto warned');
+};
+
+subtest 'parse_superputty_xml: unreadable file is reported, not fatal' => sub {
+    my $r = parse_superputty_xml("$FIX/does_not_exist.xml");
+    is(scalar @{ $r->{sessions} }, 0, 'no sessions');
+    like(join("\n", @{ $r->{warnings} }), qr/cannot read/, 'read failure warned');
+};
+
+###############################################################################
+# parse_remmina
+###############################################################################
+
+subtest 'parse_remmina: directory, groups, defaults, password skipped' => sub {
+    my $r = parse_remmina("$FIX/mini_remmina");
+    ok(exists $r->{$_}, "summary has key '$_'") for qw(sessions skipped secrets_skipped warnings);
+    is($r->{skipped}, 1, 'noserver skipped');
+    is($r->{secrets_skipped}, 2, 'two opaque passwords counted, none imported');
+
+    my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
+    is(scalar @{ $r->{sessions} }, 3, 'three sessions kept');
+
+    is_deeply($by_name{nginx}{folder_path}, ['Ural'], 'group= -> folder');
+    is($by_name{nginx}{port}, 22, 'SSH default port 22');
+    is($by_name{nginx}{method}, 'SSH', 'protocol SSH');
+    ok(!exists $by_name{nginx}{pass}, 'password never lands in the record');
+
+    is($by_name{'has-preprod'}{method}, 'RDP (xfreerdp)', 'protocol RDP -> xfreerdp');
+    is($by_name{'has-preprod'}{port}, 3389, 'RDP default port 3389');
+    is_deeply($by_name{'has-preprod'}{folder_path}, ['SZ'], 'group SZ');
+
+    is_deeply($by_name{orphan}{folder_path}, [], 'empty group= -> root');
+
+    like(join("\n", @{ $r->{warnings} }), qr/no server/, 'no-server warned');
+};
+
+subtest 'parse_remmina: single file path' => sub {
+    my $r = parse_remmina("$FIX/mini_remmina/ural_ssh_nginx.remmina");
+    is(scalar @{ $r->{sessions} }, 1, 'single file parsed');
+    is($r->{sessions}[0]{name}, 'nginx', 'name from key');
+};
+
+subtest 'parse_remmina: missing path reported, not fatal' => sub {
+    my $r = parse_remmina("$FIX/does_not_exist");
+    is(scalar @{ $r->{sessions} }, 0, 'no sessions');
+    like(join("\n", @{ $r->{warnings} }), qr/path not found/, 'missing path warned');
+};
+
+###############################################################################
+# resolve_group_name
+###############################################################################
+
+subtest 'resolve_group_name: suffixing and per-parent scope' => sub {
+    my $cfg = { environments => {} };
+    is(resolve_group_name($cfg, '__PAC__ROOT__', 'Imported from Putty'),
+        'Imported from Putty', 'free name returned as-is');
+
+    # a child with the same name exists at the root
+    $cfg->{environments}{aaa} = { name => 'Imported from Putty', parent => '__PAC__ROOT__' };
+    is(resolve_group_name($cfg, '__PAC__ROOT__', 'Imported from Putty'),
+        'Imported from Putty (1)', 'collision -> (1)');
+
+    # (1) also taken
+    $cfg->{environments}{bbb} = { name => 'Imported from Putty (1)', parent => '__PAC__ROOT__' };
+    is(resolve_group_name($cfg, '__PAC__ROOT__', 'Imported from Putty'),
+        'Imported from Putty (2)', 'two collisions -> (2)');
+
+    # a same-named child under a DIFFERENT parent does not affect the root
+    $cfg->{environments}{ccc} = { name => 'Imported from Putty', parent => 'other-uuid' };
+    is(resolve_group_name($cfg, 'another-uuid', 'Imported from Putty'),
+        'Imported from Putty', 'per-parent scope: other parent unaffected');
+
+    # missing/undef parent treated as root: ddd holds "X (1)" at the root,
+    # so resolving "X (1)" there bumps the suffix on the base name itself.
+    $cfg->{environments}{ddd} = { name => 'X (1)' };   # no parent key
+    is(resolve_group_name($cfg, '__PAC__ROOT__', 'X (1)'), 'X (1) (1)',
+        'record without parent counts as root child');
+};
+
+subtest 'resolve_group_name: empty/undef config is safe' => sub {
+    is(resolve_group_name({}, '__PAC__ROOT__', 'Name'), 'Name', 'empty config');
+    is(resolve_group_name(undef, '__PAC__ROOT__', 'Name'), 'Name', 'undef config');
+    is(resolve_group_name({ environments => 'not-a-hash' }, '__PAC__ROOT__', 'Name'),
+        'Name', 'non-hash environments');
+};
+
+###############################################################################
+# Review-fix coverage: escapes, ports, sniffing, CP1251 fallback, size guard
+###############################################################################
+
+subtest 'putty reg: embedded \" unescaped, empty HostName skipped' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $reg = join("\n",
+        'Windows Registry Editor Version 5.00',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\quoted]',
+        '"HostName"="10.0.0.2"',
+        '"Protocol"="ssh"',
+        '"PortNumber"=dword:00000016',
+        '"UserName"="a\"b"',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\emptyhost]',
+        '"HostName"=""',
+        '"Protocol"="ssh"',
+        '"PortNumber"=dword:00000016',
+        '') . "\n";
+    my $path = "$dir/quoted.reg";
+    write_text($path, $reg);
+
+    my $r = parse_putty_reg($path);
+    is(scalar @{ $r->{sessions} }, 1, 'only the quoted session kept');
+    is($r->{sessions}[0]{user}, 'a"b', 'embedded \" unescaped to "');
+    is($r->{skipped}, 1, 'empty-HostName session skipped');
+    like(join("\n", @{ $r->{warnings} }), qr/no HostName/, 'empty HostName warned');
+};
+
+subtest 'ports: zero and out-of-range fall back to protocol default' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $reg = join("\n",
+        'Windows Registry Editor Version 5.00',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\zero]',
+        '"HostName"="10.0.0.3"',
+        '"Protocol"="ssh"',
+        '"PortNumber"=dword:00000000',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\huge]',
+        '"HostName"="10.0.0.4"',
+        '"Protocol"="telnet"',
+        '"PortNumber"=dword:ffffffff',
+        '') . "\n";
+    my $path = "$dir/ports.reg";
+    write_text($path, $reg);
+
+    my $r = parse_putty_reg($path);
+    my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
+    is($by_name{zero}{port}, 22, 'port 0 -> SSH default 22');
+    is($by_name{huge}{port}, 23, 'port 0xffffffff -> Telnet default 23');
+    my $warn = join("\n", @{ $r->{warnings} });
+    like($warn, qr/port '0', using protocol default 22/, "zero port warned");
+    like($warn, qr/port '4294967295', using protocol default 23/, 'huge port warned');
+};
+
+subtest 'decode: CP1251 fallback without BOM' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $reg_text = join("\n",
+        'Windows Registry Editor Version 5.00',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\win]',
+        '"HostName"="сервер.example"',
+        '"Protocol"="ssh"',
+        '"PortNumber"=dword:00000016',
+        '') . "\n";
+    my $path = "$dir/cp1251.reg";
+    open my $fh, '>:raw', $path or die "cannot write $path: $!";
+    print {$fh} encode('cp1251', $reg_text);
+    close $fh;
+
+    my $r = parse_putty_reg($path);
+    is(scalar @{ $r->{sessions} }, 1, 'CP1251 file parsed');
+    is($r->{sessions}[0]{host}, 'сервер.example', 'CP1251 bytes decoded via fallback');
+};
+
+subtest 'size guard: oversized file refused, counted as skipped' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $path = "$dir/huge.reg";
+    open my $fh, '>', $path or die "cannot create $path: $!";
+    truncate($fh, IMPORT_MAX_FILE_SIZE + 1) or die "truncate failed: $!";
+    close $fh;
+
+    my $r = parse_putty_reg($path);
+    is(scalar @{ $r->{sessions} }, 0, 'no sessions');
+    is($r->{skipped}, 1, 'oversized file counted as skipped');
+    like(join("\n", @{ $r->{warnings} }), qr/too large/, 'too-large warning');
+};
+
+subtest 'detect_format: content rules for wrong/missing extensions' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+
+    write_text("$dir/plain.reg",
+        "Windows Registry Editor Version 5.00\n\n[HKEY_LOCAL_MACHINE\\Software\\Foo]\n");
+    is(detect_format("$dir/plain.reg"), undef, '.reg without SimonTatham -> undef');
+
+    write_text("$dir/noext",
+        "[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\x]\n\"HostName\"=\"10.0.0.1\"\n");
+    is(detect_format("$dir/noext"), 'putty_reg', 'extension-less PuTTY export sniffed');
+
+    write_text("$dir/other.xml", "<?xml version=\"1.0\"?>\n<foo/>\n");
+    is(detect_format("$dir/other.xml"), undef, 'non-SuperPutty .xml -> undef');
+
+    write_text("$dir/bad.remmina", "name=x\nserver=y\n");
+    is(detect_format("$dir/bad.remmina"), undef, '.remmina without [remmina] -> undef');
+};
+
+subtest 'superputty: > inside attribute value does not break the scan' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $xml = qq{<?xml version="1.0" encoding="utf-8"?>\n}
+        . qq{<ArrayOfSessionData>\n}
+        . qq{  <SessionData SessionId="F/gt" SessionName="a>b" Host="10.7.0.1" Port="22" Proto="SSH" />\n}
+        . qq{</ArrayOfSessionData>\n};
+    my $path = "$dir/gt.xml";
+    write_text($path, $xml);
+
+    my $r = parse_superputty_xml($path);
+    is(scalar @{ $r->{sessions} }, 1, 'one session parsed');
+    is($r->{sessions}[0]{name}, 'a>b', 'name with > kept');
+    is_deeply($r->{sessions}[0]{folder_path}, ['F'], 'folder kept');
+};
+
+subtest 'remmina: password values never appear in warnings' => sub {
+    my $r = parse_remmina("$FIX/mini_remmina");
+    my $warn = join("\n", @{ $r->{warnings} });
+    unlike($warn, qr/L3GQZxxrQyc/, 'first opaque password absent');
+    unlike($warn, qr/Di51W\+gcRmw/, 'second opaque password absent');
+};
+
+###############################################################################
+# Source guards
+###############################################################################
+
+my $import_src = slurp("$RealBin/../../lib/PACImport.pm");
+
+subtest 'guard: PACImport stays headless (no Gtk3)' => sub {
+    unlike($import_src, qr/use\s+Gtk3/, 'PACImport does not use Gtk3');
+    unlike($import_src, qr/Gtk3::/, 'no Gtk3:: references');
+};
+
+subtest 'guard: PACImport never prints secret values' => sub {
+    # The module must not print anything at all (no STDERR/STDOUT leakage of
+    # parsed passwords); warnings are returned as data, never printed.
+    unlike($import_src, qr/print\s/, 'no print statements');
+    unlike($import_src, qr/STDOUT|STDERR/, 'no STDOUT/STDERR handles');
+};
+
+subtest 'constant: IMPORT_MAX_FILE_SIZE exported' => sub {
+    ok(defined IMPORT_MAX_FILE_SIZE, 'IMPORT_MAX_FILE_SIZE defined');
+    is(IMPORT_MAX_FILE_SIZE, 50 * 1024 * 1024, '50 MiB');
+};
+
+done_testing();

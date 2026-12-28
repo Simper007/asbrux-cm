@@ -1,0 +1,4 @@
+[remmina]
+name=noserver
+protocol=SSH
+username=x
