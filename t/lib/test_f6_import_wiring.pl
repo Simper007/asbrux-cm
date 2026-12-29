@@ -2,14 +2,15 @@
 #
 # Source-inspection guards for the F6 external-import wiring:
 #   - the Glade footer button btnImportExternal (config footer, stock open);
-#   - the PACConfig wizard (_importWizard -> _doImport) and its contract:
-#     format detection, preview with counts/warnings, the PuTTY-only
-#     ProxyPassword opt-in checkbox (OQ-5), secrets never imported by
-#     default, container+folder groups via resolve_group_name, flat proxy
-#     keys, lazy-crypt mark_all (never hand-encrypted), tree/tray/changed
-#     refresh;
-#   - the PACMain tree context-menu item delegating to the wizard;
-#   - the legacy YAML import (__importNodes) stays untouched.
+#   - the PACConfig import pipeline (_importWizard -> PACImportWizard ->
+#     _doImport): target validation, the parse dispatch, container+folder
+#     groups via resolve_group_name, flat proxy keys, lazy-crypt mark_all
+#     (never hand-encrypted), tree/tray/changed refresh, and the F7 result
+#     contract (a result hash, no dialog in the apply path);
+#   - the legacy YAML import (__importNodes) branches stay untouched.
+#
+# F7 NOTE: the wizard UI itself (PACImportWizard.pm), the unified tree menu
+# item and the B3 chooser filters moved to test_f7_import_wizard_wiring.pl.
 #
 # PACConfig/PACMain pull Gtk3 '-init' at compile time and a functional test
 # would need a display plus a live configuration; these guards inspect the
@@ -66,48 +67,23 @@ like($config, qr/^use Data::UUID;/m, 'PACConfig imports Data::UUID');
 # Sibling convention (btnResetDefaults/btnExportYAML): explicit image + label.
 like($config, qr/_\(\$self, 'btnImportExternal'\)->set_image\(Gtk3::Image->new_from_icon_name\('document-open', 'button'\)\);/,
     'btnImportExternal gets the document-open button image');
-like($config, qr/_\(\$self, 'btnImportExternal'\)->set_label\(_t\('Import sessions\.\.\.'\)\);/,
-    'btnImportExternal gets an explicit translatable label');
+like($config, qr/_\(\$self, 'btnImportExternal'\)->set_label\(_t\('Import connections\.\.\.'\)\);/,
+    'btnImportExternal gets an explicit translatable label (F7 OQ-1)');
 like($config, qr/_\(\$self, 'btnImportExternal'\)->signal_connect\('clicked' => sub \{\s*\n\s*\$self->_importWizard\(\);/,
     'btnImportExternal clicked opens the import wizard');
 
-# --- PACConfig: the wizard ---------------------------------------------------
+# --- PACConfig: the wizard entry (F7: thin delegate) ---------------------------
 my $wizard = extract_sub($config, '_importWizard');
 ok(defined $wizard, '_importWizard body extracted');
-like($wizard, qr/PACImport::detect_format\(\$path\)/, 'the wizard detects the format');
-like($wizard, qr/!defined \$format/, 'an unrecognized file is reported, not imported');
-# Target validation: root or a non-protected group only.
-like($wizard, qr/'_is_group'/, 'the wizard requires a group target');
-like($wizard, qr/'_protected'/, 'the wizard refuses protected targets');
-# First parse without proxy passwords (OQ-5 default), then the preview.
-like($wizard, qr/_parseImportFile\(\$path, \$format, 0\)/,
-    'the preview parse drops proxy passwords by default (OQ-5)');
-like($wizard, qr/Sessions to import/, 'the preview shows the session count');
-like($wizard, qr/Passwords not imported/, 'the preview shows the not-imported password count');
-# The opt-in checkbox: PuTTY only, and only when passwords were dropped.
-like($wizard, qr/\$format eq 'putty_reg' && \$summary->\{'secrets_skipped'\} > 0/,
-    'the ProxyPassword checkbox appears for PuTTY only when passwords were dropped');
-like($wizard, qr/Gtk3::CheckButton->new\(_t\(/, 'the checkbox label is translatable');
-like($wizard, qr/Read the checkbox BEFORE destroying the dialog/,
-    'the checkbox is read before the dialog is destroyed (widget lifetime)');
-like($wizard, qr/\$self->_doImport\(\$path, \$format, \$include_proxy, \$parent_uuid\)/,
-    'accepting the preview applies the import');
-# Markup safety: the path and warnings are escaped with __().
-like($wizard, qr/__\(\$path\)/, 'the file path is escaped with __() in markup messages');
-like($wizard, qr/map \{ __\(\$_\) \} \@warnings/, 'parser warnings are escaped with __()');
-# B3: GTK globs are case-sensitive on Linux, so EVERY chooser filter needs an
-# upper-case variant next to its lower-case patterns (the owner's Sessions.XML
-# was hidden by the lower-case-only filter). Pin each filter's pattern list
-# separately: a token surviving only in the combined "Supported exports"
-# filter would hide a per-filter regression.
-like($wizard, qr/_t\('Supported exports'\),\s*\['\*\.reg',\s*'\*\.REG',\s*'\*\.xml',\s*'\*\.XML',\s*'\*\.remmina',\s*'\*\.REMMINA'\]/,
-    'the combined filter lists both cases for all three extensions');
-like($wizard, qr/_t\('PuTTY registry export'\),\s*\['\*\.reg',\s*'\*\.REG'\]/,
-    'the PuTTY filter carries *.REG next to *.reg');
-like($wizard, qr/_t\('SuperPutty sessions file'\),\s*\['\*\.xml',\s*'\*\.XML'\]/,
-    'the SuperPutty filter carries *.XML next to *.xml');
-like($wizard, qr/_t\('Remmina profile files'\),\s*\['\*\.remmina',\s*'\*\.REMMINA'\]/,
-    'the Remmina filter carries *.REMMINA next to *.remmina');
+# Target validation: root or a non-protected group only (single choke point
+# for both entry paths - footer button and tree menu).
+like($wizard, qr/'_is_group'/, 'the entry requires a group target');
+like($wizard, qr/'_protected'/, 'the entry refuses protected targets');
+like($wizard, qr/PACImportWizard->new\(/, 'the entry constructs the F7 wizard');
+like($wizard, qr/return \$wizard->run\(\);/, 'the entry delegates to the wizard run loop');
+# The wizard UI (preview counts/warnings, the PuTTY-only ProxyPassword
+# opt-in checkbox, B3 filters) and the tree-menu wiring are pinned in
+# test_f7_import_wizard_wiring.pl.
 
 # --- PACConfig: the parse dispatch -------------------------------------------
 my $parse = extract_sub($config, '_parseImportFile');
@@ -178,22 +154,16 @@ like($doimport, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/,
 like($doimport, qr/\$tree->_setTreeFocus\(\$container_uuid\);/, 'the tree focuses the new container');
 like($doimport, qr/\$tray->set_tray_menu\(\) if defined \$tray;/, 'the tray menu is refreshed (optional tray safe)');
 like($doimport, qr/\$main->_setCFGChanged\(1\);/, 'the cfg is marked changed');
-like($doimport, qr/__\(\$container_name\)/, 'the success message escapes the group name');
+# F7: the outcome is a result hash for the wizard - no dialog in this path.
+like($doimport, qr/return \{ ok => 0, error => 'no_sessions'/, 'an empty parse returns the no_sessions result');
+unlike($doimport, qr/_wMessage/, 'the apply path shows no dialog (the wizard renders the outcome)');
 # No hand-rolled crypto: the save path owns encryption.
 unlike($doimport, qr/_cipherCFG|encrypt_env|_wSetPACPassword/,
     'the import never encrypts by hand (lazy-crypt contract)');
 
-# --- PACMain: the tree context-menu item -------------------------------------
-like($main, qr/label => _t\('Import from PuTTY \/ SuperPutty \/ Remmina\.\.\.'\)/,
-    'the tree menu offers the external import');
-like($main, qr/\$PACMain::FUNCS\{_CONFIG\}->_importWizard\(\$ext_import_parent\)/,
-    'the menu item delegates to the PACConfig wizard');
-like($main, qr/my \$ext_import_parent = \(\$\$self\{_CFG\}\{'environments'\}\{\$sel\[0\]\}\{'_is_group'\} \|\| \$sel\[0\] eq '__PAC__ROOT__'\)/,
-    'the parent is the selected group (or root)');
-like($main, qr/\$\$self\{_CFG\}\{'environments'\}\{\$sel\[0\]\}\{'parent'\} \/\/ '__PAC__ROOT__'\);/,
-    'a missing parent falls back to root');
-like($main, qr/\$\$self\{_CFG\}\{'environments'\}\{\$sel\[0\]\}\{'parent'\} \/\/ '__PAC__ROOT__'/,
-    'a selected connection imports under its own parent group');
+# --- PACMain: tree-menu wiring moved to F7 --------------------------------------
+# The unified 'Import connections...' item (OQ-5 sensitivity, parent
+# resolution, delegation) is pinned in test_f7_import_wizard_wiring.pl.
 
 # --- PACMain: the legacy YAML import stays untouched --------------------------
 like($main, qr/sub __importNodes \{/, 'the legacy YAML import sub still exists');
@@ -201,7 +171,5 @@ my $legacy = extract_sub($main, '__importNodes');
 ok(defined $legacy, '__importNodes body extracted');
 like($legacy, qr/YAML::LoadFile\(\$file\)/, 'the legacy import still reads YAML');
 like($legacy, qr/\$self->_pasteNodes\(\$parent_uuid, \$child\)/, 'the legacy import still pastes nodes');
-like($main, qr/label => _t\('Import connection\.\.\.'\)|label => _t\('Import connection\(s\)\.\.\.'\)/,
-    'the legacy YAML import menu item is still offered');
 
 done_testing();

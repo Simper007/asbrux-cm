@@ -3760,27 +3760,24 @@ sub _treeConnections_menu {
             }
         }
     });
-    # Import
+    # Import (F7: the unified wizard covers AsbruX YAML exports AND
+    # PuTTY / SuperPutty / Remmina).  Owner decision OQ-5 variant A: enabled
+    # only with exactly one selected node - a group/root imports into itself,
+    # a connection into its parent group, multiple selection disables the
+    # item.  Protected targets are refused inside the wizard (_importWizard
+    # validates the target as the single choke point).
+    my $import_target;
+    if (@sel == 1) {
+        $import_target = ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__')
+            ? $sel[0]
+            : ($$self{_CFG}{'environments'}{$sel[0]}{'parent'} // '__PAC__ROOT__');
+    }
     push(@tree_menu_items, {
-        label => _t('Import connection(s)...'),
+        label => _t('Import connections...'),
     logical_icon => 'open', stockicon => 'gtk-open',
-        tooltip => _t('Import connection(s) from a file'),
-        sensitive =>  (scalar(@sel) == 1) && ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__'),
-        code => sub { $self->__importNodes }
-    });
-    # F6: Import from foreign session managers (PuTTY / SuperPutty / Remmina).
-    # Delegates to the PACConfig wizard; the container group lands under the
-    # selected group (or the selected connection's parent group).  Protected
-    # targets are refused inside the wizard itself.
-    my $ext_import_parent = ($$self{_CFG}{'environments'}{$sel[0]}{'_is_group'} || $sel[0] eq '__PAC__ROOT__')
-        ? $sel[0]
-        : ($$self{_CFG}{'environments'}{$sel[0]}{'parent'} // '__PAC__ROOT__');
-    push(@tree_menu_items, {
-        label => _t('Import from PuTTY / SuperPutty / Remmina...'),
-    logical_icon => 'open', stockicon => 'gtk-open',
-        tooltip => _t('Import sessions from PuTTY, SuperPutty or Remmina export files'),
-        sensitive => 1,
-        code => sub { $PACMain::FUNCS{_CONFIG}->_importWizard($ext_import_parent); }
+        tooltip => _t('Import connections from an AsbruX export or a PuTTY / SuperPutty / Remmina file'),
+        sensitive => (defined $import_target) ? 1 : 0,
+        code => sub { $PACMain::FUNCS{_CONFIG}->_importWizard($import_target); }
     });
     # Quick Edit variables
     my @var_submenu;
@@ -6327,30 +6324,55 @@ sub __exportNodes {
 
 sub __importNodes {
     my $self = shift;
+    # F7: the unified import wizard calls this with an explicit
+    # ($file, $parent_uuid) pair, so neither the chooser nor the tree
+    # selection is needed.  The no-argument form stays as a backward-
+    # compatible fallback (owner decision OQ-8 variant A): selection +
+    # chooser below.  The FULL-confirm/restart and partial-paste branches
+    # after validation are untouched.
+    my $file            = shift;
+    my $parent_override = shift;
 
     my @sel = $$self{_GUI}{treeConnections}->_getSelectedUUIDs();
 
-    my $parent_uuid = $sel[0];
-    my $parent_name = $$self{_CFG}{'environments'}{$sel[0]}{'name'};
+    my $parent_uuid = $parent_override // $sel[0];
+    # (The old $parent_name read here was dead code and autovivified a
+    # junk environments{''} record when the tree selection was empty -
+    # e.g. import launched from the preferences footer.)
 
-    my $choose = Gtk3::FileChooserDialog->new(
-        sprintf(_t('%s (v%s) Choose a YAML file to Import'), $APPNAME, $APPVERSION),
-        $$self{_WINDOWCONFIG},
-        'GTK_FILE_CHOOSER_ACTION_OPEN',
-        _t('Import') , 'GTK_RESPONSE_ACCEPT',
-        _t('Cancel') , 'GTK_RESPONSE_CANCEL',
-    );
-    $choose->set_do_overwrite_confirmation(1);
-    $choose->set_current_folder($ENV{'HOME'} // '/tmp');
-    my $filter = Gtk3::FileFilter->new();
-    $filter->set_name('YAML Files');
-    $filter->add_pattern('*.yml');
-    $choose->add_filter($filter);
+    if (!defined $file) {
+        my $choose = Gtk3::FileChooserDialog->new(
+            sprintf(_t('%s (v%s) Choose a YAML file to Import'), $APPNAME, $APPVERSION),
+            $$self{_WINDOWCONFIG},
+            'GTK_FILE_CHOOSER_ACTION_OPEN',
+            _t('Import') , 'GTK_RESPONSE_ACCEPT',
+            _t('Cancel') , 'GTK_RESPONSE_CANCEL',
+        );
+        $choose->set_do_overwrite_confirmation(1);
+        $choose->set_current_folder($ENV{'HOME'} // '/tmp');
+        # B3 lesson: GTK globs are case-sensitive on Linux, so every
+        # extension needs its upper-case variant too (plus the .yaml
+        # spelling the wizard accepts).
+        my $filter = Gtk3::FileFilter->new();
+        $filter->set_name('YAML Files');
+        $filter->add_pattern('*.yml');
+        $filter->add_pattern('*.YML');
+        $filter->add_pattern('*.yaml');
+        $filter->add_pattern('*.YAML');
+        $choose->add_filter($filter);
 
-    my $out = $choose->run();
-    my $file = $choose->get_filename();
-    $choose->destroy();
-    if (($out ne 'accept') || (!-f $file) || ($file !~ /^(.+)\.yml$/go)) {
+        my $out = $choose->run();
+        $file = $choose->get_filename();
+        $choose->destroy();
+        if ($out ne 'accept') {
+            return 1;
+        }
+    }
+
+    # Case-insensitive extension check (F7): .yml/.yaml in any case, matching
+    # the wizard's plan_import_source.  The wizard pre-validates its file, so
+    # this guard only catches sources that changed in the meantime.
+    if (!-f $file || $file !~ /\.ya?ml\z/io) {
         return 1;
     }
 
@@ -7858,7 +7880,14 @@ the return value, the user message carries the outcome).
 
 =head2 sub __importNodes
 
-Imports nodes from previous generated file
+Imports nodes from a previously generated AsbruX YAML export or backup file.
+
+Optional leading arguments (F7 unified import wizard): C<($file, $parent_uuid)> -
+with both given, neither the file chooser nor the tree selection is consulted.
+Called without arguments, it stays a backward-compatible fallback (owner
+decision OQ-8 variant A): the target is the selected tree node and the source
+is picked through the YAML chooser.  The FULL-backup confirm/restart and the
+partial-export paste branches behave identically in both forms.
 
 =head2 sub _bulkEdit
 

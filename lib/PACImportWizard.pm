@@ -1,0 +1,639 @@
+package PACImportWizard;
+
+###############################################################################
+# This file is part of AsbruX Connection Manager
+#
+# Copyright (C) 2026 Artem Naumov <simper@outlook.com>
+#
+# AsbruX Connection Manager is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# AsbruX Connection Manager is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+###############################################################################
+
+###############################################################################
+# F7: unified import wizard.
+#
+# ONE entry point (PACConfig::_importWizard) for every connection import
+# source: AsbruX's own YAML exports/backups, PuTTY .reg, SuperPutty
+# Sessions.XML and Remmina *.remmina folders.  Replaces the two legacy tree
+# menu items ("Import connection(s)..." and "Import from PuTTY / SuperPutty
+# / Remmina..."); the settings footer button leads here as well.
+#
+# Built as a Gtk3::Dialog + Gtk3::Notebook (no Glade changes; NOT
+# Gtk3::Assistant - deprecated upstream, NOT Gtk3::Stack - not available in
+# the Gtk3 version this fork targets).  Four pages:
+#
+#   0. Format  - radio list of the four formats (owner decision OQ-2).
+#   1. Source  - file chooser (YAML / PuTTY / SuperPutty) or folder chooser
+#                (Remmina ONLY, owner decision OQ-7, closes bug B2); the
+#                pick is validated headlessly by PACImport::plan_import_
+#                source().  A format/file mismatch is an error with a hint,
+#                NEVER an automatic format switch (owner decision OQ-3).
+#   2. Summary - YAML: full/partial kind + element counts from
+#                classify_asbru_export().  External: parse preview (sessions,
+#                skipped entries, dropped passwords, warnings trimmed via
+#                trim_warnings) plus the PuTTY-only ProxyPassword opt-in
+#                checkbox shown when passwords were dropped (F6 OQ-5
+#                contract, unchanged).
+#   3. Result  - external formats only (owner decision OQ-4): what _doImport
+#                added.  The YAML branch never reaches this page.
+#
+# Routing (architect plan, owner decisions 2026-12-29):
+#   - YAML: the wizard DESTROYS ITSELF before calling
+#     PACMain::__importNodes($path, $parent_uuid) so the legacy FULL-confirm/
+#     restart and partial-paste sequences run with no modal on top.  Only the
+#     two optional __importNodes arguments are new; its branches are untouched.
+#   - External: PACConfig::_doImport() does the work and returns a result
+#     hash; page 3 renders it (the apply path never builds a message itself).
+#
+# Secrets policy is unchanged from F6: secrets are never imported by default,
+# the checkbox is the only opt-in, secret values are never logged.
+###############################################################################
+
+use strict;
+use warnings;
+use utf8;
+
+# PACConfig is the only loader and has already run "use Gtk3 '-init'" before
+# loading this module, so a plain "use Gtk3" here just pulls in the classes.
+use Gtk3;
+use PACUtils;    # _t, __, _wMessage (default exports)
+use PACImport qw(classify_asbru_export plan_import_source trim_warnings);
+
+# Short human names of the formats, for the mismatch error messages.
+my %FORMAT_SHORT = (
+    'asbru_yml'      => 'AsbruX YAML',
+    'putty_reg'      => 'PuTTY',
+    'superputty_xml' => 'SuperPutty',
+    'remmina_ini'    => 'Remmina',
+);
+
+###############################################################################
+# Construction
+###############################################################################
+
+sub new {
+    my ($class, %opts) = @_;
+    my $self = {
+        config        => $opts{'config'},        # PACConfig object (window, _CFG, parse/apply)
+        parent_uuid   => $opts{'parent_uuid'} // '__PAC__ROOT__',
+        format        => 'asbru_yml',            # default selection on page 0
+        path          => undef,                  # validated source (page 1)
+        plan          => undef,                  # plan_import_source result for $path
+        yaml_class    => undef,                  # classify_asbru_export result (YAML)
+        summary       => undef,                  # parse preview (external formats)
+        include_proxy => 0,                      # ProxyPassword opt-in (PuTTY)
+        result        => undef,                  # _doImport result hash (page 3)
+        page          => 0,
+    };
+    die "PACImportWizard: a PACConfig object is required\n"
+        unless (ref $self->{'config'} // '') eq 'PACConfig';
+    return bless $self, $class;
+}
+
+###############################################################################
+# Dialog skeleton and the run loop
+###############################################################################
+
+sub run {
+    my ($self) = @_;
+    my $cfg    = $self->{'config'};
+    my $window = $cfg->{'_WINDOWCONFIG'};
+
+    my $dlg = Gtk3::Dialog->new_with_buttons(
+        _t('Import connections...'),
+        $window,
+        'modal',
+    );
+    $dlg->set_border_width(5);
+    $dlg->set_icon_name('asbru-app-big');
+    $self->{'dlg'} = $dlg;
+
+    my $notebook = Gtk3::Notebook->new();
+    $dlg->get_content_area->pack_start($notebook, 1, 1, 0);
+    $self->{'notebook'} = $notebook;
+    # The flow is strictly linear (review major): hide the tab strip so a tab
+    # click can never desynchronise $self->{'page'} from the visible page and
+    # leave stale summary state behind.  Navigation is Back/Next/Import/Close.
+    $notebook->set_show_tabs(0);
+
+    $notebook->append_page($self->_buildFormatPage(), Gtk3::Label->new(_t('Format')));
+    $notebook->append_page($self->_buildSourcePage(), Gtk3::Label->new(_t('Source')));
+    $self->{'summary_box'} = Gtk3::VBox->new(0, 5);
+    $notebook->append_page($self->{'summary_box'}, Gtk3::Label->new(_t('Summary')));
+    $self->{'result_box'} = Gtk3::VBox->new(0, 5);
+    $notebook->append_page($self->{'result_box'}, Gtk3::Label->new(_t('Result')));
+
+    # Action buttons: all added once, shown/hidden per page by _syncButtons().
+    $self->{'btn_cancel'} = $self->_actionButton($dlg, 'cancel', _t('Cancel'));
+    $self->{'btn_back'}   = $self->_actionButton($dlg, 'back',   _t('Back'));
+    $self->{'btn_next'}   = $self->_actionButton($dlg, 'next',   _t('Next'));
+    $self->{'btn_import'} = $self->_actionButton($dlg, 'import', _t('Import'));
+    $self->{'btn_close'}  = $self->_actionButton($dlg, 'close',  _t('Close'));
+
+    $self->_updateSourceUi();
+    $dlg->show_all();
+    $self->_syncButtons();
+
+    my $yaml_go = 0;
+    my $done    = 0;
+    while (!$done) {
+        my $resp = $dlg->run();
+        # 'close' is the page-3 default button; every terminal response ends
+        # the loop (delete-event covers the window manager's X button).
+        if (!defined $resp || $resp eq 'cancel' || $resp eq 'close' || $resp eq 'delete-event') {
+            $done = 1;
+            next;
+        }
+
+        my $page = $self->{'page'};
+        if ($resp eq 'back') {
+            $self->{'page'} = $page - 1 if $page > 0;
+
+        } elsif ($resp eq 'next') {
+            if ($page == 0) {
+                $self->{'page'} = 1;
+            } elsif ($page == 1) {
+                # Validate the source again (it may have moved since choosing)
+                # and build the summary data; on failure stay on page 1 and
+                # refresh the buttons (the source may no longer be ready).
+                if (!$self->_prepareSummary()) {
+                    $self->_syncButtons();
+                    next;
+                }
+                $self->{'page'} = 2;
+                $self->_rebuildSummaryPage();
+            }
+
+        } elsif ($resp eq 'import' && $page == 2) {
+            # Defensive (review major): never hand an undefined path to
+            # __importNodes (legacy chooser fallback) or _doImport.
+            if (!$self->_sourceReady()) {
+                _wMessage($window, _t('The selected source is no longer available. Choose a source first.'));
+                $self->_syncButtons();
+                next;
+            }
+            if ($self->{'format'} eq 'asbru_yml') {
+                # Hand over to the legacy YAML import AFTER the dialog is
+                # gone (plan: the wizard must not stay modal on top of the
+                # FULL-confirm/restart or partial-paste sequence).
+                $yaml_go = 1;
+                $done    = 1;
+                next;
+            }
+            # Read the opt-in checkbox BEFORE any widget goes away.
+            $self->{'include_proxy'} =
+                ($self->{'cb_proxy'} && $self->{'cb_proxy'}->get_active()) ? 1 : 0;
+            my $res = $cfg->_doImport(
+                $self->{'path'}, $self->{'format'},
+                $self->{'include_proxy'}, $self->{'parent_uuid'},
+            );
+            if ((ref $res // '') ne 'HASH' || !$res->{'ok'}) {
+                $self->_importFailMessage($res);
+                next;    # stay on the summary page
+            }
+            $self->{'result'} = $res;
+            $self->{'page'}   = 3;
+            $self->_rebuildResultPage();
+        }
+
+        $notebook->set_current_page($self->{'page'});
+        $self->_syncButtons();
+    }
+
+    $dlg->destroy();
+
+    if ($yaml_go) {
+        my $main = $PACMain::FUNCS{_MAIN};
+        if (defined $main && defined $main->can('__importNodes')) {
+            $main->__importNodes($self->{'path'}, $self->{'parent_uuid'});
+        } else {
+            print STDERR "ERROR: import wizard - main window unavailable, YAML import skipped\n";
+        }
+    }
+    return 1;
+}
+
+sub _actionButton {
+    my ($self, $dlg, $id, $label) = @_;
+    my $btn = Gtk3::Button->new();
+    $btn->set_label($label);
+    $dlg->add_action_widget($btn, $id);
+    return $btn;
+}
+
+# Show/hide the action buttons and set the default response for the current
+# page.  Called after show_all() and after every page change.
+sub _syncButtons {
+    my ($self) = @_;
+    my $page = $self->{'page'};
+
+    $self->{'btn_back'}->set_visible($page >= 1 && $page <= 2);
+    $self->{'btn_next'}->set_visible($page <= 1);
+    $self->{'btn_next'}->set_sensitive($page == 0 || $self->_sourceReady());
+    $self->{'btn_import'}->set_visible($page == 2);
+    $self->{'btn_close'}->set_visible($page == 3);
+
+    my $default = 'cancel';
+    if    ($page == 3)    { $default = 'close'; }
+    elsif ($page == 2)    { $default = 'import'; }
+    # Page 1 without a ready source: Enter must do NOTHING.  'noop' matches
+    # no action button, so the dialog ends up without a default widget and a
+    # stray Enter is ignored - unlike 'next' (a misleading "not found" from
+    # _prepareSummary) and unlike 'cancel' (that would close the wizard).
+    elsif ($page == 1)    { $default = $self->_sourceReady() ? 'next' : 'noop'; }
+    else                  { $default = 'next'; }   # page 0: pick a format
+    $self->{'dlg'}->set_default_response($default);
+}
+
+sub _sourceReady {
+    my ($self) = @_;
+    return defined $self->{'path'}
+        && (ref $self->{'plan'} // '') eq 'HASH'
+        && $self->{'plan'}->{'ok'};
+}
+
+###############################################################################
+# Page 0: format selection
+###############################################################################
+
+sub _buildFormatPage {
+    my ($self) = @_;
+    my $vbox = Gtk3::VBox->new(0, 5);
+    $vbox->set_border_width(5);
+
+    my $intro = Gtk3::Label->new();
+    $intro->set_line_wrap(1);
+    $intro->set_xalign(0);
+    $intro->set_markup(_t('Choose the kind of export you want to import:'));
+    $vbox->pack_start($intro, 0, 0, 0);
+
+    # Radio list (owner decision OQ-2).  Direct _t() literals so xgettext
+    # extracts every label; the YAML format is the default selection.
+    my @formats = (
+        { key => 'asbru_yml',      label => _t('AsbruX connections (YAML export or backup)') },
+        { key => 'putty_reg',      label => _t('PuTTY (registry export, .reg)') },
+        { key => 'superputty_xml', label => _t('SuperPutty (Sessions.XML)') },
+        { key => 'remmina_ini',    label => _t('Remmina (folder of *.remmina files)') },
+    );
+    my $first;
+    for my $f (@formats) {
+        my $rb = $first
+            ? Gtk3::RadioButton->new_with_label($first, $f->{'label'})
+            : Gtk3::RadioButton->new_with_label(undef,  $f->{'label'});
+        $first = $rb unless defined $first;
+        $rb->set_active(1) if $f->{'key'} eq $self->{'format'};
+        $rb->signal_connect('toggled' => sub {
+            return 1 unless $rb->get_active();
+            $self->{'format'} = $f->{'key'};
+            # A source validated for another format is meaningless now.
+            $self->{'path'}       = undef;
+            $self->{'plan'}       = undef;
+            $self->{'summary'}    = undef;
+            $self->{'yaml_class'} = undef;
+            $self->_updateSourceUi();
+            # Clearing the source may disable Next (review critical).
+            $self->_syncButtons();
+            return 1;
+        });
+        $vbox->pack_start($rb, 0, 0, 0);
+    }
+
+    return $vbox;
+}
+
+###############################################################################
+# Page 1: source selection (file, or folder for Remmina only)
+###############################################################################
+
+sub _buildSourcePage {
+    my ($self) = @_;
+    my $vbox = Gtk3::VBox->new(0, 5);
+    $vbox->set_border_width(5);
+
+    $self->{'lbl_source_info'} = Gtk3::Label->new();
+    $self->{'lbl_source_info'}->set_line_wrap(1);
+    $self->{'lbl_source_info'}->set_xalign(0);
+    $vbox->pack_start($self->{'lbl_source_info'}, 0, 0, 0);
+
+    $self->{'btn_choose'} = Gtk3::Button->new();
+    $self->{'btn_choose'}->signal_connect('clicked' => sub {
+        $self->_chooseSource();
+        return 1;
+    });
+    $vbox->pack_start($self->{'btn_choose'}, 0, 0, 0);
+
+    # The chosen path goes in via set_text() - no markup, nothing to escape.
+    $self->{'lbl_path'} = Gtk3::Label->new();
+    $self->{'lbl_path'}->set_line_wrap(1);
+    $self->{'lbl_path'}->set_xalign(0);
+    $vbox->pack_start($self->{'lbl_path'}, 0, 0, 0);
+
+    return $vbox;
+}
+
+# Refresh the per-format hint and the choose button (file vs folder).
+sub _updateSourceUi {
+    my ($self) = @_;
+    my $format    = $self->{'format'};
+    my $is_folder = ($format eq 'remmina_ini');
+    $self->{'btn_choose'}->set_label($is_folder ? _t('Choose folder...') : _t('Choose file...'));
+    $self->{'lbl_source_info'}->set_text($self->_sourceHint($format));
+    $self->_updatePathLabel();
+}
+
+# Direct _t() literals (xgettext extraction), one per format.
+sub _sourceHint {
+    my ($format) = @_;
+    return _t('Choose an AsbruX YAML export or backup file.')   if $format eq 'asbru_yml';
+    return _t('Choose a PuTTY registry export file (.reg).')    if $format eq 'putty_reg';
+    return _t('Choose a SuperPutty Sessions.XML file.')         if $format eq 'superputty_xml';
+    return _t('Choose a folder containing *.remmina files (all of them are imported).');
+}
+
+sub _updatePathLabel {
+    my ($self) = @_;
+    $self->{'lbl_path'}->set_text($self->{'path'} // '');
+}
+
+# Per-format chooser filters.  B3: GTK globs are case-sensitive on Linux, so
+# every extension gets an upper-case variant next to the lower-case one; the
+# YAML format additionally accepts the .yaml spelling (F7 plan).
+sub _filtersFor {
+    my ($self, $format) = @_;
+    return (
+        [ _t('AsbruX YAML files'),       ['*.yml', '*.YML', '*.yaml', '*.YAML'] ],
+    ) if $format eq 'asbru_yml';
+    return (
+        [ _t('PuTTY registry export'),    ['*.reg', '*.REG'] ],
+    ) if $format eq 'putty_reg';
+    return (
+        [ _t('SuperPutty sessions file'), ['*.xml', '*.XML'] ],
+    ) if $format eq 'superputty_xml';
+    return ();    # remmina_ini: folder chooser, no file filters
+}
+
+# Open the nested chooser, validate the pick headlessly, store it on success.
+sub _chooseSource {
+    my ($self) = @_;
+    my $cfg      = $self->{'config'};
+    my $window   = $cfg->{'_WINDOWCONFIG'};
+    my $format   = $self->{'format'};
+    my $is_folder = ($format eq 'remmina_ini');
+
+    my $chooser = Gtk3::FileChooserDialog->new(
+        ($is_folder ? _t('Choose a Remmina folder') : _t('Choose a file to import')),
+        $self->{'dlg'},
+        ($is_folder ? 'GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER' : 'GTK_FILE_CHOOSER_ACTION_OPEN'),
+        _t('Choose'), 'GTK_RESPONSE_ACCEPT',
+        _t('Cancel'), 'GTK_RESPONSE_CANCEL',
+    );
+    $chooser->set_current_folder($ENV{'HOME'} // '/tmp');
+    if (!$is_folder) {
+        for my $spec ($self->_filtersFor($format)) {
+            my $filter = Gtk3::FileFilter->new();
+            $filter->set_name($spec->[0]);
+            $filter->add_pattern($_) for @{ $spec->[1] };
+            $chooser->add_filter($filter);
+        }
+    }
+
+    my $out  = $chooser->run();
+    my $path = $chooser->get_filename();
+    $chooser->destroy();
+    if ($out eq 'accept' && defined $path && length $path) {
+        my $plan = plan_import_source($format, $path);
+        if (!$plan->{'ok'}) {
+            # Owner decision OQ-3: report and stay - never switch formats, never
+            # import a mismatched source.
+            _wMessage($window, $self->_sourceErrorMessage($plan, $format));
+        } else {
+            $self->{'path'}       = $path;
+            $self->{'plan'}       = $plan;
+            $self->{'summary'}    = undef;
+            $self->{'yaml_class'} = undef;
+            $self->_updatePathLabel();
+        }
+    }
+    # The pick (or its failure) may change Next's sensitivity - recalculate
+    # (review critical: without this the wizard sticks on page 1).
+    $self->_syncButtons();
+}
+
+# Translate a plan_import_source error code into a user message.  Direct _t()
+# literals per code so xgettext extracts them all.
+sub _sourceErrorMessage {
+    my ($self, $plan, $format) = @_;
+    my $code = $plan->{'error'} // '';
+
+    return _t('Unknown import format.')                      if $code eq 'unknown_format';
+    return _t('The selected file or folder does not exist.') if $code eq 'not_found';
+
+    if ($code eq 'bad_target_for_format') {
+        # Remmina takes a folder (OQ-7); every other format takes a file.
+        return _t('The Remmina import takes a FOLDER: choose a folder containing *.remmina files.')
+            if $format eq 'remmina_ini';
+        return _t('This import format takes a single file - choose a file, not a folder.');
+    }
+
+    return _t('The selected file is not a valid AsbruX export or backup.') if $code eq 'yaml_invalid';
+
+    if ($code eq 'looks_like_yaml') {
+        return _t("This file looks like an AsbruX YAML export.\nSelect the AsbruX YAML format to import it.");
+    }
+
+    if ($code eq 'format_mismatch') {
+        my $detected = $FORMAT_SHORT{ $plan->{'detected'} // '' } // ($plan->{'detected'} // '');
+        return sprintf(
+            _t("The file does not match the selected format.\nDetected: %s.\nChoose a matching format or select a different file."),
+            $detected,
+        );
+    }
+
+    if ($code eq 'not_recognized') {
+        # Remmina folders: detect_format() needs at least one *.remmina file
+        # to call a folder remmina_ini, so an empty/wrong folder lands here
+        # (review minor: the generic message talks about "files").
+        return _t('No *.remmina files found in the selected folder.')
+            if $format eq 'remmina_ini';
+        return _t('The selected file is not a recognized import source.');
+    }
+    return _t('The import source could not be validated.');
+}
+
+###############################################################################
+# Page 2: summary
+###############################################################################
+
+# Called on Next from page 1: re-validate the source, gather the summary data.
+# Returns 0 (stay on page 1) when the source is no longer importable.
+sub _prepareSummary {
+    my ($self) = @_;
+    my $cfg    = $self->{'config'};
+    my $window = $cfg->{'_WINDOWCONFIG'};
+    my $format = $self->{'format'};
+    my $path   = $self->{'path'};
+
+    my $plan = plan_import_source($format, $path // '');
+    if (!$plan->{'ok'}) {
+        _wMessage($window, $self->_sourceErrorMessage($plan, $format));
+        $self->{'path'} = undef;
+        $self->{'plan'} = undef;
+        $self->_updatePathLabel();
+        return 0;
+    }
+    $self->{'plan'} = $plan;
+
+    if ($format eq 'asbru_yml') {
+        # plan_import_source classified the file already and carries the
+        # result, so this step does not classify the (possibly large)
+        # backup a second time; the fallback only fires if that contract
+        # ever changes.
+        my $class = $plan->{'class'} // classify_asbru_export($path);
+        if (($class->{'kind'} // '') eq 'invalid') {
+            # plan_import_source already vetted this file; reaching here
+            # means it changed or vanished in the meantime.
+            _wMessage($window, _t('The selected file is not a valid AsbruX export or backup.'));
+            $self->{'path'} = undef;
+            $self->{'plan'} = undef;
+            $self->_updatePathLabel();
+            return 0;
+        }
+        $self->{'yaml_class'} = $class;
+        return 1;
+    }
+
+    # External: preview parse WITHOUT proxy passwords (F6 OQ-5 default).
+    my $summary = $cfg->_parseImportFile($path, $format, 0);
+    if (!@{ $summary->{'sessions'} // [] }) {
+        _wMessage($window, $cfg->_importNoSessionsMessage($path, $summary));
+        return 0;
+    }
+    $self->{'summary'} = $summary;
+    return 1;
+}
+
+# (Re)fill the summary page.  Called only when _prepareSummary succeeded.
+sub _rebuildSummaryPage {
+    my ($self) = @_;
+    my $box = $self->{'summary_box'};
+    for my $child ($box->get_children()) { $child->destroy(); }
+    $self->{'cb_proxy'} = undef;
+
+    if ($self->{'format'} eq 'asbru_yml') {
+        my $class = $self->{'yaml_class'} // {};
+        my $lbl = Gtk3::Label->new();
+        $lbl->set_line_wrap(1);
+        $lbl->set_xalign(0);
+        if (($class->{'kind'} // '') eq 'full') {
+            $lbl->set_markup(sprintf(
+                _t("Full configuration backup:\n<b>%d</b> connection(s), <b>%d</b> group(s).\nImporting it will SUBSTITUTE the current configuration and RESTART the application."),
+                $class->{'connections'} // 0,
+                $class->{'groups'} // 0,
+            ));
+        } else {
+            $lbl->set_markup(sprintf(
+                _t("Partial export:\n<b>%d</b> element(s) will be added to the target group."),
+                $class->{'elements'} // 0,
+            ));
+        }
+        $box->pack_start($lbl, 0, 0, 0);
+        return;
+    }
+
+    my $summary  = $self->{'summary'} // {};
+    my @sessions = @{ $summary->{'sessions'} // [] };
+
+    my $lbl = Gtk3::Label->new();
+    $lbl->set_line_wrap(1);
+    $lbl->set_xalign(0);
+    # Dynamic parts (path) escaped with __() as elsewhere in the codebase.
+    $lbl->set_markup(sprintf(
+        _t("Source: <b>%s</b>\n\nSessions to import: <b>%d</b>\nEntries skipped: <b>%d</b>\nPasswords not imported: <b>%d</b>"),
+        __($self->{'path'} // ''),
+        scalar @sessions,
+        $summary->{'skipped'} // 0,
+        $summary->{'secrets_skipped'} // 0,
+    ));
+    $box->pack_start($lbl, 0, 0, 0);
+
+    # Warnings: shared display cap (commit-1 helper), escaped, overflow counted.
+    my ($shown, $more) = trim_warnings($summary->{'warnings'}, 5);
+    if (@$shown || $more) {
+        my $wlbl = Gtk3::Label->new();
+        $wlbl->set_line_wrap(1);
+        $wlbl->set_xalign(0);
+        $wlbl->set_markup(join("\n", map { __($_) } @$shown)
+            . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
+        $box->pack_start($wlbl, 0, 0, 0);
+    }
+
+    # F6 OQ-5 opt-in: PuTTY only, and only when passwords were dropped.
+    if ($self->{'format'} eq 'putty_reg' && ($summary->{'secrets_skipped'} // 0) > 0) {
+        $self->{'cb_proxy'} = Gtk3::CheckButton->new(_t('Also import the proxy passwords (ProxyPassword)'));
+        $box->pack_start($self->{'cb_proxy'}, 0, 0, 5);
+    }
+}
+
+###############################################################################
+# Page 3: result (external formats only)
+###############################################################################
+
+sub _rebuildResultPage {
+    my ($self) = @_;
+    my $box = $self->{'result_box'};
+    for my $child ($box->get_children()) { $child->destroy(); }
+
+    my $res = $self->{'result'} // {};
+    my $lbl = Gtk3::Label->new();
+    $lbl->set_line_wrap(1);
+    $lbl->set_xalign(0);
+    # The group name is dynamic markup content: escape it with __().
+    $lbl->set_markup(sprintf(
+        _t("Import finished:\n<b>%d</b> session(s) added to group <b>%s</b>."),
+        $res->{'added'} // 0,
+        __($res->{'container_name'} // ''),
+    ));
+    $box->pack_start($lbl, 0, 0, 0);
+
+    my ($shown, $more) = trim_warnings($res->{'warnings'}, 5);
+    if (@$shown || $more) {
+        my $wlbl = Gtk3::Label->new();
+        $wlbl->set_line_wrap(1);
+        $wlbl->set_xalign(0);
+        $wlbl->set_markup(join("\n", map { __($_) } @$shown)
+            . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
+        $box->pack_start($wlbl, 0, 0, 0);
+    }
+
+    if (($res->{'secrets_skipped'} // 0) > 0) {
+        my $slbl = Gtk3::Label->new();
+        $slbl->set_line_wrap(1);
+        $slbl->set_xalign(0);
+        $slbl->set_markup(sprintf(_t('%d password(s) were NOT imported.'), $res->{'secrets_skipped'}));
+        $box->pack_start($slbl, 0, 0, 0);
+    }
+}
+
+# Defensive failure from _doImport (the wizard pre-checks both cases on page 2).
+sub _importFailMessage {
+    my ($self, $res) = @_;
+    my $window = $self->{'config'}{'_WINDOWCONFIG'};
+    my $err    = (ref $res // '') eq 'HASH' ? ($res->{'error'} // '') : '';
+    if ($err eq 'no_sessions') {
+        _wMessage($window, $self->{'config'}->_importNoSessionsMessage(
+            $self->{'path'} // '', { 'warnings' => $res->{'warnings'} }));
+    } elsif ($err eq 'no_main') {
+        _wMessage($window, _t('Import failed: the main window is not available.'));
+    } else {
+        _wMessage($window, _t('Import failed.'));
+    }
+}
+
+1;

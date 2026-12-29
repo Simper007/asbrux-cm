@@ -50,6 +50,7 @@ use Time::HiRes ();  # ms-precision stamps for the exporter DIAG
 use Gtk3 '-init';
 use Gtk3::SimpleList;
 # use PACIcons; # symbolic icon mapping - REMOVED, will use standard GTK icons
+use PACImportWizard;  # F7: the unified import wizard (loaded after Gtk3 '-init')
 
 # PAC modules
 use PACUtils;
@@ -293,7 +294,7 @@ sub _initGUI {
     _($self, 'btnExportYAML')->set_image(Gtk3::Image->new_from_icon_name('document-save-as', 'button'));
     _($self, 'btnExportYAML')->set_label(_t('Export config...'));
     _($self, 'btnImportExternal')->set_image(Gtk3::Image->new_from_icon_name('document-open', 'button'));
-    _($self, 'btnImportExternal')->set_label(_t('Import sessions...'));
+    _($self, 'btnImportExternal')->set_label(_t('Import connections...'));
     _($self, 'alignShellOpts')->add(($$self{_SHELL} = PACTermOpts->new())->{container});
     _($self, 'alignGlobalVar')->add(($$self{_VARIABLES} = PACGlobalVarEntry->new())->{container});
     _($self, 'alignCmdRemote')->add(($$self{_CMD_REMOTE} = PACExecEntry->new(undef, undef, 'remote'))->{container});
@@ -901,30 +902,26 @@ sub _exporter {
 }
 
 ###############################################################################
-# F6: External import wizard (PuTTY .reg / SuperPutty Sessions.XML / Remmina)
+# F6/F7: import entry point (F7 unified wizard: AsbruX YAML + PuTTY .reg /
+# SuperPutty Sessions.XML / Remmina folders)
 #
 # Entry points:
 #   - the 'btnImportExternal' footer button (imports under __PAC__ROOT__)
 #   - the tree context menu: PACMain delegates here via $PACMain::FUNCS{_CONFIG}
-#     and passes the selected group as the parent.
-# The parsing itself lives in PACImport (headless, never dies); this code only
-# runs the dialogs and turns raw records into environment records.
+#     and passes the resolved target (group/root, or a connection's parent).
+# The wizard UI itself lives in PACImportWizard (format -> source -> summary
+# -> result); the parsing lives in PACImport (headless, never dies).  This
+# code only validates the target, runs the wizard and turns raw records into
+# environment records (_doImport).
 #
 # Secrets policy (owner decisions OQ-2/OQ-5, TODO.md):
 #   - Remmina "password=" and PuTTY "ProxyPassword" are NOT imported by
-#     default; the preview dialog offers a PuTTY-only checkbox that re-parses
-#     with include_proxy_pass => 1.
+#     default; the wizard's summary page offers a PuTTY-only checkbox that
+#     re-parses with include_proxy_pass => 1.
 #   - Imported plaintext secrets stay plaintext until the usual _cipherCFG
 #     save (lazy-crypt contract): PACCryptStore::mark_all() marks them, this
 #     code never hand-encrypts and never logs secret values.
 ###############################################################################
-
-# Format key -> human-readable label (preview dialog title/body).
-my %IMPORT_FORMAT_LABEL = (
-    'putty_reg'      => 'PuTTY (.reg)',
-    'superputty_xml' => 'SuperPutty (Sessions.XML)',
-    'remmina_ini'    => 'Remmina (*.remmina)',
-);
 
 # Container group base name (owner decision OQ-4).  Direct _t() literals in
 # branches (not a hash lookup) so xgettext extracts them; translated at use
@@ -952,118 +949,14 @@ sub _importWizard {
         }
     }
 
-    # 1. Choose the source: one export file or a folder full of *.remmina.
-    my $choose = Gtk3::FileChooserDialog->new(
-        _t('Choose a PuTTY .reg, SuperPutty .xml or Remmina .remmina file, or a folder with .remmina files'),
-        $$self{_WINDOWCONFIG},
-        'GTK_FILE_CHOOSER_ACTION_OPEN',
-        _t('Import') , 'GTK_RESPONSE_ACCEPT',
-        _t('Cancel') , 'GTK_RESPONSE_CANCEL',
+    # F7: the wizard UI (format radios -> source -> summary -> result) lives
+    # in PACImportWizard; its YAML branch routes back into
+    # PACMain::__importNodes($path, $parent_uuid) after the dialog is gone.
+    my $wizard = PACImportWizard->new(
+        config      => $self,
+        parent_uuid => $parent_uuid,
     );
-    $choose->set_current_folder($ENV{'HOME'} // '/tmp');
-    # GTK globs are case-sensitive on Linux, so every extension needs an
-    # upper-case variant next to the lower-case one: the owner's SuperPutty
-    # export Sessions.XML was hidden by the lower-case-only filter (bug B3).
-    # PACImport::detect_format() is case-insensitive, so a visible file of
-    # any case is still recognized.
-    for my $spec (
-        [ _t('Supported exports'),        ['*.reg', '*.REG', '*.xml', '*.XML', '*.remmina', '*.REMMINA'] ],
-        [ _t('PuTTY registry export'),    ['*.reg', '*.REG'] ],
-        [ _t('SuperPutty sessions file'), ['*.xml', '*.XML'] ],
-        [ _t('Remmina profile files'),    ['*.remmina', '*.REMMINA'] ],
-    ) {
-        my $filter = Gtk3::FileFilter->new();
-        $filter->set_name($spec->[0]);
-        $filter->add_pattern($_) for @{ $spec->[1] };
-        $choose->add_filter($filter);
-    }
-
-    my $out = $choose->run();
-    my $path = $choose->get_filename();
-    $choose->destroy();
-    if ($out ne 'accept' || !defined $path || !length $path) {
-        return 1;
-    }
-
-    # 2. Detect the format (extension first, then a content sanity check).
-    my $format = PACImport::detect_format($path);
-    if (!defined $format) {
-        _wMessage($$self{_WINDOWCONFIG}, sprintf(_t("File <b>%s</b> is not a recognized PuTTY / SuperPutty / Remmina export."), __($path)));
-        return 1;
-    }
-
-    # 3. First parse WITHOUT proxy passwords (OQ-5 default) for the preview.
-    my $summary = $self->_parseImportFile($path, $format, 0);
-    my @sessions = @{ $summary->{'sessions'} };
-
-    # 4. Nothing importable: report (with the parser warnings) and change nothing.
-    if (!@sessions) {
-        _wMessage($$self{_WINDOWCONFIG}, $self->_importNoSessionsMessage($path, $summary));
-        return 1;
-    }
-
-    # 5. Preview: counts, warnings and - PuTTY only, when proxy passwords were
-    #    dropped (OQ-5) - the opt-in checkbox that carries them.
-    my $dlg = Gtk3::Dialog->new_with_buttons(
-        sprintf(_t('Import from %s'), $IMPORT_FORMAT_LABEL{$format} // 'PuTTY / SuperPutty / Remmina'),
-        $$self{_WINDOWCONFIG},
-        'modal',
-    );
-    $dlg->set_border_width(5);
-    $dlg->set_icon_name('asbru-app-big');
-
-    my $vbox = Gtk3::VBox->new(0, 5);
-    $dlg->get_content_area->pack_start($vbox, 1, 1, 5);
-
-    my $lbl = Gtk3::Label->new();
-    $lbl->set_line_wrap(1);
-    $lbl->set_xalign(0);
-    # The label renders markup: every dynamic part (path, names) is escaped
-    # with __() as elsewhere in the codebase.
-    $lbl->set_markup(sprintf(
-        _t("Source: <b>%s</b>\n\nSessions to import: <b>%d</b>\nEntries skipped: <b>%d</b>\nPasswords not imported: <b>%d</b>"),
-        __($path),
-        scalar @sessions,
-        $summary->{'skipped'},
-        $summary->{'secrets_skipped'},
-    ));
-    $vbox->pack_start($lbl, 0, 0, 0);
-
-    my @warnings = @{ $summary->{'warnings'} };
-    if (@warnings) {
-        my $more = (@warnings > 5) ? @warnings - 5 : 0;
-        @warnings = @warnings[0 .. 4] if $more;
-        my $wlbl = Gtk3::Label->new();
-        $wlbl->set_line_wrap(1);
-        $wlbl->set_xalign(0);
-        $wlbl->set_markup(join("\n", map { __($_) } @warnings)
-            . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
-        $vbox->pack_start($wlbl, 0, 0, 0);
-    }
-
-    my $cb_proxy = undef;
-    if ($format eq 'putty_reg' && $summary->{'secrets_skipped'} > 0) {
-        $cb_proxy = Gtk3::CheckButton->new(_t('Also import the proxy passwords (ProxyPassword)'));
-        $vbox->pack_start($cb_proxy, 0, 0, 5);
-    }
-
-    my $btn_cancel = Gtk3::Button->new(); $btn_cancel->set_label(_t('Cancel'));
-    my $btn_ok = Gtk3::Button->new(); $btn_ok->set_label(_t('Import')); $btn_ok->set_can_default(1);
-    $dlg->add_action_widget($btn_cancel, 'cancel');
-    $dlg->add_action_widget($btn_ok, 'accept');
-    $dlg->set_default_response('accept');
-
-    $dlg->show_all();
-    my $resp = $dlg->run();
-    # Read the checkbox BEFORE destroying the dialog (widget lifetime).
-    my $include_proxy = ($cb_proxy && $cb_proxy->get_active()) ? 1 : 0;
-    $dlg->destroy();
-    if ($resp ne 'accept') {
-        return 1;
-    }
-
-    # 6. Apply: re-parse (with proxy passwords when asked) and create the records.
-    return $self->_doImport($path, $format, $include_proxy, $parent_uuid);
+    return $wizard->run();
 }
 
 # "Nothing found" message for a source that yielded zero sessions.
@@ -1130,7 +1023,12 @@ sub _addImportGroup {
 
 # Apply the import: re-parse the source and turn every raw session into an
 # environment record inside a dedicated container group (the folder structure
-# from folder_path is recreated below it).  Returns 1 on every exit path.
+# from folder_path is recreated below it).
+# F7 result contract: the wizard renders the outcome, this code never shows a
+# dialog.  Success: { ok => 1, added, container_name, skipped,
+# secrets_skipped, warnings, error => undef }.  Failures:
+# { ok => 0, error => 'no_sessions', warnings } and
+# { ok => 0, error => 'no_main' } (message text stays the caller's job).
 sub _doImport {
     my $self = shift;
     my ($path, $format, $include_proxy_pass, $parent_uuid) = @_;
@@ -1139,15 +1037,13 @@ sub _doImport {
     my $summary = $self->_parseImportFile($path, $format, $include_proxy_pass);
     my @sessions = @{ $summary->{'sessions'} };
     if (!@sessions) {
-        _wMessage($$self{_WINDOWCONFIG}, $self->_importNoSessionsMessage($path, $summary));
-        return 1;
+        return { ok => 0, error => 'no_sessions', warnings => $summary->{'warnings'} };
     }
 
     my $main = $PACMain::FUNCS{_MAIN};
     if (!defined $main || !defined $main->{_GUI}{treeConnections}) {
         print STDERR "ERROR: external import aborted - main window/tree unavailable\n";
-        _wMessage($$self{_WINDOWCONFIG}, _t('Import failed: the main window is not available.'));
-        return 1;
+        return { ok => 0, error => 'no_main' };
     }
     my $tree = $main->{_GUI}{treeConnections};
 
@@ -1247,21 +1143,16 @@ sub _doImport {
     $tray->set_tray_menu() if defined $tray;
     $main->_setCFGChanged(1);
 
-    # Success report: counts + warnings + the not-imported passwords note.
-    my $msg = sprintf(_t("Import finished:\n<b>%d</b> session(s) added to group <b>%s</b>."), $added, __($container_name));
-    my @warnings = @{ $summary->{'warnings'} };
-    if (@warnings) {
-        my $more = (@warnings > 5) ? @warnings - 5 : 0;
-        @warnings = @warnings[0 .. 4] if $more;
-        $msg .= "\n\n" . join("\n", map { __($_) } @warnings);
-        $msg .= "\n" . sprintf(_t('...and %d more warning(s).'), $more) if $more;
-    }
-    if ($summary->{'secrets_skipped'} > 0) {
-        $msg .= "\n" . sprintf(_t('%d password(s) were NOT imported.'), $summary->{'secrets_skipped'});
-    }
-    _wMessage($$self{_WINDOWCONFIG}, $msg);
-
-    return 1;
+    # F7: hand the outcome to the wizard's result page - no dialog here.
+    return {
+        ok              => 1,
+        added           => $added,
+        container_name  => $container_name,
+        skipped         => $summary->{'skipped'},
+        secrets_skipped => $summary->{'secrets_skipped'},
+        warnings        => $summary->{'warnings'},
+        error           => undef,
+    };
 }
 
 sub cleanUpPersonalData {

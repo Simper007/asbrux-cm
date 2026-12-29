@@ -636,6 +636,11 @@ C<asbru_yml>, C<putty_reg>, C<superputty_xml>, C<remmina_ini>:
       ok       => 0|1,
       detected => 'asbru_yml'|'putty_reg'|'superputty_xml'|'remmina_ini'|undef,
       kind     => 'full'|'partial'|undef,   # successful AsbruX YAML only
+      class    => {...},                    # full classify_asbru_export()
+                                            # result, successful AsbruX YAML
+                                            # only - lets the wizard summary
+                                            # reuse it (no duplicate classify
+                                            # within that step)
       error    => undef|<code>,
     }
 
@@ -690,6 +695,10 @@ sub plan_import_source {
         $res{ok}       = 1;
         $res{detected} = 'asbru_yml';
         $res{kind}     = $class->{kind};
+        # The wizard's summary step reuses this classification instead of
+        # running classify_asbru_export() again over the same (possibly
+        # large) backup file within that step.
+        $res{class}    = $class;
         return \%res;
     }
 

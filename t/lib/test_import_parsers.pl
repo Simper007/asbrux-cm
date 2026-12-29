@@ -529,10 +529,12 @@ subtest 'plan_import_source: AsbruX YAML format' => sub {
     ok($full->{ok}, 'full backup accepted');
     is($full->{detected}, 'asbru_yml', 'detected asbru_yml');
     is($full->{kind}, 'full', 'kind full passed through');
+    is($full->{class}{kind}, 'full', 'the plan carries the classification for wizard reuse');
 
     my $part = plan_import_source('asbru_yml', "$dir/partial_export.yml");
     ok($part->{ok}, 'partial export accepted');
     is($part->{kind}, 'partial', 'kind partial passed through');
+    is($part->{class}{kind}, 'partial', 'partial classification carried too');
 
     my $plain = plan_import_source('asbru_yml', "$dir/plain_config.yml");
     ok(!$plain->{ok}, 'plain config refused');
