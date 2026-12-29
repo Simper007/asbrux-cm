@@ -961,11 +961,16 @@ sub _importWizard {
         _t('Cancel') , 'GTK_RESPONSE_CANCEL',
     );
     $choose->set_current_folder($ENV{'HOME'} // '/tmp');
+    # GTK globs are case-sensitive on Linux, so every extension needs an
+    # upper-case variant next to the lower-case one: the owner's SuperPutty
+    # export Sessions.XML was hidden by the lower-case-only filter (bug B3).
+    # PACImport::detect_format() is case-insensitive, so a visible file of
+    # any case is still recognized.
     for my $spec (
-        [ _t('Supported exports'),        ['*.reg', '*.xml', '*.remmina'] ],
-        [ _t('PuTTY registry export'),    ['*.reg'] ],
-        [ _t('SuperPutty sessions file'), ['*.xml'] ],
-        [ _t('Remmina profile files'),    ['*.remmina'] ],
+        [ _t('Supported exports'),        ['*.reg', '*.REG', '*.xml', '*.XML', '*.remmina', '*.REMMINA'] ],
+        [ _t('PuTTY registry export'),    ['*.reg', '*.REG'] ],
+        [ _t('SuperPutty sessions file'), ['*.xml', '*.XML'] ],
+        [ _t('Remmina profile files'),    ['*.remmina', '*.REMMINA'] ],
     ) {
         my $filter = Gtk3::FileFilter->new();
         $filter->set_name($spec->[0]);

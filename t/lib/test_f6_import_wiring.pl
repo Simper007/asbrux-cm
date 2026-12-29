@@ -95,6 +95,19 @@ like($wizard, qr/\$self->_doImport\(\$path, \$format, \$include_proxy, \$parent_
 # Markup safety: the path and warnings are escaped with __().
 like($wizard, qr/__\(\$path\)/, 'the file path is escaped with __() in markup messages');
 like($wizard, qr/map \{ __\(\$_\) \} \@warnings/, 'parser warnings are escaped with __()');
+# B3: GTK globs are case-sensitive on Linux, so EVERY chooser filter needs an
+# upper-case variant next to its lower-case patterns (the owner's Sessions.XML
+# was hidden by the lower-case-only filter). Pin each filter's pattern list
+# separately: a token surviving only in the combined "Supported exports"
+# filter would hide a per-filter regression.
+like($wizard, qr/_t\('Supported exports'\),\s*\['\*\.reg',\s*'\*\.REG',\s*'\*\.xml',\s*'\*\.XML',\s*'\*\.remmina',\s*'\*\.REMMINA'\]/,
+    'the combined filter lists both cases for all three extensions');
+like($wizard, qr/_t\('PuTTY registry export'\),\s*\['\*\.reg',\s*'\*\.REG'\]/,
+    'the PuTTY filter carries *.REG next to *.reg');
+like($wizard, qr/_t\('SuperPutty sessions file'\),\s*\['\*\.xml',\s*'\*\.XML'\]/,
+    'the SuperPutty filter carries *.XML next to *.xml');
+like($wizard, qr/_t\('Remmina profile files'\),\s*\['\*\.remmina',\s*'\*\.REMMINA'\]/,
+    'the Remmina filter carries *.REMMINA next to *.remmina');
 
 # --- PACConfig: the parse dispatch -------------------------------------------
 my $parse = extract_sub($config, '_parseImportFile');
