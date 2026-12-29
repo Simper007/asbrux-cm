@@ -962,11 +962,13 @@ sub _setProxy {
             PACLogger::log_error("Proxy is enabled for this profile, but proxy host is empty");
             ctrl("CLOSE:Proxy is enabled but host is empty. Check 'Proxy IP' in profile settings.");
             _hardClose($EXP, $UUID);
+            exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
         }
         if (!defined($proxy_port) || $proxy_port !~ /^\d+$/) {
             PACLogger::log_error("Proxy is enabled for this profile, but proxy port is invalid: '$proxy_port'");
             ctrl("CLOSE:Proxy is enabled but port is invalid. Check 'Proxy Port' in profile settings.");
             _hardClose($EXP, $UUID);
+            exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
         }
         $proxy_cmd  = _getProxyCmd($proxy_type, $proxy_ip, $proxy_port, $proxy_user, $proxy_pass);
     if ($method =~ /ssh/i) {
@@ -985,11 +987,13 @@ sub _setProxy {
             PACLogger::log_error("Jump host is enabled for this profile, but jump host is empty");
             ctrl("CLOSE:Jump host is enabled but host is empty. Check 'Jump IP' in profile settings.");
             _hardClose($EXP, $UUID);
+            exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
         }
         if (!defined($proxy_port) || $proxy_port !~ /^\d+$/) {
             PACLogger::log_error("Jump host is enabled for this profile, but jump port is invalid: '$proxy_port'");
             ctrl("CLOSE:Jump host is enabled but port is invalid. Check 'Jump Port' in profile settings.");
             _hardClose($EXP, $UUID);
+            exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
         }
         open(CFG,">:utf8","$CFG_DIR/tmp/$UUID.conf");
         print CFG qq"Host *\n$ssh_config\nProtocol 2\nCompression yes\nTCPKeepAlive yes\nServerAliveInterval 60\nPreferredAuthentications publickey,hostbased,keyboard-interactive,password\n";
@@ -1021,11 +1025,13 @@ sub _setProxy {
                 PACLogger::log_error("Global Jump is enabled, but 'jump ip' is empty in Preferences");
                 ctrl("CLOSE:Global Jump is enabled but 'Jump IP' is empty. Set it in Preferences or disable Jump.");
                 _hardClose($EXP, $UUID);
+                exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
             }
             if (!defined($proxy_port) || $proxy_port !~ /^\d+$/) {
                 PACLogger::log_error("Global Jump is enabled, but 'jump port' is invalid: '$proxy_port'");
                 ctrl("CLOSE:Global Jump is enabled but 'Jump Port' is invalid. Fix it in Preferences or disable Jump.");
                 _hardClose($EXP, $UUID);
+                exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
             }
             open(CFG,">:utf8","$CFG_DIR/tmp/$UUID.conf");
             print CFG qq"Host *\n$ssh_config\nProtocol 2\nCompression yes\nTCPKeepAlive yes\nServerAliveInterval 60\nPreferredAuthentications publickey,hostbased,keyboard-interactive,password\n";
@@ -1072,6 +1078,7 @@ sub _setProxy {
                     PACLogger::log_error("Global Proxy is enabled, but 'proxy port' is invalid: '$proxy_port'");
                     ctrl("CLOSE:Global Proxy is enabled but 'Proxy Port' is invalid. Fix it in Preferences or leave it empty to use system proxy.");
                     _hardClose($EXP, $UUID);
+                    exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
                 }
             }
             $proxy_cmd  = _getProxyCmd($proxy_type, $proxy_ip, $proxy_port, $proxy_user, $proxy_pass);
