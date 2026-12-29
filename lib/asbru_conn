@@ -1960,7 +1960,13 @@ if (!$ENV{ASBRU_DEBUG}) {
 # quote of a ProxyCommand - killed the word boundary and rejected valid
 # commands as "missing destination" (B1).
 if ($METHOD =~ /^(?:ssh|autossh)$/i) {
-    my $_dest_ok = ($connection_cmd =~ /(?:-J\s+\S+\s+server|\b\w+@[^\s]+|\sserver\b|\s[^-][^\s]+)$/);
+    # Postpend is appended as "$connection_cmd $POSTPEND_COMMAND " (B7),
+    # and every destination alternative anchors on $ with a non-space
+    # final char, so probe a copy without trailing whitespace - the space
+    # is not part of the command.
+    my $dest_probe = $connection_cmd;
+    $dest_probe =~ s/\s+\z//;
+    my $_dest_ok = ($dest_probe =~ /(?:-J\s+\S+\s+server|\b\w+@[^\s]+|\sserver\b|\s[^-][^\s]+)$/);
     if (!$_dest_ok) {
         PACLogger::log_error("SSH command missing destination: $connection_cmd");
         ctrl("CLOSE:SSH command missing destination host. Check IP/Host and User.");
