@@ -68,6 +68,16 @@ package PACImport;
 #     secrets_skipped => $int,  # passwords present but deliberately not imported
 #     warnings        => \@str, # human-readable reasons (no secret values)
 #   }
+#
+# F7 addition (owner decisions 2026-12-29): headless decision helpers for the
+# unified import wizard (PACImportWizard) -
+#   * classify_asbru_export() recognises AsbruX YAML full backups and partial
+#     exports by the same __PAC__EXPORTED__ markers PACMain::__importNodes
+#     branches on, and counts connections/groups for the summary page;
+#   * plan_import_source() validates a wizard-chosen source against the chosen
+#     format: Remmina takes a folder only, and a format/file mismatch is an
+#     error - never an automatic format switch;
+#   * trim_warnings() caps long parser warning lists for the summary pages.
 
 use strict;
 use warnings;
@@ -83,6 +93,9 @@ our @EXPORT_OK = qw(
     parse_superputty_xml
     parse_remmina
     resolve_group_name
+    classify_asbru_export
+    plan_import_source
+    trim_warnings
     IMPORT_MAX_FILE_SIZE
 );
 our $VERSION = '1.0';
@@ -489,6 +502,255 @@ sub resolve_group_name {
     my $n = 1;
     while ($taken{ "$base_name ($n)" }) { $n++; }
     return "$base_name ($n)";
+}
+
+=head2 classify_asbru_export($path)
+
+Inspects an AsbruX YAML export/backup and classifies it the same way the
+legacy full-config import (PACMain::__importNodes) branches on:
+
+    {
+      kind        => 'full'|'partial'|'invalid',
+      elements    => $int,          # full: connections+groups; partial: children
+      connections => $int,
+      groups      => $int,
+      error       => $str|undef,    # short reason, always set when invalid
+    }
+
+'full'    - the C<__PAC__EXPORTED__FULL__> marker is defined: the file is a
+            whole-configuration backup (written by the PACConfig exporter);
+            C<connections>/C<groups> count the C<environments> records (a
+            record is a group when C<_is_group> is truthy).
+'partial' - the C<__PAC__EXPORTED__> marker is a hash with a C<children>
+            hash: selected nodes only.  C<elements> counts the children (the
+            entries the legacy import pastes under the target group); the
+            pasted records themselves live at the TOP LEVEL of the document
+            (children maps uuid => 1, the shape utils/asbru_from_superputty.py
+            writes and PACMain::_pasteNodes reads), so C<connections>/C<groups>
+            are counted from those top-level records.  A marker without a
+            children hash is refused as 'invalid' - the legacy import dies on
+            such a file.
+'invalid' - plain configuration, broken YAML, unreadable/missing/oversized
+            file, or any other content; C<error> always carries a short
+            reason.
+
+Loads the file with YAML::LoadFile (the loader the legacy import uses, same
+trust model).  Never dies and never prints: every failure becomes kind
+'invalid'.  The marker position in the file is irrelevant (YAML::Dump emits
+keys in arbitrary order), so the whole file is loaded, not a fixed head -
+but files over IMPORT_MAX_FILE_SIZE are refused before loading.
+
+=cut
+
+sub classify_asbru_export {
+    my ($path) = @_;
+    my %res = (
+        kind        => 'invalid',
+        elements    => 0,
+        connections => 0,
+        groups      => 0,
+        error       => undef,
+    );
+    unless (defined $path && length $path && -f $path) {
+        $res{error} = 'file not found';
+        return \%res;
+    }
+
+    # Same size cap as the parsers: YAML::LoadFile is slow and memory-hungry,
+    # and this classifier also runs on arbitrary unrecognised files picked
+    # under an external format (the plan_import_source fallback).
+    my $size = -s $path;
+    if (defined $size && $size > IMPORT_MAX_FILE_SIZE) {
+        $res{error} = 'file too large';
+        return \%res;
+    }
+
+    # NOTE: same loader and trust model as the legacy import (PACMain hands
+    # user-picked files to YAML::LoadFile too); YAML's code-loading tags are
+    # off by default, so this adds no new input class over the legacy path.
+    my $data = eval {
+        require YAML;
+        YAML::LoadFile($path);
+    };
+    if ($@) {
+        # Keep the reason short and content-free: YAML error strings can quote
+        # the file and span many lines; the wizard shows its own wording.
+        $res{error} = 'not valid YAML';
+        return \%res;
+    }
+    if ((reftype($data) // '') ne 'HASH') {
+        $res{error} = 'no AsbruX export marker';
+        return \%res;
+    }
+
+    # Same test as the legacy FULL branch: defined() is enough, the exporter
+    # writes 1 but any defined value marks a full backup.
+    if (defined $data->{'__PAC__EXPORTED__FULL__'}) {
+        $res{kind} = 'full';
+        my $envs = $data->{'environments'};
+        if ((reftype($envs) // '') eq 'HASH') {
+            for my $uuid (keys %$envs) {
+                my $e = $envs->{$uuid};
+                next unless (reftype($e) // '') eq 'HASH';
+                if ($e->{'_is_group'}) { $res{groups}++ } else { $res{connections}++ }
+            }
+        }
+        $res{elements} = $res{connections} + $res{groups};
+        return \%res;
+    }
+
+    # Partial export.  The pasted records themselves live at the TOP LEVEL of
+    # the document and the marker's children map uuid => 1 (the shape
+    # utils/asbru_from_superputty.py writes and _pasteNodes() reads), so the
+    # group/connection counts come from the top-level records, not from the
+    # children values.
+    if ((reftype($data->{'__PAC__EXPORTED__'}) // '') eq 'HASH') {
+        my $children = $data->{'__PAC__EXPORTED__'}{'children'};
+        unless ((reftype($children) // '') eq 'HASH') {
+            # The legacy import dies on such a file (keys %{...{children}});
+            # refuse it instead of accepting an import that pastes nothing.
+            $res{error} = 'malformed export marker';
+            return \%res;
+        }
+        $res{kind}     = 'partial';
+        $res{elements} = scalar keys %$children;
+        for my $uuid (keys %$children) {
+            my $rec = $data->{$uuid};
+            next unless (reftype($rec) // '') eq 'HASH';
+            if ($rec->{'_is_group'}) { $res{groups}++ } else { $res{connections}++ }
+        }
+        return \%res;
+    }
+
+    $res{error} = 'no AsbruX export marker';
+    return \%res;
+}
+
+=head2 plan_import_source($format, $path)
+
+Step-2 decision helper of the import wizard: validates a user-chosen source
+against the chosen import format, headlessly.  C<$format> is one of
+C<asbru_yml>, C<putty_reg>, C<superputty_xml>, C<remmina_ini>:
+
+    {
+      ok       => 0|1,
+      detected => 'asbru_yml'|'putty_reg'|'superputty_xml'|'remmina_ini'|undef,
+      kind     => 'full'|'partial'|undef,   # successful AsbruX YAML only
+      error    => undef|<code>,
+    }
+
+Error codes (the wizard maps each to a translated message):
+
+    unknown_format        C<$format> is missing or not one of the four known
+                          format keys - never let an empty message reach the UI
+    not_found             the path does not exist
+    bad_target_for_format wrong kind of target: a folder for a file format,
+                          or a single file for C<remmina_ini> - owner decision
+                          2026-12-29: the Remmina import always takes a folder
+                          and scans its C<*.remmina> files (bug B2)
+    yaml_invalid          C<asbru_yml> chosen but the file is not a valid
+                          AsbruX export (C<classify_asbru_export> kind invalid)
+    looks_like_yaml       an external format was chosen but the file is an
+                          AsbruX YAML export (C<detected> is 'asbru_yml'); the
+                          wizard points at the YAML format instead of
+                          switching automatically (owner decision 2026-12-29:
+                          never auto-switch formats)
+    format_mismatch       the file was detected as a DIFFERENT external format
+                          (C<detected> carries it); again no auto-switch
+    not_recognized        the file matches no known format
+
+=cut
+
+sub plan_import_source {
+    my ($format, $path) = @_;
+    my %res = ( ok => 0, detected => undef, kind => undef, error => undef );
+
+    # Whitelist first: an unknown or empty format key must never fall through
+    # into the external-format branch and surface a misleading error code.
+    unless (defined $format && $format =~ /\A(?:asbru_yml|putty_reg|superputty_xml|remmina_ini)\z/) {
+        $res{error} = 'unknown_format';
+        return \%res;
+    }
+
+    unless (defined $path && length $path && -e $path) {
+        $res{error} = 'not_found';
+        return \%res;
+    }
+
+    if ($format eq 'asbru_yml') {
+        if (-d $path) {
+            $res{error} = 'bad_target_for_format';
+            return \%res;
+        }
+        my $class = classify_asbru_export($path);
+        if ($class->{kind} eq 'invalid') {
+            $res{error} = 'yaml_invalid';
+            return \%res;
+        }
+        $res{ok}       = 1;
+        $res{detected} = 'asbru_yml';
+        $res{kind}     = $class->{kind};
+        return \%res;
+    }
+
+    # External formats.  Remmina is folder-only (owner decision 2026-12-29):
+    # a single .remmina file is refused with the same code as a folder given
+    # to a file format - the wizard explains the folder requirement itself.
+    if ($format eq 'remmina_ini') {
+        unless (-d $path) {
+            $res{error} = 'bad_target_for_format';
+            return \%res;
+        }
+    } elsif (-d $path) {
+        $res{error} = 'bad_target_for_format';
+        return \%res;
+    }
+
+    my $detected = detect_format($path);
+    if (!defined $detected) {
+        # A YAML export picked under an external format: point at the YAML
+        # format, never switch automatically.
+        my $class = classify_asbru_export($path);
+        if ($class->{kind} ne 'invalid') {
+            $res{error}    = 'looks_like_yaml';
+            $res{detected} = 'asbru_yml';
+        } else {
+            $res{error} = 'not_recognized';
+        }
+        return \%res;
+    }
+    if ($detected ne $format) {
+        $res{error}    = 'format_mismatch';
+        $res{detected} = $detected;
+        return \%res;
+    }
+
+    $res{ok}       = 1;
+    $res{detected} = $detected;
+    return \%res;
+}
+
+=head2 trim_warnings(\@warnings, $limit)
+
+Pure display helper shared by the import wizard pages: returns
+C<(\@shown, $more)> where C<\@shown> holds at most C<$limit> entries
+(default 5; anything that is not a positive integer - undef, a string, a
+fraction, zero or a negative value - falls back to 5) and C<$more> is
+the number of entries that did not fit.  The wizard renders the shown
+warnings escaped with C<__() and appends the overflow count.  Never emits
+warnings itself: the limit check keeps non-numeric values out of numeric
+comparisons.
+
+=cut
+
+sub trim_warnings {
+    my ($warnings, $limit) = @_;
+    $warnings = [] unless (reftype($warnings) // '') eq 'ARRAY';
+    $limit = 5 unless defined $limit && $limit =~ /\A[0-9]+\z/ && $limit > 0;
+    my $total = scalar @$warnings;
+    return ([], 0) if $total == 0;
+    return ([@$warnings[0 .. $limit - 1]], $total - $limit) if $total > $limit;
+    return ([@$warnings], 0);
 }
 
 ###############################################################################

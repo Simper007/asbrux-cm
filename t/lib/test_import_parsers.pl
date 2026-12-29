@@ -14,6 +14,9 @@
 #     counted but never imported, no-server skipped, directory scanning
 #   - resolve_group_name: sibling-unique " (N)" suffixing, per-parent scope
 #   - UTF-16LE BOM .reg decoding
+#   - F7: classify_asbru_export (full/partial/invalid by __PAC__EXPORTED__
+#     markers), plan_import_source (per-format source validation: Remmina
+#     folder-only, mismatch is an error - no auto-switch), trim_warnings
 #   - source guards: PACImport stays Gtk3-free (headless)
 #
 # Headless: no Gtk3 initialization, no real dialogs, no real programs.
@@ -25,7 +28,7 @@ use lib "$RealBin/../../lib";
 use Test::More;
 use File::Temp qw(tempdir);
 use Encode qw(encode);
-use PACImport qw(detect_format parse_putty_reg parse_superputty_xml parse_remmina resolve_group_name IMPORT_MAX_FILE_SIZE);
+use PACImport qw(detect_format parse_putty_reg parse_superputty_xml parse_remmina resolve_group_name classify_asbru_export plan_import_source trim_warnings IMPORT_MAX_FILE_SIZE);
 binmode STDOUT, ':utf8';
 
 my $FIX = "$RealBin/fixtures/import";
@@ -387,6 +390,285 @@ subtest 'remmina: password values never appear in warnings' => sub {
     my $warn = join("\n", @{ $r->{warnings} });
     unlike($warn, qr/L3GQZxxrQyc/, 'first opaque password absent');
     unlike($warn, qr/Di51W\+gcRmw/, 'second opaque password absent');
+};
+
+###############################################################################
+# F7: YAML export classification and import-source planning
+###############################################################################
+
+# Fixtures shared by the F7 subtests: a full backup, a partial export, a
+# plain config without markers, broken YAML, a YAML array, an unknown file
+# and an upper-case SuperPutty copy (B3: detect_format is case-insensitive).
+sub write_yaml_fixtures {
+    my ($dir) = @_;
+    write_text("$dir/full_backup.yml", join("\n",
+        '---',
+        'environments:',
+        '  grp1:',
+        '    name: Group One',
+        '    _is_group: 1',
+        '  con1:',
+        '    name: Conn One',
+        '  con2:',
+        '    name: Conn Two',
+        '__PAC__EXPORTED__FULL__: 1',
+        '') . "\n");
+    # Realistic partial export: children maps uuid => 1 (SCALARS) and the
+    # pasted records sit at the TOP LEVEL - the shape utils/asbru_from_
+    # superputty.py writes (its lines 222-225) and PACMain::_pasteNodes()
+    # reads.  Review 2026-12-29: the first fixture had records inside the
+    # children map, which no exporter ever produces.
+    write_text("$dir/partial_export.yml", join("\n",
+        '---',
+        '__PAC__EXPORTED__:',
+        '  children:',
+        '    grp1: 1',
+        '    con1: 1',
+        '    con2: 1',
+        'grp1:',
+        '  name: Exported Group',
+        '  _is_group: 1',
+        'con1:',
+        '  name: Conn One',
+        'con2:',
+        '  name: Conn Two',
+        '') . "\n");
+    # Marker without a children hash: the legacy import dies on these.
+    write_text("$dir/nocildren.yml", join("\n",
+        '---',
+        '__PAC__EXPORTED__:',
+        '  note: something else',
+        '') . "\n");
+    write_text("$dir/plain_config.yml", join("\n",
+        '---',
+        'environments:',
+        '  con1:',
+        '    name: Conn One',
+        '') . "\n");
+    # Tab indentation is unconditionally invalid for YAML.pm, so this fixture
+    # really exercises the 'not valid YAML' branch.
+    write_text("$dir/broken.yml", "a:\n\tb: 1\n");
+    write_text("$dir/notamap.yml", "- one\n- two\n");
+    write_text("$dir/empty.yml", "");
+    write_text("$dir/unknown.txt", "just some text\n");
+    write_text("$dir/Sessions.XML", slurp("$FIX/mini_superputty.xml"));
+}
+
+subtest 'classify_asbru_export: full backup counted' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+    my $r = classify_asbru_export("$dir/full_backup.yml");
+    is($r->{kind}, 'full', 'FULL marker -> kind full');
+    is($r->{connections}, 2, 'non-group records counted as connections');
+    is($r->{groups}, 1, '_is_group record counted as group');
+    is($r->{elements}, 3, 'elements = connections + groups');
+    is($r->{error}, undef, 'no error for a valid full backup');
+};
+
+subtest 'classify_asbru_export: partial export counted' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+    my $r = classify_asbru_export("$dir/partial_export.yml");
+    is($r->{kind}, 'partial', 'PARTIAL marker -> kind partial');
+    is($r->{elements}, 3, 'elements counts the marker children');
+    is($r->{connections}, 2, 'top-level records: connections counted');
+    is($r->{groups}, 1, 'top-level records: groups counted');
+    is($r->{error}, undef, 'no error for a valid partial export');
+};
+
+subtest 'classify_asbru_export: invalid inputs never die' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+
+    my $plain = classify_asbru_export("$dir/plain_config.yml");
+    is($plain->{kind}, 'invalid', 'plain config without marker -> invalid');
+    is($plain->{error}, 'no AsbruX export marker', 'plain config reason');
+
+    my $broken = classify_asbru_export("$dir/broken.yml");
+    is($broken->{kind}, 'invalid', 'broken YAML -> invalid');
+    is($broken->{error}, 'not valid YAML', 'broken YAML reason');
+
+    my $notamap = classify_asbru_export("$dir/notamap.yml");
+    is($notamap->{kind}, 'invalid', 'YAML array (not a mapping) -> invalid');
+    is($notamap->{error}, 'no AsbruX export marker', 'array reason');
+
+    my $empty = classify_asbru_export("$dir/empty.yml");
+    is($empty->{kind}, 'invalid', 'empty file -> invalid');
+    is($empty->{error}, 'no AsbruX export marker', 'empty file reason');
+
+    # Review 2026-12-29: a marker whose value is not a children hash would
+    # kill the legacy import; the classifier must refuse it, not accept it.
+    my $noc = classify_asbru_export("$dir/nocildren.yml");
+    is($noc->{kind}, 'invalid', 'marker without children hash -> invalid');
+    is($noc->{error}, 'malformed export marker', 'malformed marker reason');
+
+    my $missing = classify_asbru_export("$dir/nope.yml");
+    is($missing->{kind}, 'invalid', 'missing file -> invalid');
+    is($missing->{error}, 'file not found', 'missing file reason');
+
+    my $undef = classify_asbru_export(undef);
+    is($undef->{kind}, 'invalid', 'undef path -> invalid');
+    is($undef->{error}, 'file not found', 'undef path reason');
+
+    # Review 2026-12-29: YAML::LoadFile must never see a huge file - the
+    # same cap the parsers apply.  Sparse file, so this stays cheap.
+    my $big = "$dir/big.yml";
+    open(my $bfh, '>', $big) or die "open failed: $!";
+    truncate($bfh, IMPORT_MAX_FILE_SIZE + 1) or die "truncate failed: $!";
+    close($bfh);
+    my $huge = classify_asbru_export($big);
+    is($huge->{kind}, 'invalid', 'oversized file -> invalid');
+    is($huge->{error}, 'file too large', 'oversized file reason');
+};
+
+subtest 'plan_import_source: AsbruX YAML format' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+
+    my $full = plan_import_source('asbru_yml', "$dir/full_backup.yml");
+    ok($full->{ok}, 'full backup accepted');
+    is($full->{detected}, 'asbru_yml', 'detected asbru_yml');
+    is($full->{kind}, 'full', 'kind full passed through');
+
+    my $part = plan_import_source('asbru_yml', "$dir/partial_export.yml");
+    ok($part->{ok}, 'partial export accepted');
+    is($part->{kind}, 'partial', 'kind partial passed through');
+
+    my $plain = plan_import_source('asbru_yml', "$dir/plain_config.yml");
+    ok(!$plain->{ok}, 'plain config refused');
+    is($plain->{error}, 'yaml_invalid', 'error yaml_invalid');
+
+    my $dirtarget = plan_import_source('asbru_yml', $dir);
+    ok(!$dirtarget->{ok}, 'folder refused for the YAML format');
+    is($dirtarget->{error}, 'bad_target_for_format', 'error bad_target_for_format');
+
+    my $reg = plan_import_source('asbru_yml', "$FIX/mini_putty.reg");
+    ok(!$reg->{ok}, 'PuTTY .reg refused under the YAML format');
+    is($reg->{error}, 'yaml_invalid', 'error yaml_invalid');
+
+    my $missing = plan_import_source('asbru_yml', "$dir/nope.yml");
+    ok(!$missing->{ok}, 'missing path refused');
+    is($missing->{error}, 'not_found', 'error not_found');
+};
+
+subtest 'plan_import_source: external formats, folder-only Remmina, no auto-switch' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+
+    my $putty = plan_import_source('putty_reg', "$FIX/mini_putty.reg");
+    ok($putty->{ok}, 'matching .reg accepted');
+    is($putty->{detected}, 'putty_reg', 'detected putty_reg');
+
+    my $mismatch = plan_import_source('putty_reg', "$FIX/mini_superputty.xml");
+    ok(!$mismatch->{ok}, 'SuperPutty file under PuTTY format refused');
+    is($mismatch->{error}, 'format_mismatch', 'error format_mismatch (no auto-switch)');
+    is($mismatch->{detected}, 'superputty_xml', 'detected format reported');
+
+    my $upper = plan_import_source('superputty_xml', "$dir/Sessions.XML");
+    ok($upper->{ok}, 'upper-case .XML accepted (detect_format is case-insensitive)');
+    is($upper->{detected}, 'superputty_xml', 'detected superputty_xml');
+
+    my $yamlfile = plan_import_source('putty_reg', "$dir/full_backup.yml");
+    ok(!$yamlfile->{ok}, 'YAML export under an external format refused');
+    is($yamlfile->{error}, 'looks_like_yaml', 'error looks_like_yaml');
+    is($yamlfile->{detected}, 'asbru_yml', 'looks_like_yaml reports the YAML format');
+
+    my $folder = plan_import_source('remmina_ini', "$FIX/mini_remmina");
+    ok($folder->{ok}, 'Remmina folder accepted');
+    is($folder->{detected}, 'remmina_ini', 'detected remmina_ini');
+
+    # Empty folder under remmina_ini: detect_format() needs at least one
+    # *.remmina to call a folder remmina_ini, so this lands on the
+    # not-recognised branch.  Pinned deliberately: the wizard shows its
+    # generic 'cannot read' wording rather than a special empty-folder code.
+    my $emptydir = "$dir/emptyremmina";
+    mkdir($emptydir) or die "mkdir failed: $!";
+    my $nofiles = plan_import_source('remmina_ini', $emptydir);
+    ok(!$nofiles->{ok}, 'folder without *.remmina refused');
+    is($nofiles->{error}, 'not_recognized', 'error not_recognized');
+
+    my $single = plan_import_source('remmina_ini', "$FIX/mini_remmina/ural_ssh_nginx.remmina");
+    ok(!$single->{ok}, 'single .remmina file refused (owner decision: folder only)');
+    is($single->{error}, 'bad_target_for_format', 'error bad_target_for_format');
+
+    my $puttydir = plan_import_source('putty_reg', $dir);
+    ok(!$puttydir->{ok}, 'folder refused for a file format');
+    is($puttydir->{error}, 'bad_target_for_format', 'error bad_target_for_format');
+
+    my $unknown = plan_import_source('putty_reg', "$dir/unknown.txt");
+    ok(!$unknown->{ok}, 'unrecognised file refused');
+    is($unknown->{error}, 'not_recognized', 'error not_recognized');
+
+    my $missing = plan_import_source('putty_reg', "$dir/nope.reg");
+    ok(!$missing->{ok}, 'missing path refused');
+    is($missing->{error}, 'not_found', 'error not_found');
+};
+
+subtest 'plan_import_source: unknown format keys never slip through' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_yaml_fixtures($dir);
+
+    # Review 2026-12-29: undef/empty/garbage format keys used to return
+    # error => undef (empty wizard message) or fall into the external branch.
+    for my $bad (undef, '', 'yaml', 'PUTTY_REG') {
+        my $r = plan_import_source($bad, "$dir/full_backup.yml");
+        ok(!$r->{ok}, 'format ' . (defined $bad && length $bad ? "'$bad'" : 'undef') . ' refused');
+        is($r->{error}, 'unknown_format', 'error unknown_format for bad format');
+    }
+
+    # Even a missing path must report the format problem, not not_found.
+    my $r = plan_import_source('bogus', "$dir/nope.reg");
+    is($r->{error}, 'unknown_format', 'unknown format wins over missing path');
+};
+
+subtest 'trim_warnings: display cap' => sub {
+    my @seven = (1 .. 7);
+    my ($shown, $more) = trim_warnings(\@seven, 5);
+    is(scalar @$shown, 5, 'five shown with limit 5');
+    is($more, 2, 'two counted as overflow');
+
+    ($shown, $more) = trim_warnings(\@seven);
+    is(scalar @$shown, 5, 'default limit is 5');
+    is($more, 2, 'overflow counted with default limit');
+
+    my @three = (1 .. 3);
+    ($shown, $more) = trim_warnings(\@three, 5);
+    is_deeply($shown, [1, 2, 3], 'short list returned intact');
+    is($more, 0, 'no overflow for a short list');
+
+    ($shown, $more) = trim_warnings([], 5);
+    is(scalar @$shown, 0, 'empty list -> empty shown');
+    is($more, 0, 'empty list -> no overflow');
+
+    ($shown, $more) = trim_warnings(undef, 5);
+    is(scalar @$shown, 0, 'undef list treated as empty');
+
+    # Review 2026-12-29: exact boundary and bad-limit fallbacks.
+    my @five = (1 .. 5);
+    ($shown, $more) = trim_warnings(\@five, 5);
+    is(scalar @$shown, 5, 'exact boundary: all five shown');
+    is($more, 0, 'exact boundary: no overflow');
+
+    ($shown, $more) = trim_warnings(\@seven, 0);
+    is(scalar @$shown, 5, 'limit 0 falls back to 5');
+    is($more, 2, 'limit 0 overflow still counted');
+
+    ($shown, $more) = trim_warnings(\@seven, -1);
+    is(scalar @$shown, 5, 'negative limit falls back to 5');
+
+    # Non-numeric and fractional limits must not emit numeric warnings and
+    # must not produce fractional overflow counts.
+    ($shown, $more) = trim_warnings(\@seven, 'abc');
+    is(scalar @$shown, 5, 'string limit falls back to 5');
+    is($more, 2, 'string limit overflow counted');
+
+    ($shown, $more) = trim_warnings(\@seven, 2.5);
+    is(scalar @$shown, 5, 'fractional limit falls back to 5');
+    is($more, 2, 'fractional limit overflow counted');
+
+    ($shown, $more) = trim_warnings('not an array', 5);
+    is(scalar @$shown, 0, 'non-array input treated as empty');
+    is($more, 0, 'non-array input: no overflow');
 };
 
 ###############################################################################
