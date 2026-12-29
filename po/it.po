@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-29 13:36+0500\n"
+"POT-Creation-Date: 2026-12-29 15:33+0500\n"
 "PO-Revision-Date: 2026-11-05 09:00+0100\n"
 "Last-Translator: Michele Salerno <mikysal78@gmail.com>\n"
 "Language-Team: Italian\n"
@@ -260,8 +260,8 @@ msgstr "%s (v%s) : Corrispondenza automatica del cluster"
 
 #: lib/PACCluster.pm:1363 lib/PACKeePass.pm:420 lib/PACMain.pm:6480
 #: lib/PACScreenshots.pm:313 lib/PACTerminal.pm:3970 lib/PACTerminal.pm:4419
-#: lib/PACUtils.pm:2476 lib/PACUtils.pm:2586 lib/PACUtils.pm:2814
-#: lib/PACUtils.pm:4287
+#: lib/PACUtils.pm:2509 lib/PACUtils.pm:2619 lib/PACUtils.pm:2847
+#: lib/PACUtils.pm:4320
 msgid "OK"
 msgstr "OK"
 
@@ -462,8 +462,8 @@ msgstr "%s (v.%s) Scegli il file per esportare la configurazione come '%s'"
 #: lib/PACKeePass.pm:415 lib/PACMain.pm:6220 lib/PACMain.pm:6349
 #: lib/PACMain.pm:6484 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
-#: lib/PACTerminal.pm:4415 lib/PACUtils.pm:2476 lib/PACUtils.pm:2586
-#: lib/PACUtils.pm:3027 lib/PACUtils.pm:4287 lib/PACWayland.pm:239
+#: lib/PACTerminal.pm:4415 lib/PACUtils.pm:2509 lib/PACUtils.pm:2619
+#: lib/PACUtils.pm:3060 lib/PACUtils.pm:4320 lib/PACWayland.pm:239
 #: lib/PACWayland.pm:247 lib/PACWayland.pm:255 lib/PACWayland.pm:270
 msgid "Cancel"
 msgstr "Annulla"
@@ -533,24 +533,24 @@ msgstr ""
 "la destinazione deve essere un gruppo (i gruppi protetti non possono "
 "ricevere importazioni)."
 
-#: lib/PACConfig.pm:965
+#: lib/PACConfig.pm:967
 #, perl-format
 msgid "No importable sessions found in <b>%s</b>."
 msgstr "Nessuna sessione importabile trovata in <b>%s</b>."
 
-#: lib/PACConfig.pm:971 lib/PACImportWizard.pm:573 lib/PACImportWizard.pm:611
+#: lib/PACConfig.pm:971 lib/PACImportWizard.pm:574 lib/PACImportWizard.pm:612
 #, perl-format
 msgid "...and %d more warning(s)."
 msgstr "...e altri %d avvisi."
 
-#: lib/PACConfig.pm:1011 lib/PACMain.pm:2048 lib/PACUtils.pm:3095
-#: lib/PACUtils.pm:3099 lib/PACUtils.pm:3396
+#: lib/PACConfig.pm:1011 lib/PACMain.pm:2048 lib/PACUtils.pm:3128
+#: lib/PACUtils.pm:3132 lib/PACUtils.pm:3429
 #, perl-format
 msgid "Connection group '%s'"
 msgstr "Gruppo di connessioni '%s'"
 
-#: lib/PACConfig.pm:1098 lib/PACMain.pm:2484 lib/PACUtils.pm:3094
-#: lib/PACUtils.pm:3097 lib/PACUtils.pm:3388 lib/PACUtils.pm:3395
+#: lib/PACConfig.pm:1098 lib/PACMain.pm:2484 lib/PACUtils.pm:3127
+#: lib/PACUtils.pm:3130 lib/PACUtils.pm:3421 lib/PACUtils.pm:3428
 #, perl-format
 msgid "Connection with '%s'"
 msgstr "Connessione con '%s'"
@@ -821,8 +821,7 @@ msgstr "Chiudi"
 
 #: lib/PACImportWizard.pm:178
 msgid "The selected source is no longer available. Choose a source first."
-msgstr ""
-"L'origine selezionata non è più disponibile. Scegli prima un'origine."
+msgstr "L'origine selezionata non è più disponibile. Scegli prima un'origine."
 
 #: lib/PACImportWizard.pm:274
 msgid "Choose the kind of export you want to import:"
@@ -917,8 +916,7 @@ msgstr ""
 
 #: lib/PACImportWizard.pm:445 lib/PACImportWizard.pm:502
 msgid "The selected file is not a valid AsbruX export or backup."
-msgstr ""
-"Il file selezionato non è un'esportazione o un backup AsbruX valido."
+msgstr "Il file selezionato non è un'esportazione o un backup AsbruX valido."
 
 #: lib/PACImportWizard.pm:448
 msgid ""
@@ -987,11 +985,11 @@ msgstr ""
 "Voci saltate: <b>%d</b>\n"
 "Password non importate: <b>%d</b>"
 
-#: lib/PACImportWizard.pm:579
+#: lib/PACImportWizard.pm:580
 msgid "Also import the proxy passwords (ProxyPassword)"
 msgstr "Importa anche le password del proxy (ProxyPassword)"
 
-#: lib/PACImportWizard.pm:599
+#: lib/PACImportWizard.pm:600
 #, perl-format
 msgid ""
 "Import finished:\n"
@@ -1000,16 +998,16 @@ msgstr ""
 "Importazione completata:\n"
 "<b>%d</b> sessione/i aggiunte al gruppo <b>%s</b>."
 
-#: lib/PACImportWizard.pm:619
+#: lib/PACImportWizard.pm:620
 #, perl-format
 msgid "%d password(s) were NOT imported."
 msgstr "Password non importate: %d."
 
-#: lib/PACImportWizard.pm:633
+#: lib/PACImportWizard.pm:634
 msgid "Import failed: the main window is not available."
 msgstr "Importazione non riuscita: la finestra principale non è disponibile."
 
-#: lib/PACImportWizard.pm:635
+#: lib/PACImportWizard.pm:636
 msgid "Import failed."
 msgstr "Importazione non riuscita."
 
@@ -1150,8 +1148,8 @@ msgstr "<b>File chiave:</b>"
 msgid "No (update to latest version)"
 msgstr ""
 
-#: lib/PACKeePass.pm:936 lib/PACKeePass.pm:937 lib/PACUtils.pm:2989
-#: lib/PACUtils.pm:3027
+#: lib/PACKeePass.pm:936 lib/PACKeePass.pm:937 lib/PACUtils.pm:3022
+#: lib/PACUtils.pm:3060
 msgid "Yes"
 msgstr "Sì"
 
@@ -1160,7 +1158,7 @@ msgstr "Sì"
 msgid "<b>Show protected</b>"
 msgstr "<b> Host</b>"
 
-#: lib/PACKeePass.pm:937 lib/PACUtils.pm:2989 lib/PACUtils.pm:3027
+#: lib/PACKeePass.pm:937 lib/PACUtils.pm:3022 lib/PACUtils.pm:3060
 msgid "No"
 msgstr "No"
 
@@ -1468,7 +1466,7 @@ msgstr ""
 msgid "START:"
 msgstr "AVVIO:"
 
-#: lib/PACMain.pm:340 lib/PACUtils.pm:1130
+#: lib/PACMain.pm:340 lib/PACUtils.pm:1163
 #, perl-format
 msgid "Starting %s (v%s)..."
 msgstr "Avvio di %s (v%s)..."
@@ -1867,8 +1865,8 @@ msgstr "Wake On LAN..."
 msgid "%d instances"
 msgstr "%d istanze"
 
-#: lib/PACMain.pm:3569 lib/PACMain.pm:3950 lib/PACUtils.pm:2276
-#: lib/PACUtils.pm:2361
+#: lib/PACMain.pm:3569 lib/PACMain.pm:3950 lib/PACUtils.pm:2309
+#: lib/PACUtils.pm:2394
 msgid "Start"
 msgstr "Avvia"
 
@@ -4527,98 +4525,182 @@ msgstr "Mostra la finestra"
 msgid "Exit"
 msgstr "Esci"
 
-#: lib/PACUtils.pm:1315 lib/PACUtils.pm:1386 lib/PACUtils.pm:1457
-#: lib/PACUtils.pm:1632 lib/PACUtils.pm:1688 lib/PACUtils.pm:1752
-#: lib/PACUtils.pm:1817 lib/PACUtils.pm:1884 lib/PACUtils.pm:1955
-#: lib/PACUtils.pm:2021 lib/PACUtils.pm:4336
+#: lib/PACUtils.pm:1045
+#, perl-format
+msgid "cannot read %s: %s"
+msgstr "Impossibile leggere %s: %s"
+
+#: lib/PACUtils.pm:1046
+#, perl-format
+msgid "cannot open directory %s: %s"
+msgstr "Impossibile aprire la directory %s: %s"
+
+#: lib/PACUtils.pm:1047
+#, perl-format
+msgid "path not found: %s"
+msgstr "Percorso non trovato: %s"
+
+#: lib/PACUtils.pm:1048
+#, perl-format
+msgid "file too large (>%s bytes): %s"
+msgstr "File troppo grande (> %s byte): %s"
+
+#: lib/PACUtils.pm:1049
+#, perl-format
+msgid "session '%s': no HostName, skipped"
+msgstr "Sessione '%s': nessun HostName, saltata"
+
+#: lib/PACUtils.pm:1050
+#, perl-format
+msgid "session '%s': unsupported protocol '%s', skipped"
+msgstr "Sessione '%s': protocollo '%s' non supportato, saltata"
+
+#: lib/PACUtils.pm:1051
+msgid "session: empty name and SessionId, skipped"
+msgstr "Sessione: nome e SessionId vuoti, saltata"
+
+#: lib/PACUtils.pm:1052
+#, perl-format
+msgid "session '%s': empty Host, skipped"
+msgstr "Sessione '%s': Host vuoto, saltata"
+
+#: lib/PACUtils.pm:1053
+#, perl-format
+msgid "session '%s': unsupported proto '%s', skipped"
+msgstr "Sessione '%s': protocollo '%s' non supportato, saltata"
+
+#: lib/PACUtils.pm:1054
+#, perl-format
+msgid "remmina file '%s': no server, skipped"
+msgstr "File remmina '%s': nessun server, saltato"
+
+#: lib/PACUtils.pm:1055
+#, perl-format
+msgid "remmina file '%s': unsupported protocol '%s', skipped"
+msgstr "File remmina '%s': protocollo '%s' non supportato, saltato"
+
+#: lib/PACUtils.pm:1056
+#, perl-format
+msgid "session '%s': no port, using protocol default %s"
+msgstr ""
+"Sessione '%s': nessuna porta, uso della porta predefinita del protocollo %s"
+
+#: lib/PACUtils.pm:1057
+#, perl-format
+msgid "session '%s': port '%s', using protocol default %s"
+msgstr ""
+"Sessione '%s': porta '%s', uso della porta predefinita del protocollo %s"
+
+#: lib/PACUtils.pm:1058
+#, perl-format
+msgid "remmina file '%s': no port, using protocol default %s"
+msgstr ""
+"File remmina '%s': nessuna porta, uso della porta predefinita del protocollo "
+"%s"
+
+#: lib/PACUtils.pm:1059
+#, perl-format
+msgid "remmina file '%s': port '%s', using protocol default %s"
+msgstr ""
+"File remmina '%s': porta '%s', uso della porta predefinita del protocollo %s"
+
+#: lib/PACUtils.pm:1060
+#, perl-format
+msgid "Unrecognized import warning: %s"
+msgstr "Avviso di importazione non riconosciuto: %s"
+
+#: lib/PACUtils.pm:1348 lib/PACUtils.pm:1419 lib/PACUtils.pm:1490
+#: lib/PACUtils.pm:1665 lib/PACUtils.pm:1721 lib/PACUtils.pm:1785
+#: lib/PACUtils.pm:1850 lib/PACUtils.pm:1917 lib/PACUtils.pm:1988
+#: lib/PACUtils.pm:2054 lib/PACUtils.pm:4369
 msgid "Host: "
 msgstr "Host:"
 
-#: lib/PACUtils.pm:1342 lib/PACUtils.pm:1413 lib/PACUtils.pm:1484
-#: lib/PACUtils.pm:1534 lib/PACUtils.pm:1601 lib/PACUtils.pm:1648
-#: lib/PACUtils.pm:1714 lib/PACUtils.pm:1779 lib/PACUtils.pm:1844
-#: lib/PACUtils.pm:1911 lib/PACUtils.pm:1982 lib/PACUtils.pm:2047
-#: lib/PACUtils.pm:2097
+#: lib/PACUtils.pm:1375 lib/PACUtils.pm:1446 lib/PACUtils.pm:1517
+#: lib/PACUtils.pm:1567 lib/PACUtils.pm:1634 lib/PACUtils.pm:1681
+#: lib/PACUtils.pm:1747 lib/PACUtils.pm:1812 lib/PACUtils.pm:1877
+#: lib/PACUtils.pm:1944 lib/PACUtils.pm:2015 lib/PACUtils.pm:2080
+#: lib/PACUtils.pm:2130
 #, perl-format
 msgid " <b>%s</b> command line options"
 msgstr " Opzioni della riga di comando di <b>%s</b>"
 
-#: lib/PACUtils.pm:1512
+#: lib/PACUtils.pm:1545
 msgid "System / Phone / \"dir\": "
 msgstr "Sistema / telefono / \"cartella\":"
 
-#: lib/PACUtils.pm:1575
+#: lib/PACUtils.pm:1608
 msgid "TTY Socket: "
 msgstr "Socket TTY:"
 
-#: lib/PACUtils.pm:2074
+#: lib/PACUtils.pm:2107
 msgid "Full command line: "
 msgstr "Riga di comando completa:"
 
-#: lib/PACUtils.pm:2282 lib/PACUtils.pm:2367
+#: lib/PACUtils.pm:2315 lib/PACUtils.pm:2400
 #, perl-format
 msgid "Chain with '%s'"
 msgstr "Concatena con '%s'"
 
-#: lib/PACUtils.pm:2475 lib/PACUtils.pm:2585
+#: lib/PACUtils.pm:2508 lib/PACUtils.pm:2618
 msgid "Enter data"
 msgstr "Inserisci i dati"
 
-#: lib/PACUtils.pm:2572
+#: lib/PACUtils.pm:2605
 #, perl-format
 msgid "Renaming node <b>%s</b>"
 msgstr "Rinomina del nodo <b>%s</b>"
 
-#: lib/PACUtils.pm:2577
+#: lib/PACUtils.pm:2610
 msgid "ROOT"
 msgstr "RADICE"
 
-#: lib/PACUtils.pm:2578
+#: lib/PACUtils.pm:2611
 #, perl-format
 msgid "Adding new node into <b>%s</b>"
 msgstr "Aggiunta di un nuovo nodo in <b>%s</b>"
 
-#: lib/PACUtils.pm:2620
+#: lib/PACUtils.pm:2653
 msgid "Enter new TITLE "
 msgstr "Inserisci il nuovo TITOLO"
 
-#: lib/PACUtils.pm:2801
+#: lib/PACUtils.pm:2834
 msgid "Message"
 msgstr "Messaggio"
 
-#: lib/PACUtils.pm:2927
+#: lib/PACUtils.pm:2960
 msgid "<b>Please, wait...</b>"
 msgstr "<b>Attendi...</b>"
 
-#: lib/PACUtils.pm:2999 lib/PACUtils.pm:3033
+#: lib/PACUtils.pm:3032 lib/PACUtils.pm:3066
 msgid "Confirm action"
 msgstr "Conferma l'azione"
 
-#: lib/PACUtils.pm:3048
+#: lib/PACUtils.pm:3081
 msgid "GUI Password Change"
 msgstr "Cambio della password dell'interfaccia"
 
-#: lib/PACUtils.pm:3048
+#: lib/PACUtils.pm:3081
 msgid "Please, enter <b>OLD</b> GUI Password..."
 msgstr "Inserisci la <b>VECCHIA</b> password dell'interfaccia..."
 
-#: lib/PACUtils.pm:3054
+#: lib/PACUtils.pm:3087
 msgid "ERROR: Wrong <b>OLD</b> password!!"
 msgstr "ERRORE: la <b>VECCHIA</b> password è errata!!"
 
-#: lib/PACUtils.pm:3060 lib/PACUtils.pm:3066
+#: lib/PACUtils.pm:3093 lib/PACUtils.pm:3099
 msgid "<b>GUI Password Change</b>"
 msgstr "<b>Cambio della password dell'interfaccia</b>"
 
-#: lib/PACUtils.pm:3060
+#: lib/PACUtils.pm:3093
 msgid "Please, enter <b>NEW</b> GUI Password..."
 msgstr "Inserisci la <b>NUOVA</b> password dell'interfaccia..."
 
-#: lib/PACUtils.pm:3066
+#: lib/PACUtils.pm:3099
 msgid "Please, <b>confirm NEW</b> GUI Password..."
 msgstr "<b>Conferma la NUOVA</b> password dell'interfaccia..."
 
-#: lib/PACUtils.pm:3072
+#: lib/PACUtils.pm:3105
 msgid ""
 "<b>ERROR</b>: Provided <b>NEW</b> passwords <span color=\"red\"><b>DO NOT "
 "MATCH</b></span>!!!"
@@ -4626,54 +4708,54 @@ msgstr ""
 "<b>ERRORE</b>: le <b>NUOVE</b> password inserite <span color=\"red\"><b>NON "
 "CORRISPONDONO</b></span>!!!"
 
-#: lib/PACUtils.pm:4127
+#: lib/PACUtils.pm:4160
 #, perl-format
 msgid "<b>Variable substitution '%s'</b>"
 msgstr "<b>Sostituzione della variabile '%s'</b>"
 
-#: lib/PACUtils.pm:4128
+#: lib/PACUtils.pm:4161
 msgid "<b>Choose variable value:</b>"
 msgstr "<b>Scegli il valore della variabile:</b>"
 
-#: lib/PACUtils.pm:4129
+#: lib/PACUtils.pm:4162
 msgid "<b>Variable substitution</b>"
 msgstr "<b>Sostituzione della variabile</b>"
 
-#: lib/PACUtils.pm:4286 lib/PACUtils.pm:4298
+#: lib/PACUtils.pm:4319 lib/PACUtils.pm:4331
 msgid "Wake On LAN"
 msgstr "Wake On LAN"
 
-#: lib/PACUtils.pm:4310
+#: lib/PACUtils.pm:4343
 msgid "<b>Enter the following data and press 'OK' to send Magic Packet:</b>"
 msgstr ""
 "<b>Inserisci i dati seguenti e premi 'OK' per inviare il Magic Packet:</b>"
 
-#: lib/PACUtils.pm:4320
+#: lib/PACUtils.pm:4353
 msgid "MAC Address: "
 msgstr "Indirizzo MAC:"
 
-#: lib/PACUtils.pm:4352
+#: lib/PACUtils.pm:4385
 msgid "Port Number: "
 msgstr "Numero di porta:"
 
-#: lib/PACUtils.pm:4361
+#: lib/PACUtils.pm:4394
 msgid "Send to broadcast"
 msgstr "Invia in broadcast"
 
-#: lib/PACUtils.pm:4374
+#: lib/PACUtils.pm:4407
 #, perl-format
 msgid "Checking MAC for '%s' ..."
 msgstr "Controllo del MAC di '%s' ..."
 
-#: lib/PACUtils.pm:4437
+#: lib/PACUtils.pm:4470
 msgid "No IP/hostname to test reachability"
 msgstr "Nessun IP/nome host di cui verificare la raggiungibilità"
 
-#: lib/PACUtils.pm:4441
+#: lib/PACUtils.pm:4474
 msgid "Selected saved MAC"
 msgstr "MAC salvato selezionato"
 
-#: lib/PACUtils.pm:4487
+#: lib/PACUtils.pm:4520
 #, perl-format
 msgid ""
 "ERROR: Sending magic packet to %s (MAC: %s) failed:\n"
@@ -4682,7 +4764,7 @@ msgstr ""
 "ERRORE: invio del magic packet a %s (MAC: %s) non riuscito:\n"
 "%s"
 
-#: lib/PACUtils.pm:4504
+#: lib/PACUtils.pm:4537
 #, perl-format
 msgid ""
 "Wake On Lan 'Magic Packet'\n"
@@ -4701,7 +4783,7 @@ msgstr "Seleziona file"
 msgid "Select"
 msgstr "Seleziona"
 
-#: lib/asbru_conn:1948
+#: lib/asbru_conn:1955
 #, perl-format
 msgid "Establishing %s connection..."
 msgstr "Connessione %s in corso..."
