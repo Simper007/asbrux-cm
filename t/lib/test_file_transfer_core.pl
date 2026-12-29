@@ -1,0 +1,1706 @@
+#!/usr/bin/perl
+#
+# F4 commit 1: headless core tests for lib/PACFileTransfer.pm.
+#
+# The state machine is driven entirely through a model-driven FakeSession
+# that stands in for the Expect session around the system sftp client: it
+# keeps an in-memory remote filesystem, answers 'ls -ln'/'mkdir'/'put'/'get'
+# against it, echoes commands the way a pty does, and replays scripted
+# expect() outcomes (password/host-key prompts, timeouts, EOF, child exit)
+# with the EXACT tuple shapes Expect 1.38 returns (TODO.md F4 Expect notes):
+#
+#   match   -> (parm_nr, undef, $match, $before, $after, $exp)
+#   timeout -> (undef, '1:TIMEOUT', undef, $accum_kept, undef, undef)
+#   EOF     -> (undef, '2:EOF', ...) + Expect's own hard_close chain
+#   exit    -> (undef, '3:Child PID ... exited with status N', ...)
+#
+# Bare qr// patterns share one parm_nr, so the manager classifies a match by
+# its TEXT - FakeSession follows the same contract and ignores the patterns.
+#
+# Headless guarantees (AGENTS.md): no Expect, no GTK, no display, no real
+# user programs, no network.  spawn_cb is injected, so _default_spawn (which
+# lazily requires Expect) never runs.  Secret-safety contract: passwords may
+# only travel through the session's stdin - never in argv, never in %ENV,
+# never in events - and log_stdout(0) must be the first thing set after
+# spawn, before any send.
+#
+# Coverage (TODO.md F4 test plan):
+#   - argv is a LIST, never a shell string; secrets never in argv;
+#   - skip vs overwrite upload planning (level-by-level ls vs base-only);
+#   - symlink COPIED with target size + device:inode cycle guard;
+#   - host-key CHANGED always fatal; accept-new answers 'yes' once, strict
+#     refuses;
+#   - auth-prompt dispatch: passphrase prompt -> passphrase, else password;
+#   - password only via stdin (argv/events/ENV/trace assertions);
+#   - per-file errors do not abort the request (RE_FILE_FAIL scan);
+#   - overwrite-mode mkdir "File exists" is a non-event;
+#   - cancel drops the queue, interrupts with Ctrl-C, closes once;
+#   - hard_close exactly once on every non-EOF terminal path (B1/B6/B7);
+#   - '1:TIMEOUT' ticks are NOT fatal (connect and transfer phases);
+#   - EOF / child-exit deaths are fatal; connect deadline via injectable clock;
+#   - plan errors (remote_base_missing, bad paths) are non-fatal and the
+#     session is reused; bad direction is rejected at enqueue;
+#   - '?' link column + both date formats in parse_ls_long;
+#   - path-traversal refusals: ls entry names with '/'/'\'/ctrl chars,
+#     relative or '..'-laden remote bases;
+#   - base ls failure: download and skip-mode upload fail as a plan error,
+#     overwrite upload carries on with a warning;
+#   - local walk depth-caps pathological trees (depth_cap);
+#   - spawn death/undef are fatal spawn_failed carrying the reason; a
+#     passphrase prompt without a passphrase is fatal (no_passphrase);
+#   - enqueue after shutdown is refused (manager_shutdown);
+#   - evaluate_gate does not autovivify the caller's config.
+
+use strict;
+use warnings;
+use utf8;
+use Test::More;
+use FindBin qw($RealBin);
+use lib "$RealBin/../../lib";
+use File::Temp qw(tempdir);
+use File::Path qw(make_path);
+use File::Spec;
+use Data::Dumper;
+
+use PACFileTransfer qw(
+    evaluate_gate
+    resolve_auth
+    build_sftp_argv
+    quote_sftp_arg
+    parse_ls_long
+    walk_local
+    build_upload_plan
+    build_download_plan
+    new_transfer
+);
+
+###############################################################################
+# FakeSession - model-driven stand-in for the Expect session around sftp
+#
+# Blessed hash; methods live in the FakeSession:: namespace (the package is
+# never declared, the string bless target is enough).  The manager only ever
+# calls send/expect/clear_accum/log_stdout/hard_close - the public Expect API.
+###############################################################################
+
+sub FakeSession::new {
+    my ($class, %opts) = @_;
+    my $self = {
+        model           => $opts{model}      // {},   # dir path => [ {name,type,size} ]
+        files           => $opts{files}      // {},   # remote file path => content
+        ls_error        => $opts{ls_error}   // {},   # dir path => raw ls failure line
+        ls_missing      => $opts{ls_missing} // {},   # dir path => 1 (Can't ls ... not found)
+        put_error       => $opts{put_error}  // {},   # remote path => raw put failure line
+        get_error       => $opts{get_error}  // {},   # remote path => raw get failure line
+        script          => $opts{script}     // [],   # queued expect() outcomes
+        trace           => [],                      # ['log_stdout',n] / ['send',s] / ['hard_close']
+        sends           => [],                      # every string passed to send()
+        accum           => '',
+        pid             => 4242,
+        dirs            => { map { $_ => 1 } keys %{ $opts{model} // {} } },
+        uploaded        => {},                      # remote path => content written by put
+        downloaded      => {},                      # remote path => 1 after a successful get
+        hard_close_calls => 0,
+        self_closes      => 0,   # Expect's OWN EOF-chain close, modelled separately
+    };
+    return bless $self, $class;
+}
+
+sub FakeSession::log_stdout {
+    my ($self, $flag) = @_;
+    push @{ $self->{trace} }, [ 'log_stdout', $flag ];
+    return 1;
+}
+
+sub FakeSession::clear_accum {
+    my ($self) = @_;
+    $self->{accum} = '';
+    return 1;
+}
+
+sub FakeSession::hard_close {
+    my ($self) = @_;
+    $self->{hard_close_calls}++;
+    push @{ $self->{trace} }, [ 'hard_close' ];
+    return 1;
+}
+
+# One scripted or default expect() outcome.  The patterns are ignored: bare
+# qr//s share one parm_nr and the manager classifies by $match text, so the
+# outcome is fully described by the script (or by "data arrived => prompt").
+sub FakeSession::expect {
+    my ($self, $timeout, @patterns) = @_;
+
+    if (@{ $self->{script} }) {
+        my $step = shift @{ $self->{script} };
+        my $kind = $step->[0];
+        if ($kind eq 'match') {
+            # Real Expect splits the accumulator at the FIRST occurrence of
+            # the match text (index()): $before is everything before it,
+            # $after everything after, and exp_Accum becomes $after
+            # (Expect.pm: exp_Accum = $after).  A scripted match whose text
+            # is not in the buffer keeps the whole buffer as $before and
+            # clears it - graceful for fixtures asserting prompts the fake
+            # never actually emitted.
+            my $text   = $step->[1];
+            my $pos    = index($self->{accum}, $text);
+            my $before = $pos >= 0 ? substr($self->{accum}, 0, $pos)
+                                   : $self->{accum};
+            my $after  = $pos >= 0 ? substr($self->{accum}, $pos + length $text)
+                                   : '';
+            $self->{accum} = $after;
+            return (1, undef, $text, $before, $after, $self);
+        }
+        if ($kind eq 'timeout') {
+            # accum is NOT cleared on a timeout (TODO.md F4 Expect notes).
+            return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
+        }
+        if ($kind eq 'eof') {
+            # Real Expect: '2:EOF' + clear_accum, then waitpid '3:...' and
+            # Expect ITSELF calls hard_close().  The internal close is modelled
+            # by self_closes (kept out of hard_close_calls so the exactly-once
+            # assertions stay meaningful).
+            $self->{self_closes}++;
+            $self->{accum} = '';
+            return (undef, '2:EOF', undef, undef, undef, undef);
+        }
+        if ($kind eq 'exit') {
+            return (undef, "3:Child PID $self->{pid} exited with status $step->[1]",
+                    undef, undef, undef, undef);
+        }
+        if ($kind eq 'error') {
+            return (undef, "4:$step->[1]", undef, undef, undef, undef);
+        }
+        die "FakeSession: unknown script step kind '$kind'\n";
+    }
+
+    # Default: data in the accumulator means the sent command finished and the
+    # child is back at its prompt; otherwise the tick simply times out.  The
+    # split follows Expect: the prompt is the match, $before is everything
+    # before its first occurrence (echo + output), the remainder stays
+    # accumulated - the manager must never see the prompt as command output.
+    if (length $self->{accum}) {
+        my $prompt = 'sftp> ';
+        my $pos    = index($self->{accum}, $prompt);
+        if ($pos < 0) {
+            # Data without a prompt: nothing finished - keep waiting.
+            return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
+        }
+        my $before = substr($self->{accum}, 0, $pos);
+        my $after  = substr($self->{accum}, $pos + length $prompt);
+        $self->{accum} = $after;
+        return (1, undef, $prompt, $before, $after, $self);
+    }
+    return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
+}
+
+# Write to the child's stdin.  The pty echoes it back (that echo is what
+# _strip_echo() has to remove); a command also produces its output plus a
+# fresh prompt.  Anything that is not a command (passwords, 'yes', Ctrl-C)
+# is echoed only.
+sub FakeSession::send {
+    my ($self, $data) = @_;
+    push @{ $self->{trace} }, [ 'send', $data ];
+    push @{ $self->{sends} }, $data;
+
+    my $line = $data;
+    chomp $line;
+    $line =~ s/\r\z//;
+    # Ctrl-C: the tty consumes it as a signal (ISIG) - no echo, no output;
+    # the child just returns to its prompt.
+    return $self if $line eq "\x03";
+
+    (my $echo = $data) =~ s/\n\z/\r\n/;
+    $self->{accum} .= $echo;
+
+    if    ($line =~ /\Als (.*)\z/s)     { $self->_fake_ls($1); }
+    elsif ($line =~ /\Amkdir (.*)\z/s) { $self->_fake_mkdir($1); }
+    elsif ($line =~ /\Aput (.*)\z/s)   { $self->_fake_put($1); }
+    elsif ($line =~ /\Aget (.*)\z/s)   { $self->_fake_get($1); }
+    # else: secret / host-key answer - echo only (ssh turns tty echo off for
+    # password prompts in reality; the echo here is harmless either way).
+    return $self;
+}
+
+sub FakeSession::_fake_ls {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    if (@args != 2 || $args[0] ne '-ln') {
+        $self->{accum} .= "ls: bad arguments\r\nsftp> ";
+        return $self;
+    }
+    my $path = $args[1];
+    if (my $err = $self->{ls_error}{$path}) {
+        $self->{accum} .= "$err\r\nsftp> ";
+        return $self;
+    }
+    if ($self->{ls_missing}{$path}
+        || (!exists $self->{model}{$path} && !exists $self->{dirs}{$path})) {
+        $self->{accum} .= qq{Can't ls: "$path" not found\r\nsftp> };
+        return $self;
+    }
+    for my $e (@{ $self->{model}{$path} }) {
+        $self->{accum} .= FakeSession::_fake_ls_line($e) . "\r\n";
+    }
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+# Remote 'ls -ln' line layout (ls_file() in sftp-common.c, remote=1): mode,
+# the literal '?' link column, numeric uid/gid, right-aligned size, a
+# "%b %e %H:%M" date (English months under LC_ALL=C) and the name.
+sub FakeSession::_fake_ls_line {
+    my ($e) = @_;
+    my $mode = $e->{type} eq 'dir'     ? 'drwxr-xr-x'
+             : $e->{type} eq 'symlink' ? 'lrwxrwxrwx'
+             : $e->{type} eq 'special' ? 'prw-rw-rw-'
+             :                            '-rw-r--r--';
+    return sprintf '%s ? %-8s %-8s %8d Jan 13 18:39 %s',
+        $mode, '1000', '1000', $e->{size} // 0, $e->{name};
+}
+
+sub FakeSession::_fake_mkdir {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 1;
+    my $path = $args[0];
+    if ($self->{dirs}{$path}) {
+        # The sftp client prints only the generic fx2txt text for mkdir
+        # failures, so "File exists" cannot be told apart from a real error
+        # (TODO.md F4: overwrite mode treats both as non-events).
+        $self->{accum} .= qq{remote mkdir "$path": Failure\r\nsftp> };
+        return $self;
+    }
+    $self->{dirs}{$path} = 1;
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+sub FakeSession::_fake_put {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 2;
+    my ($local, $remote) = @args;
+    if (my $err = $self->{put_error}{$remote}) {
+        $self->{accum} .= "$err\r\nsftp> ";
+        return $self;
+    }
+    my $content;
+    if (open my $fh, '<', $local) {
+        local $/;
+        $content = <$fh>;
+        close $fh;
+        $content = '' unless defined $content;
+    } else {
+        $self->{accum} .= qq{open local "$local": Permission denied\r\nsftp> };
+        return $self;
+    }
+    $self->{uploaded}{$remote} = $content;
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+sub FakeSession::_fake_get {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 2;
+    my ($remote, $local) = @args;
+    if (my $err = $self->{get_error}{$remote}) {
+        $self->{accum} .= "$err\r\nsftp> ";
+        return $self;
+    }
+    if (!exists $self->{files}{$remote}) {
+        $self->{accum} .= qq{File "$remote" not found.\r\nsftp> };
+        return $self;
+    }
+    if (open my $fh, '>', $local) {
+        print $fh $self->{files}{$remote};
+        close $fh;
+        $self->{downloaded}{$remote} = 1;
+    } else {
+        $self->{accum} .= qq{write local "$local": Permission denied\r\nsftp> };
+        return $self;
+    }
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+# Split an sftp command's arguments and undo quote_sftp_arg(): strip the
+# surrounding double quotes, turn \\ and \" back into \ and ".
+sub FakeSession::_fake_split {
+    my ($rest) = @_;
+    my @args;
+    while (length $rest) {
+        if ($rest =~ s/\A"//) {
+            my $arg = '';
+            while (length $rest) {
+                if    ($rest =~ s/\A\\(.)/$1/s) { $arg .= $1; next; }
+                elsif ($rest =~ s/\A"//)        { last; }
+                else                            { $arg .= substr($rest, 0, 1, ''); }
+            }
+            push @args, $arg;
+        } elsif ($rest =~ s/\A(\S+)//) {
+            push @args, $1;
+        } else {
+            last;
+        }
+        $rest =~ s/\A\s+//;
+    }
+    return @args;
+}
+
+###############################################################################
+# Test helpers
+###############################################################################
+
+my $TMP    = tempdir(CLEANUP => 1);
+my $SECRET = 'Sup3r-Secret-Passw0rd!';
+
+sub write_file {
+    my ($path, $content) = @_;
+    my ($vol, $dir, $file) = File::Spec->splitpath($path);
+    make_path(File::Spec->catpath($vol, $dir, ''));
+    open my $fh, '>', $path or die "cannot write $path: $!";
+    print $fh $content;
+    close $fh or die "cannot close $path: $!";
+    return $path;
+}
+
+sub slurp {
+    my ($path) = @_;
+    open my $fh, '<', $path or die "cannot read $path: $!";
+    local $/;
+    my $content = <$fh>;
+    close $fh;
+    return $content;
+}
+
+sub default_auth {
+    return {
+        dest            => 'user@host',
+        port            => 22,
+        connect_timeout => 40,
+        accept_new      => 1,
+        auth_type       => 'userpass',
+        password        => '',
+        key             => '',
+    };
+}
+
+# One manager + its FakeSession + the argv list it was spawned with.  The
+# default clock sits at 0, so the connect deadline (40 + 20) can never fire
+# unless a test injects its own now_cb.
+sub make_transfer {
+    my (%opts) = @_;
+    my $fs = $opts{fs} // FakeSession->new();
+    my @spawn_argvs;
+    my $mgr = PACFileTransfer->new_transfer(
+        auth     => $opts{auth} // default_auth(),
+        spawn_cb => sub { push @spawn_argvs, $_[0]; return $fs; },
+        now_cb   => $opts{now_cb} // sub { 0 },
+        tick     => 0.01,
+    );
+    return ($mgr, $fs, \@spawn_argvs);
+}
+
+# Pump until phase() is one of @stop (or $max ticks elapsed); returns phase.
+# Pump BEFORE checking: after a request finished the phase is already in
+# @stop, but a newly enqueued request still needs a pump to start.
+sub pump_until {
+    my ($mgr, $max, @stop) = @_;
+    $max //= 80;
+    my $i = 0;
+    while ($i++ < $max) {
+        $mgr->pump;
+        last if grep { $mgr->phase() eq $_ } @stop;
+    }
+    return $mgr->phase();
+}
+
+# Connect script: password prompt, then the first sftp prompt (=> ready).
+sub auth_script {
+    my ($prompt) = @_;
+    return [
+        [ 'match', $prompt // "user\@host's password: " ],
+        [ 'match', 'sftp> ' ],
+    ];
+}
+
+sub first_trace_index {
+    my ($kind, @tr) = @_;
+    for my $i (0 .. $#tr) {
+        return $i if $tr[$i][0] eq $kind;
+    }
+    return -1;
+}
+
+sub event_codes {
+    my ($type, @events) = @_;
+    return map { $_->{code} // '' } grep { $_->{type} eq $type } @events;
+}
+
+# ls_cb over a plain dir => [entries] model, counting observations.
+sub mk_ls_cb {
+    my ($model, $missing, $error, $count_ref) = @_;
+    return sub {
+        my ($path) = @_;
+        $$count_ref++;
+        return { ok => 0, code => 'not_found' } if $missing->{$path};
+        return { ok => 0, code => 'error', message => $error->{$path} // 'ls failed' } if $error->{$path};
+        my $entries = $model->{$path};
+        return { ok => 0, code => 'not_found' } unless defined $entries;
+        return { ok => 1, entries => [ map { { %$_ } } @$entries ], warnings => [] };
+    };
+}
+
+sub ops_str {
+    my ($plan) = @_;
+    return join ',', map {
+        $_->{op} eq 'mkdir'       ? "mkdir($_->{path})"
+      : $_->{op} eq 'mkdir_local' ? "mkdir_local($_->{path})"
+      : $_->{op} eq 'put'         ? "put($_->{name}->$_->{remote})"
+      :                             "get($_->{remote}->$_->{local})"
+    } @{ $plan->{ops} };
+}
+
+sub warn_codes {
+    my ($plan) = @_;
+    return join ',', map { $_->{code} } @{ $plan->{warnings} };
+}
+
+###############################################################################
+# evaluate_gate
+###############################################################################
+
+subtest 'evaluate_gate' => sub {
+    my $cfg = {
+        defaults   => { proxy => 'No' },
+        environments => {
+            ssh_ok   => { method => 'SSH', 'auth type' => 'password' },
+            rdp      => { method => 'RDP' },
+            grp      => { _is_group => 1, method => 'SSH' },
+            proxied  => { method => 'SSH', 'use proxy' => 1 },
+            jumper   => { method => 'SSH', 'use proxy' => 3 },
+            follow   => { method => 'SSH', 'use proxy' => 0 },
+            manual   => { method => 'SSH', 'auth type' => 'manual' },
+        },
+    };
+
+    my $g = PACFileTransfer::evaluate_gate($cfg, 'no_such');
+    ok(!$g->{applicable} && $g->{reason} eq 'missing', 'missing env: not applicable');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, '__PAC__ROOT__');
+    ok(!$g->{applicable} && $g->{reason} eq 'root', 'root node: not applicable');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, '__PAC_SHELL__');
+    ok(!$g->{applicable} && $g->{reason} eq 'shell', 'shell node: not applicable');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'grp');
+    ok(!$g->{applicable} && $g->{reason} eq 'group', 'group node: not applicable');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'rdp');
+    ok(!$g->{applicable} && $g->{reason} eq 'not_ssh', 'RDP: not applicable');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'ssh_ok');
+    ok($g->{applicable} && $g->{ok} && $g->{reason} eq '', 'plain SSH: applicable and ok');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'proxied');
+    ok($g->{applicable} && !$g->{ok} && $g->{reason} eq 'proxy', 'use proxy=1: grayed');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'jumper');
+    ok($g->{applicable} && !$g->{ok} && $g->{reason} eq 'proxy', 'use proxy=3 (jump): grayed');
+
+    my $cfg_jump = {
+        defaults => { proxy => 'Jump' },
+        environments => { follow => { method => 'SSH', 'use proxy' => 0 } },
+    };
+    $g = PACFileTransfer::evaluate_gate($cfg_jump, 'follow');
+    ok($g->{applicable} && !$g->{ok} && $g->{reason} eq 'proxy',
+       'use proxy=0 + global Jump: grayed');
+
+    $g = PACFileTransfer::evaluate_gate($cfg, 'manual');
+    ok($g->{applicable} && !$g->{ok} && $g->{reason} eq 'manual_auth',
+       'manual auth: grayed');
+
+    # No autovivification of the caller's config (TODO.md F4 review): with
+    # no 'defaults' key the gate still evaluates, but $$cfg{'defaults'} is
+    # never created.
+    my $cfg_min = {
+        environments => { ssh_ok => { method => 'SSH', 'auth type' => 'password' } },
+    };
+    $g = PACFileTransfer::evaluate_gate($cfg_min, 'ssh_ok');
+    ok($g->{applicable} && $g->{ok}, 'SSH without a defaults key: applicable');
+    ok(!exists $cfg_min->{'defaults'}, 'evaluate_gate leaves the cfg hash untouched');
+};
+
+###############################################################################
+# resolve_auth
+###############################################################################
+
+subtest 'resolve_auth' => sub {
+    my $defaults = { 'timeout connect' => 30, 'auto accept key' => 1 };
+
+    my ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'host.example', user => 'bob', port => 2222,
+          'auth type' => 'userpass', pass => 'pw123' },
+        $defaults);
+    ok($auth && !@$errs, 'userpass with password resolves');
+    is($auth->{dest}, 'bob@host.example', 'dest is user@host');
+    is($auth->{port} + 0, 2222, 'port numeric');
+    is($auth->{connect_timeout} + 0, 30, 'connect timeout from defaults');
+    is($auth->{accept_new} + 0, 1, 'accept_new from auto accept key');
+    is($auth->{auth_type}, 'userpass', 'auth type passed through');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'userpass', pass => '<<ASK_PASS>>' },
+        $defaults);
+    ok(!$auth && @$errs && $errs->[0]{code} eq 'no_password',
+       '<<ASK_PASS>> sentinel is no_password headlessly');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => '', user => 'u', 'auth type' => 'userpass', pass => 'x' }, $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_host' } @$errs), 'empty host: bad_host');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', port => 0, 'auth type' => 'userpass', pass => 'x' },
+        $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_port' } @$errs), 'port 0: bad_port');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', port => 'abc', 'auth type' => 'userpass', pass => 'x' },
+        $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_port' } @$errs), 'non-numeric port: bad_port');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'manual', pass => 'x' }, $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_auth_type' } @$errs), 'manual auth: bad_auth_type');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'publickey',
+          'public key' => '/home/u/.ssh/id_rsa', passphrase => 'ph' },
+        $defaults);
+    ok($auth && !@$errs, 'publickey needs no password');
+    is($auth->{key}, '/home/u/.ssh/id_rsa', 'key passed through');
+    is($auth->{passphrase}, 'ph', 'passphrase passed through');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'publickey',
+          'public key' => "/key\nbad" },
+        $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_key' } @$errs),
+       'key with control chars: bad_key');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'userpass', pass => 'x',
+          passphrase => "ph\x00bad" },
+        $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_passphrase' } @$errs),
+       'passphrase with NUL rejected');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => 'u', 'auth type' => 'userpass', pass => "x\x00bad" },
+        $defaults);
+    ok(!$auth && (grep { $_->{code} eq 'bad_pass' } @$errs),
+       'password with control chars: bad_pass');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth(
+        { ip => 'h', user => '', port => 22, 'auth type' => 'userpass',
+          pass => 'x', 'auth fallback' => 1 },
+        { 'timeout connect' => 0 });   # invalid -> falls back to 40
+    ok($auth && !@$errs, 'missing port defaults to 22, no user -> bare host');
+    is($auth->{dest}, 'h', 'dest without user');
+    is($auth->{connect_timeout} + 0, 40, 'invalid connect timeout -> 40');
+    is($auth->{auth_fallback} + 0, 1, 'auth fallback flag');
+
+    ($auth, $errs) = PACFileTransfer::resolve_auth('not a hash', $defaults);
+    ok(!$auth && $errs->[0]{code} eq 'bad_auth_type', 'non-hash env: bad_auth_type');
+};
+
+###############################################################################
+# build_sftp_argv - LIST argv, secrets never inside
+###############################################################################
+
+subtest 'build_sftp_argv' => sub {
+    my ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => 'bob@host', port => 22, connect_timeout => 40,
+        accept_new => 1, auth_type => 'userpass', password => $SECRET,
+    });
+    ok($argv && !@$errs, 'userpass argv builds');
+    is_deeply($argv, [
+        'sftp', '-q', '-P', 22,
+        '-o', 'ConnectTimeout=40',
+        '-o', 'StrictHostKeyChecking=accept-new',
+        '-o', 'NumberOfPasswordPrompts=1',
+        'bob@host',
+    ], 'exact argv list (accept-new, no key, no PreferredAuthentications)');
+    ok(!(grep { index($_, $SECRET) >= 0 } @$argv), 'password never in argv');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => 'h', port => 22, connect_timeout => 10, accept_new => 0,
+        auth_type => 'publickey', key => '/k', auth_fallback => 0,
+    });
+    ok($argv && !@$errs, 'publickey argv builds');
+    is_deeply($argv, [
+        'sftp', '-q', '-P', 22,
+        '-o', 'ConnectTimeout=10',
+        '-o', 'StrictHostKeyChecking=yes',
+        '-o', 'NumberOfPasswordPrompts=1',
+        '-i', '/k',
+        '-o', 'PreferredAuthentications=publickey',
+        '-o', 'IdentitiesOnly=yes',
+        'h',
+    ], 'strict + key + publickey-only options');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => 'h', port => 22, connect_timeout => 10, accept_new => 1,
+        auth_type => 'publickey', key => '/k', auth_fallback => 1,
+    });
+    ok($argv && !@$errs, 'publickey with fallback builds');
+    ok(!(grep { $_ eq 'PreferredAuthentications=publickey' } @$argv),
+       'fallback keeps password method available');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => '-oProxyCommand=evil', port => 22, connect_timeout => 40,
+        accept_new => 1, auth_type => 'userpass',
+    });
+    ok(!$argv && $errs->[0]{code} eq 'invalid_dest', 'dest starting with - rejected');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => "h\x00x", port => 22, connect_timeout => 40,
+        accept_new => 1, auth_type => 'userpass',
+    });
+    ok(!$argv && $errs->[0]{code} eq 'invalid_dest', 'dest with NUL rejected');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv({
+        dest => 'h', port => 22, connect_timeout => 40, accept_new => 1,
+        auth_type => 'userpass', key => "/bad\x01key",
+    });
+    ok(!$argv && (grep { $_->{code} eq 'bad_key' } @$errs), 'key with ctrl rejected');
+
+    ($argv, $errs) = PACFileTransfer::build_sftp_argv('not a hash');
+    ok(!$argv && $errs->[0]{code} eq 'bad_auth_type', 'non-hash auth: bad_auth_type');
+};
+
+###############################################################################
+# quote_sftp_arg
+###############################################################################
+
+subtest 'quote_sftp_arg' => sub {
+    is(PACFileTransfer::quote_sftp_arg('plain.txt'), '"plain.txt"', 'plain path quoted');
+    is(PACFileTransfer::quote_sftp_arg('with space.txt'), '"with space.txt"', 'spaces inside quotes');
+    is(PACFileTransfer::quote_sftp_arg('quo"te.txt'), '"quo\\"te.txt"', 'double quote escaped');
+    is(PACFileTransfer::quote_sftp_arg('back\\slash.txt'), '"back\\\\slash.txt"', 'backslash escaped');
+    is(PACFileTransfer::quote_sftp_arg("tab\tallowed.txt"), "\"tab\tallowed.txt\"", 'tab is allowed');
+    is(PACFileTransfer::quote_sftp_arg(''), undef, 'empty path unquotable');
+    is(PACFileTransfer::quote_sftp_arg(undef), undef, 'undef unquotable');
+    is(PACFileTransfer::quote_sftp_arg("nl\nname.txt"), undef, 'newline unquotable');
+    is(PACFileTransfer::quote_sftp_arg("cr\rname.txt"), undef, 'CR unquotable');
+    is(PACFileTransfer::quote_sftp_arg("nul\x00name.txt"), undef, 'NUL unquotable');
+};
+
+###############################################################################
+# parse_ls_long - remote 'ls -ln' layout, '?' link column, both date formats
+###############################################################################
+
+subtest 'parse_ls_long' => sub {
+    my $text = join "\n",
+        'sftp> ',                                             # noise: dropped
+        'ls -ln /remote',                                    # echoed command: dropped
+        'Listing /remote:',                                  # header: dropped
+        'total 12',                                          # header: dropped
+        '-rw-r--r-- ? 1000     1000     1234 Jan 13 18:39 file.txt',
+        'drwxr-xr-x ? 1000     1000     4096 Jan 13 18:39 sub',
+        'lrwxrwxrwx ? 1000     1000       10 Jan 13 18:39 link',
+        'prw-r--r-- ? 1000     1000        0 Jan 13 18:39 pipe',
+        '-rw-r--r-- ? 1000     1000      512 Dec 25  2024 old.txt',
+        'drwxr-xr-x ? 0        0        4096 Jan 13 18:39 .',
+        'drwxr-xr-x ? 0        0        4096 Jan 13 18:39 ..',
+        '-rw-r--r-- ? 1000     1000      abc Jan 13 18:39 bad.txt',   # malformed
+        '';
+    my $res = PACFileTransfer::parse_ls_long($text);
+    ok($res->{ok}, 'ok=1');
+    is(scalar @{ $res->{entries} }, 5, 'five entries parsed');
+    is($res->{entries}[0]{name}, 'file.txt', 'entry order preserved');
+    is($res->{entries}[0]{type}, 'file', 'file type');
+    is($res->{entries}[0]{size} + 0, 1234, 'size parsed');
+    is($res->{entries}[1]{type}, 'dir', 'dir type');
+    is($res->{entries}[2]{type}, 'symlink', 'symlink type');
+    is($res->{entries}[3]{type}, 'special', 'fifo type is special');
+    is($res->{entries}[4]{name}, 'old.txt', 'year-format date accepted');
+    is($res->{entries}[4]{size} + 0, 512, 'year-format size parsed');
+    ok(!(grep { $_->{name} eq '.' || $_->{name} eq '..' } @{ $res->{entries} }),
+       '. and .. dropped');
+    is(scalar @{ $res->{warnings} }, 1, 'one warning');
+    is($res->{warnings}[0]{code}, 'malformed_line', 'malformed_line warning');
+    like($res->{warnings}[0]{args}[0], qr/bad\.txt/, 'warning carries the raw line');
+
+    # Noise-only output: no entries, no warnings.
+    $res = PACFileTransfer::parse_ls_long("sftp> ls -ln /x\r\nListing /x:\r\ntotal 0\r\n");
+    is(scalar @{ $res->{entries} }, 0, 'CRLF noise only: no entries');
+    is(scalar @{ $res->{warnings} }, 0, 'CRLF noise only: no warnings');
+
+    # Byte fidelity: a UTF-8 name passes through as the same bytes.
+    my $raw = "\xd1\x84\xd0\xb9\xd0\xbb.txt";    # "файл.txt" in UTF-8 bytes
+    $res = PACFileTransfer::parse_ls_long(
+        "-rw-r--r-- ? 1000 1000 1 Jan 13 18:39 $raw\n");
+    is($res->{entries}[0]{name}, $raw, 'UTF-8 name passes through as bytes');
+
+    # Path-traversal names are refused (TODO.md F4 review): a name carrying
+    # '/', '\' or control chars is not ONE path component - malformed_line
+    # warning, never an entry the planner could act on.
+    for my $bad_name ("etc/passwd", "back\\slash", "ctrl\x01name") {
+        $res = PACFileTransfer::parse_ls_long(
+            "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 $bad_name\n");
+        ok(!@{ $res->{entries} }, "traversal name not listed: $bad_name");
+        ok((grep { $_->{code} eq 'malformed_line' } @{ $res->{warnings} }),
+            "traversal name warned malformed_line: $bad_name");
+    }
+
+    $res = PACFileTransfer::parse_ls_long(undef);
+    ok($res->{ok} && !@{ $res->{entries} }, 'undef text: ok, empty');
+};
+
+###############################################################################
+# walk_local - pre-order sorted walk, symlink copying, cycle guard
+###############################################################################
+
+subtest 'walk_local' => sub {
+    my $base = "$TMP/walk_src";
+    my $tree = "$base/tree";
+    make_path("$tree/sub");
+    write_file("$tree/a.txt", 'A');
+    write_file("$tree/sub/b.txt", 'BB');
+    my $res;
+
+    # Symlinks need a privilege on some systems (Windows without developer
+    # mode / admin): probe once and skip the link-dependent assertions then.
+    my $have_symlink = eval { symlink 'a.txt', "$tree/.probe_link"; }
+        && do { unlink "$tree/.probe_link"; 1 };
+
+    SKIP: {
+        skip 'symlink unavailable here', 4 unless $have_symlink;
+        symlink 'a.txt',         "$tree/link_to_file";    # -> regular file
+        symlink '.',             "$tree/loop";            # -> the root itself
+        symlink 'nonexistent_x', "$tree/broken";          # -> nothing
+
+        $res = PACFileTransfer::walk_local($tree);
+        ok($res->{ok}, 'walk ok');
+        my @got = map { "$_->{rel}:$_->{type}" } @{ $res->{entries} };
+        is_deeply(\@got, [
+            'tree:dir',
+            'tree/a.txt:file',
+            'tree/link_to_file:symlink',
+            'tree/loop:dir',
+            'tree/sub:dir',
+            'tree/sub/b.txt:file',
+        ], 'pre-order sorted entries: root, a.txt, link, loop, sub, b.txt');
+        is((grep { $_->{rel} eq 'tree/link_to_file' } @{ $res->{entries} })[0]{size} + 0,
+           1, 'symlink listed with the TARGET size (put reads through it)');
+        my @wc = map { $_->{code} } @{ $res->{warnings} };
+        is_deeply(\@wc, ['broken_symlink', 'symlink_loop'],
+           'broken symlink warned, loop warned and NOT recursed (walk terminated)');
+    }
+
+    # A file root is a single entry, no walk.
+    $res = PACFileTransfer::walk_local("$tree/a.txt");
+    ok($res->{ok} && @{ $res->{entries} } == 1, 'file root: single entry');
+    is($res->{entries}[0]{rel}, 'a.txt', 'file root rel is its basename');
+    is($res->{entries}[0]{type}, 'file', 'file root type');
+
+    # A symlink root to a file: single symlink entry.
+    SKIP: {
+        skip 'symlink unavailable here', 2 unless $have_symlink;
+        $res = PACFileTransfer::walk_local("$tree/link_to_file");
+        ok($res->{ok} && @{ $res->{entries} } == 1, 'symlink-to-file root: single entry');
+        is($res->{entries}[0]{type}, 'symlink', 'symlink root type');
+    }
+
+    # A symlink root to a dir: the link's own name is the root entry.
+    SKIP: {
+        skip 'symlink unavailable here', 4 unless $have_symlink;
+        make_path("$base/real_dir");
+        write_file("$base/real_dir/inside.txt", 'x');
+        symlink 'real_dir', "$base/dir_link";
+        $res = PACFileTransfer::walk_local("$base/dir_link");
+        ok($res->{ok}, 'symlink-to-dir root: walk ok');
+        is($res->{entries}[0]{rel}, 'dir_link', 'symlink dir root: link name as root');
+        is($res->{entries}[0]{type}, 'dir', 'symlink dir root entry is a dir');
+        ok((grep { $_->{rel} eq 'dir_link/inside.txt' } @{ $res->{entries} }),
+           'symlink dir root recursed');
+    }
+
+    # A broken symlink root is skipped with a warning.
+    SKIP: {
+        skip 'symlink unavailable here', 2 unless $have_symlink;
+        symlink 'nowhere_at_all', "$base/broken_root";
+        $res = PACFileTransfer::walk_local("$base/broken_root");
+        ok($res->{ok} && !@{ $res->{entries} }, 'broken symlink root: no entries');
+        is($res->{warnings}[0]{code}, 'broken_symlink', 'broken symlink root warned');
+    }
+
+    # Missing root.
+    $res = PACFileTransfer::walk_local("$base/no_such_dir");
+    ok(!$res->{ok} && $res->{warnings}[0]{code} eq 'path_not_found', 'missing root');
+
+    # Empty / control-char root.
+    $res = PACFileTransfer::walk_local('');
+    ok(!$res->{ok} && $res->{warnings}[0]{code} eq 'bad_local_path', 'empty root');
+    $res = PACFileTransfer::walk_local("bad\nroot");
+    ok(!$res->{ok} && $res->{warnings}[0]{code} eq 'bad_local_path', 'ctrl-char root');
+
+    # Real-dir depth cap (TODO.md F4 review): a pathological tree (or a
+    # bind-mount loop the dev:inode guard cannot see) must not walk forever.
+    # Past _MAX_DEPTH directory levels the walk stops descending with ONE
+    # depth_cap warning; the download BFS caps the same way.
+    SKIP: {
+        my $dbase = "$TMP/walk_deep";
+        my $built = eval {
+            my $p = $dbase;
+            for my $i (1 .. 70) { $p .= "/d$i"; make_path($p); }
+            1;
+        };
+        skip 'cannot build a 70-deep tree here', 3 unless $built;
+        $res = PACFileTransfer::walk_local($dbase);
+        ok($res->{ok}, 'deep tree walk ok');
+        is(scalar(grep { $_->{type} eq 'dir' } @{ $res->{entries} }), 65,
+           'root + 64 levels listed, the cap stops the rest');
+        ok((grep { $_->{code} eq 'depth_cap' } @{ $res->{warnings} }),
+           'depth_cap warning');
+    }
+
+    # Special files: a fifo child is warned and skipped; a fifo root too.
+    my $have_fifo = eval { require POSIX; 1 };
+    SKIP: {
+        skip 'POSIX unavailable', 2 unless $have_fifo;
+        my $fbase = "$TMP/fifo_src";
+        make_path("$fbase/d");
+        POSIX::mkfifo("$fbase/d/pipe", 0644) or die "mkfifo: $!";
+        $res = PACFileTransfer::walk_local("$fbase/d");
+        ok(!(grep { $_->{rel} eq 'd/pipe' } @{ $res->{entries} }),
+           'fifo child not listed');
+        ok((grep { $_->{code} eq 'special_file' } @{ $res->{warnings} }),
+           'fifo child warned special_file');
+    }
+
+    # Unreadable dir: warned, walk continues with siblings.
+    SKIP: {
+        skip 'mode bits not effective here', 2
+            if $^O =~ /MSWin32|dos/i || $> == 0;
+        my $ubase = "$TMP/unread_src";
+        make_path("$ubase/outer/locked", "$ubase/outer/open_dir");
+        write_file("$ubase/outer/locked/inside.txt", 'x');
+        write_file("$ubase/outer/open_dir/ok.txt", 'y');
+        chmod 0, "$ubase/outer/locked";
+        $res = PACFileTransfer::walk_local("$ubase/outer");
+        chmod 0755, "$ubase/outer/locked";    # before tempdir CLEANUP
+        ok((grep { $_->{rel} eq 'outer/open_dir/ok.txt' } @{ $res->{entries} }),
+           'siblings of an unreadable dir still walked');
+        ok((grep { $_->{code} eq 'unreadable_dir' } @{ $res->{warnings} }),
+           'unreadable_dir warning');
+    }
+};
+
+###############################################################################
+# build_upload_plan / build_download_plan (synchronous ls_cb wrappers)
+###############################################################################
+
+subtest 'build_upload_plan' => sub {
+    my $pbase = "$TMP/plan_src";
+    my $ptree = "$pbase/work";
+    make_path("$ptree/sub");
+    write_file("$ptree/a.txt", 'AAA');
+    write_file("$ptree/sub/b.txt", 'BBB');
+
+    # Skip mode: base and work exist, a.txt exists remotely -> skipped;
+    # sub is missing -> mkdir, then put b.txt under it.  Two ls observations.
+    my %model = (
+        '/remote/base'      => [ { name => 'work', type => 'dir' } ],
+        '/remote/base/work' => [ { name => 'a.txt', type => 'file', size => 3 } ],
+    );
+    my $ls = 0;
+    my $plan = PACFileTransfer::build_upload_plan(
+        local_root  => $ptree,
+        remote_base => '/remote/base',
+        overwrite   => 0,
+        ls_cb       => mk_ls_cb(\%model, {}, {}, \$ls),
+    );
+    ok($plan->{ok}, 'skip-mode plan ok');
+    is(ops_str($plan),
+       'mkdir(/remote/base/work/sub),put(b.txt->/remote/base/work/sub/b.txt)',
+       'skip mode: mkdir for the missing dir, put only for the new file');
+    is($plan->{skipped} + 0, 1, 'existing a.txt skipped');
+    is($ls, 2, 'two ls observations (base + work)');
+    is(warn_codes($plan), '', 'no warnings');
+
+    # Overwrite mode: no listing checks - mkdir for every dir (the executor
+    # treats a remote "File exists" as a non-event), put for every file.
+    $ls = 0;
+    $plan = PACFileTransfer::build_upload_plan(
+        local_root  => $ptree,
+        remote_base => '/remote/base',
+        overwrite   => 1,
+        ls_cb       => mk_ls_cb(\%model, {}, {}, \$ls),
+    );
+    ok($plan->{ok}, 'overwrite plan ok');
+    is(ops_str($plan),
+       'mkdir(/remote/base/work),put(a.txt->/remote/base/work/a.txt),'
+       . 'mkdir(/remote/base/work/sub),put(b.txt->/remote/base/work/sub/b.txt)',
+       'overwrite mode: mkdir+put for everything');
+    is($plan->{skipped} + 0, 0, 'overwrite skips nothing');
+    is($ls, 1, 'overwrite mode observes only the base');
+
+    # Remote has a non-dir where the local tree has a dir: warn, skip subtree.
+    my %file_model = (
+        '/remote/base' => [ { name => 'work', type => 'file', size => 3 } ],
+    );
+    $ls = 0;
+    $plan = PACFileTransfer::build_upload_plan(
+        local_root  => $ptree,
+        remote_base => '/remote/base',
+        overwrite   => 0,
+        ls_cb       => mk_ls_cb(\%file_model, {}, {}, \$ls),
+    );
+    ok($plan->{ok}, 'not-a-dir plan still ok');
+    is(scalar @{ $plan->{ops} }, 0, 'doomed subtree emitted no ops');
+    is($plan->{skipped} + 0, 0, 'skipped subtree is not "skipped existing"');
+    ok((grep { $_->{code} eq 'remote_not_a_dir' } @{ $plan->{warnings} }),
+       'remote_not_a_dir warning');
+
+    # Missing remote base -> coded plan error, not a crash.
+    $plan = PACFileTransfer::build_upload_plan(
+        local_root  => $ptree,
+        remote_base => '/remote/nowhere',
+        overwrite   => 0,
+        ls_cb       => mk_ls_cb({}, { '/remote/nowhere' => 1 }, {}, \(my $c = 0)),
+    );
+    ok(!$plan->{ok}, 'missing base: plan not ok');
+    is($plan->{error}{code}, 'remote_base_missing', 'remote_base_missing error');
+    is(scalar @{ $plan->{ops} }, 0, 'no ops on plan error');
+
+    # Bad local root / bad args.
+    $plan = PACFileTransfer::build_upload_plan(
+        local_root  => "$pbase/no_such",
+        remote_base => '/remote/base',
+        ls_cb       => mk_ls_cb(\%model, {}, {}, \(my $c2 = 0)),
+    );
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'path_not_found', 'missing local root');
+
+    $plan = PACFileTransfer::build_upload_plan(
+        local_root => $ptree, remote_base => '/remote/base');
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'bad_ls_cb', 'missing ls_cb rejected');
+};
+
+subtest 'build_download_plan' => sub {
+    my $target = "$TMP/plan_dl";
+    make_path($target);
+
+    my %model = (
+        '/remote/dl' => [
+            { name => 'x.txt', type => 'file',    size => 3 },
+            { name => 'sub',   type => 'dir' },
+        ],
+        '/remote/dl/sub' => [
+            { name => 'y.txt', type => 'file',   size => 4 },
+            { name => 'pipe',  type => 'special', size => 0 },
+        ],
+    );
+    my $ls = 0;
+    my $plan = PACFileTransfer::build_download_plan(
+        local_target => $target,
+        remote_base  => '/remote/dl',
+        overwrite    => 0,
+        ls_cb        => mk_ls_cb(\%model, {}, {}, \$ls),
+    );
+    ok($plan->{ok}, 'download plan ok');
+    is(ops_str($plan),
+       "mkdir_local($target/dl),get(/remote/dl/x.txt->$target/dl/x.txt),"
+       . "mkdir_local($target/dl/sub),get(/remote/dl/sub/y.txt->$target/dl/sub/y.txt)",
+       'mkdir_local per remote dir, get per file');
+    is($ls, 2, 'two ls observations');
+    ok((grep { $_->{code} eq 'special_file' } @{ $plan->{warnings} }),
+       'remote fifo warned special_file');
+
+    # Skip mode: an existing local target file is skipped.
+    write_file("$target/dl/x.txt", 'old');
+    $ls = 0;
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => $target,
+        remote_base  => '/remote/dl',
+        overwrite    => 0,
+        ls_cb        => mk_ls_cb(\%model, {}, {}, \$ls),
+    );
+    is($plan->{skipped} + 0, 1, 'existing local file skipped');
+    ok(!(grep { $_->{op} eq 'get' && $_->{name} eq 'x.txt' } @{ $plan->{ops} }),
+       'skipped file has no get op');
+
+    # Bad args.
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => "$target/no_such_dir",
+        remote_base  => '/remote/dl',
+        ls_cb        => mk_ls_cb(\%model, {}, {}, \(my $c = 0)),
+    );
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'bad_local_target', 'bad local target');
+
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => $target, remote_base => '',
+        ls_cb => mk_ls_cb(\%model, {}, {}, \(my $c2 = 0)),
+    );
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'bad_remote_base', 'empty remote base');
+
+    # Relative or '..'-laden remote bases could resolve above the directory
+    # the user picked (TODO.md F4 review): refused as bad_remote_base.
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => $target, remote_base => 'relative/base',
+        ls_cb => mk_ls_cb(\%model, {}, {}, \(my $c3 = 0)),
+    );
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'bad_remote_base', 'relative remote base');
+
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => $target, remote_base => '/remote/dl/../etc',
+        ls_cb => mk_ls_cb(\%model, {}, {}, \(my $c4 = 0)),
+    );
+    ok(!$plan->{ok} && $plan->{error}{code} eq 'bad_remote_base', 'remote base with a .. component');
+
+    # Pathological self-referential tree: the visited guard plus the depth cap
+    # stop the walk (bind-mount loop protection).
+    my %deep;
+    my $p = '/remote/deep';
+    $deep{$p} = [ { name => 'self', type => 'dir' } ];
+    for my $i (1 .. 80) {
+        $p .= '/self';
+        $deep{$p} = [ { name => 'self', type => 'dir' } ];
+    }
+    $ls = 0;
+    $plan = PACFileTransfer::build_download_plan(
+        local_target => $target,
+        remote_base  => '/remote/deep',
+        overwrite    => 1,
+        ls_cb        => mk_ls_cb(\%deep, {}, {}, \$ls),
+    );
+    ok($plan->{ok}, 'deep tree walk terminates');
+    is($ls, 65, 'base + depths 1..64 observed, then the cap stops it');
+    ok((grep { $_->{code} eq 'depth_cap' } @{ $plan->{warnings} }),
+       'depth_cap warning');
+};
+
+###############################################################################
+# Transfer state machine - fixtures shared by the manager tests
+###############################################################################
+
+my $PHRASE = 'Key-Pass-Phrase!';
+
+my $MGR_BASE = "$TMP/mgr_src";
+my $MGR_TREE = "$MGR_BASE/work";
+make_path("$MGR_TREE/sub");
+write_file("$MGR_TREE/a.txt", 'AAA');
+write_file("$MGR_TREE/sub/b.txt", 'BBB');
+
+my %REMOTE_MODEL = (
+    '/remote/base'      => [ { name => 'work', type => 'dir' } ],
+    '/remote/base/work' => [ { name => 'a.txt', type => 'file', size => 3 } ],
+);
+
+# default_auth() merged with overrides (password => $SECRET and friends).
+sub mgr_auth {
+    return { %{ default_auth() }, @_ };
+}
+
+# One connect-phase death: enqueue, pump the scripted death, assert the
+# failed phase + coded fatal + request_failed for the queued request +
+# exactly one hard_close.  Returns ($fs, \@events).
+sub connect_fatal_case {
+    my ($name, $script_step, $expect_code) = @_;
+    my $fs = FakeSession->new(model => {}, script => [ $script_step ]);
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;    # _start_connect
+    $mgr->pump;    # the scripted death
+    is($mgr->phase(), 'failed', "$name: phase failed");
+    my @ev = @{ $mgr->drain_events };
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    ok($fatal && $fatal->{code} eq $expect_code, "$name: fatal $expect_code");
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq $expect_code, "$name: queued request failed with it");
+    is($fs->{hard_close_calls} + 0, 1, "$name: hard_close exactly once");
+    return ($fs, \@ev);
+}
+
+subtest 'manager: connect with password, happy upload, session reuse' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => [
+            [ 'match', "user\@host's password: " ],
+            [ 'match', 'sftp> ' ],
+        ],
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    ok($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE), 'enqueue accepted');
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'upload finishes');
+
+    is($fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'BBB', 'new file uploaded');
+    ok(!exists $fs->{uploaded}{'/remote/base/work/a.txt'}, 'existing file skipped');
+    is(scalar(grep { /\Als -ln/ } @{ $fs->{sends} }), 2, 'two ls observations');
+
+    my @ev = @{ $mgr->drain_events };
+    is(scalar(grep { $_->{type} eq 'request_start' } @ev), 1, 'one request_start');
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 1, 'n=1');
+    is($done->{m} + 0, 1, 'm=1');
+    is($done->{skipped} + 0, 1, 'skipped=1');
+    my ($prog) = grep { $_->{type} eq 'progress' } @ev;
+    ok($prog, 'progress emitted');
+    is($prog->{name}, 'b.txt', 'progress carries the file name');
+    is($prog->{size} + 0, 3, 'progress carries the size');
+    is($prog->{n} + 0, 1, 'progress n');
+    is($prog->{m} + 0, 1, 'progress m');
+    ok(!(grep { $_->{type} eq 'error' || $_->{type} eq 'fatal' } @ev),
+       'no error/fatal events');
+    is(scalar @{ $mgr->drain_events }, 0, 'drain_events clears the queue');
+
+    # --- secret-safety contract -----------------------------------------
+    is(scalar @$argvs, 1, 'spawned exactly once');
+    ok(!(grep { index($_, $SECRET) >= 0 } @{ $argvs->[0] }),
+       'secret never in the spawn argv');
+    my @envhits = grep {
+        my $v = $ENV{$_};
+        index($_, $SECRET) >= 0 || (defined $v && index($v, $SECRET) >= 0);
+    } keys %ENV;
+    ok(!@envhits, 'secret never in the environment');
+    ok(index(Dumper(\@ev), $SECRET) < 0, 'secret never in event payloads');
+    my $tr = $fs->{trace};
+    is($tr->[0][0], 'log_stdout', 'first session op is log_stdout');
+    is($tr->[0][1], 0, 'log_stdout(0) right after spawn, before any send');
+    ok(first_trace_index('send', @$tr) > 0, 'no send before log_stdout(0)');
+    is(scalar(grep { $_ eq "$SECRET\n" } @{ $fs->{sends} }), 1,
+       'password sent exactly once via stdin');
+    is($fs->{hard_close_calls} + 0, 0, 'finished keeps the session open');
+
+    # --- reuse: a second request rides the same session ------------------
+    ok($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE, overwrite => 1), 'second enqueue');
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'second (overwrite) upload finishes');
+    is(scalar @$argvs, 1, 'session reused: no second spawn');
+    is($fs->{uploaded}{'/remote/base/work/a.txt'}, 'AAA',
+       'overwrite mode put the existing file');
+    is($fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'BBB',
+       'overwrite mode re-put the other file');
+    is($fs->{hard_close_calls} + 0, 0, 'still open after the second request');
+};
+
+subtest 'manager: passphrase prompt sends the passphrase, not the password' => sub {
+    my $fs = FakeSession->new(model => {}, script => [
+        [ 'match', 'Enter passphrase for key /k: ' ],
+        [ 'match', 'sftp> ' ],
+    ]);
+    my ($mgr) = make_transfer(
+        fs   => $fs,
+        auth => mgr_auth(auth_type => 'publickey', key => '/k',
+                         passphrase => $PHRASE, password => $SECRET),
+    );
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready', 'connected');
+    ok((grep { $_ eq "$PHRASE\n" } @{ $fs->{sends} }), 'passphrase sent via stdin');
+    ok(!(grep { index($_, $SECRET) >= 0 } @{ $fs->{sends} }),
+       'password not sent when the prompt is a passphrase prompt');
+
+    # PEM's two-word "pass phrase" must route the same way (the dispatch is
+    # /pass\s*phrase/i, not just /passphrase/).
+    my $fs2 = FakeSession->new(model => {}, script => [
+        [ 'match', 'Enter PEM pass phrase: ' ],
+        [ 'match', 'sftp> ' ],
+    ]);
+    my ($mgr2) = make_transfer(
+        fs   => $fs2,
+        auth => mgr_auth(auth_type => 'publickey', key => '/k',
+                         passphrase => $PHRASE, password => $SECRET),
+    );
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    is(pump_until($mgr2, 20, 'ready', 'failed', 'cancelled'), 'ready',
+       'PEM pass phrase connects');
+    ok((grep { $_ eq "$PHRASE\n" } @{ $fs2->{sends} }),
+       'passphrase sent for the two-word "pass phrase" prompt');
+    ok(!(grep { index($_, $SECRET) >= 0 } @{ $fs2->{sends} }),
+       'password not sent for the two-word prompt either');
+};
+
+subtest 'manager: passphrase prompt without a passphrase is fatal' => sub {
+    # Nothing valid to answer: fail instead of handing the password to a
+    # prompt that was not meant for it (TODO.md F4 review).
+    my $fs = FakeSession->new(model => {}, script => [
+        [ 'match', 'Enter passphrase for key /k: ' ],
+    ]);
+    my ($mgr) = make_transfer(
+        fs   => $fs,
+        auth => mgr_auth(auth_type => 'publickey', key => '/k',
+                         passphrase => '', password => $SECRET),
+    );
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 20, 'failed', 'cancelled'), 'failed', 'fatal');
+    my @ev = @{ $mgr->drain_events };
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'no_passphrase', 'no_passphrase fatal');
+    ok(!(grep { index($_, $SECRET) >= 0 } @{ $fs->{sends} }),
+       'password never handed to the passphrase prompt');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: unknown host key - accept-new answers yes, strict refuses' => sub {
+    my $prompt = "The authenticity of host 'host' can't be established.\n"
+        . 'Are you sure you want to continue connecting (yes/no/[fingerprint])? ';
+
+    my $fs = FakeSession->new(model => {}, script => [
+        [ 'match', $prompt ],
+        [ 'match', "user\@host's password: " ],
+        [ 'match', 'sftp> ' ],
+    ]);
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 20, 'ready', 'failed'), 'ready', 'accept-new connects');
+    is(scalar(grep { $_ eq "yes\n" } @{ $fs->{sends} }), 1,
+       'answered yes exactly once');
+    is(scalar(grep { $_ eq "$SECRET\n" } @{ $fs->{sends} }), 1,
+       'password still sent after the host-key answer');
+
+    my $fs2 = FakeSession->new(model => {}, script => [ [ 'match', $prompt ] ]);
+    my ($mgr2) = make_transfer(fs => $fs2,
+                               auth => mgr_auth(accept_new => 0, password => $SECRET));
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    is(pump_until($mgr2, 20, 'failed', 'cancelled'), 'failed', 'strict refuses');
+    my @ev2 = @{ $mgr2->drain_events };
+    my ($fatal2) = grep { $_->{type} eq 'fatal' } @ev2;
+    is($fatal2->{code}, 'hostkey_refused', 'strict: hostkey_refused fatal');
+    is($fs2->{hard_close_calls} + 0, 1, 'closed exactly once');
+};
+
+subtest 'manager: changed host key is fatal and fails the whole queue' => sub {
+    my $fs = FakeSession->new(model => {}, script => [
+        [ 'match', 'REMOTE HOST IDENTIFICATION HAS CHANGED!' ],
+    ]);
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 20, 'failed', 'cancelled'), 'failed', 'failed');
+    my @ev = @{ $mgr->drain_events };
+    my @rf = grep { $_->{type} eq 'request_failed' } @ev;
+    is(scalar @rf, 2, 'both queued requests got request_failed');
+    is($rf[0]{code}, 'hostkey_changed', 'first: hostkey_changed');
+    is($rf[1]{code}, 'hostkey_changed', 'second: hostkey_changed');
+    my ($qd) = grep { $_->{type} eq 'queue_dropped' } @ev;
+    is($qd->{count} + 0, 2, 'queue_dropped counts both');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'hostkey_changed', 'fatal event carries the code');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: 1:TIMEOUT ticks are not fatal; the connect deadline is' => sub {
+    my $now = 0;
+    my $fs = FakeSession->new(model => {}, script => []);   # pure timeouts
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET),
+                              now_cb => sub { $now });
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;                          # _start_connect: deadline 0+40+20
+    $mgr->pump;
+    $mgr->pump;
+    $mgr->pump;                          # three idle ticks
+    is($mgr->phase(), 'connecting', 'timeouts keep the session waiting');
+    ok(!(grep { $_->{type} eq 'fatal' } @{ $mgr->drain_events }),
+       'no fatal on plain timeouts');
+    $now = 61;
+    $mgr->pump;
+    is($mgr->phase(), 'failed', 'deadline exceeded -> failed');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @{ $mgr->drain_events };
+    is($fatal->{code}, 'connect_timeout', 'connect_timeout fatal');
+    is_deeply($fatal->{args}, [ 20 ], 'grace carried in args');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: connect-phase deaths are fatal' => sub {
+    my ($fs, $ev) = connect_fatal_case('EOF', [ 'eof' ], 'session_eof');
+    is($fs->{self_closes} + 0, 1, 'EOF: the Expect-side close is modelled');
+
+    ($fs, $ev) = connect_fatal_case('child exit', [ 'exit', 1 ], 'session_exit');
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @$ev;
+    like($rf->{args}[0], qr/exited with status 1/, 'child exit status carried');
+
+    connect_fatal_case('auth denied',
+                       [ 'match', 'Permission denied' ], 'auth_denied');
+    connect_fatal_case('conn lost',
+                       [ 'match', 'Connection refused' ], 'conn_lost');
+    connect_fatal_case('dns error',
+                       [ 'match', 'Name or service not known' ], 'dns_error');
+    connect_fatal_case('hostkey refused',
+                       [ 'match', 'Host key verification failed' ],
+                       'hostkey_refused');
+};
+
+subtest 'manager: spawn failure is fatal and carries the reason' => sub {
+    # A dying spawn callback (missing Expect, fork failure, ...) must not
+    # escape the pump; _start_connect turns $@ into a spawn_failed fatal
+    # carrying the die text (TODO.md F4 review).
+    my $mgr = PACFileTransfer->new_transfer(
+        auth     => mgr_auth(password => $SECRET),
+        spawn_cb => sub { die "spawn boom\n" },
+        now_cb   => sub { 0 },
+        tick     => 0.01,
+    );
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;    # _start_connect: the spawn callback dies
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'spawn_failed', 'queued request failed with spawn_failed');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'spawn_failed', 'fatal event carries spawn_failed');
+    like($fatal->{args}[0], qr/spawn boom/, 'the die text is carried');
+
+    # A callback that merely returns undef gets the fixed message instead.
+    my $mgr2 = PACFileTransfer->new_transfer(
+        auth     => mgr_auth(password => $SECRET),
+        spawn_cb => sub { return undef },
+        now_cb   => sub { 0 },
+        tick     => 0.01,
+    );
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    $mgr2->pump;
+    is($mgr2->phase(), 'failed', 'undef session: phase failed');
+    my ($f2) = grep { $_->{type} eq 'fatal' } @{ $mgr2->drain_events };
+    is($f2->{code}, 'spawn_failed', 'undef session: spawn_failed');
+    like($f2->{args}[0], qr/no session/, 'fixed message for the undef case');
+};
+
+subtest 'manager: a failing put does not abort the request' => sub {
+    my $fs = FakeSession->new(
+        model     => { %REMOTE_MODEL },
+        put_error => {
+            '/remote/base/work/sub/b.txt' =>
+                "Couldn't copy file: No space left on device",
+        },
+        script    => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the request still completes');
+    my @ev = @{ $mgr->drain_events };
+    my ($err) = grep { $_->{type} eq 'error' } @ev;
+    ok($err && $err->{code} eq 'transfer_failed', 'transfer_failed error event');
+    like($err->{args}[0], qr/No space left on device/,
+         'error carries the sftp failure line');
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 1, 'n counts the failed attempt too');
+    is($done->{m} + 0, 1, 'm=1');
+    is($done->{skipped} + 0, 1, 'a.txt skipped as existing');
+    ok(!exists $fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'nothing uploaded');
+    ok(!(grep { $_->{type} eq 'fatal' } @ev), 'a per-file failure is not fatal');
+};
+
+subtest 'manager: an unquotable local path is a per-file error' => sub {
+    my $bbase = "$TMP/mgr_bad";
+    make_path("$bbase/work/sub");
+    write_file("$bbase/work/ok.txt", 'k');
+    write_file("$bbase/work/sub/bad\nname.txt", 'x');   # newline: unquotable
+
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => "$bbase/work");
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the request completes despite the bad name');
+    my @ev = @{ $mgr->drain_events };
+    my @unq = grep { $_->{type} eq 'error' && $_->{code} eq 'unquotable_path' } @ev;
+    is(scalar @unq, 1, 'exactly one unquotable_path error');
+    is($unq[0]{args}[0], "bad\nname.txt", 'the offending name is carried');
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    is($done->{n} + 0, 2, 'both files counted as attempts');
+    is($fs->{uploaded}{'/remote/base/work/ok.txt'}, 'k', 'quotable file uploaded');
+    ok(!exists $fs->{uploaded}{"/remote/base/work/sub/bad\nname.txt"},
+       'unquotable file was never sent');
+};
+
+subtest 'manager: download end-to-end' => sub {
+    my $dl_target = "$TMP/mgr_dl";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model => {
+            '/remote/dl' => [
+                { name => 'x.txt', type => 'file', size => 3 },
+                { name => 'sub',   type => 'dir' },
+            ],
+            '/remote/dl/sub' => [ { name => 'y.txt', type => 'file', size => 4 } ],
+        },
+        files  => {
+            '/remote/dl/x.txt'     => 'XXX',
+            '/remote/dl/sub/y.txt' => 'YYYY',
+        },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/remote/dl',
+                  local_target => $dl_target);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'download finishes');
+    ok(-f "$dl_target/dl/x.txt", 'x.txt created');
+    is(slurp("$dl_target/dl/x.txt"), 'XXX', 'x.txt content');
+    is(slurp("$dl_target/dl/sub/y.txt"), 'YYYY', 'y.txt content');
+    my @ev = @{ $mgr->drain_events };
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    is($done->{n} + 0, 2, 'two gets counted');
+    is($done->{m} + 0, 2, 'm=2');
+    ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
+subtest 'manager: plan errors are non-fatal and the session is reused' => sub {
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    # Missing remote base: the ls answer says not found -> request_failed,
+    # the session stays open.
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/nowhere',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 20, 'ready'), 'ready', 'connected');
+    $mgr->pump;    # _start_request + first ls sent
+    $mgr->pump;    # ls answer: Can't ls -> remote_base_missing
+    my @ev = @{ $mgr->drain_events };
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'remote_base_missing', 'remote_base_missing');
+    is($mgr->phase(), 'finished', 'non-fatal: back to finished');
+    is($fs->{hard_close_calls} + 0, 0, 'session still open');
+
+    # A good request right after reuses the same session.
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'second request succeeds');
+    is(scalar @$argvs, 1, 'still exactly one spawn');
+    ok(exists $fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'upload landed');
+};
+
+subtest 'manager: base ls failure is a plan error; overwrite upload carries on' => sub {
+    my $err_line = q{ls: cannot open directory '/remote/x': Permission denied};
+
+    # Download: the base listing is mandatory -> request_failed, session kept.
+    my $dl_target = "$TMP/mgr_ls_fail";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model    => {},
+        ls_error => { '/remote/dl' => $err_line },
+        script   => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/remote/dl',
+                  local_target => $dl_target);
+    is(pump_until($mgr, 20, 'ready'), 'ready', 'connected');
+    $mgr->pump;    # request starts, the base ls goes out
+    $mgr->pump;    # ls answer: Permission denied -> remote_ls_failed
+    my @ev = @{ $mgr->drain_events };
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'remote_ls_failed', 'download: remote_ls_failed');
+    is($rf->{args}[0], '/remote/dl', 'offending base carried');
+    like($rf->{args}[1], qr/Permission denied/, 'ls failure line carried');
+    is($mgr->phase(), 'finished', 'non-fatal: back to finished');
+    is($fs->{hard_close_calls} + 0, 0, 'session still open');
+
+    # Upload in skip mode: the base listing is needed for the existence
+    # checks -> same plan error.
+    my $fs2 = FakeSession->new(
+        model    => { %REMOTE_MODEL },
+        ls_error => { '/remote/base' => $err_line },
+        script   => auth_script(),
+    );
+    my ($mgr2) = make_transfer(fs => $fs2,
+                               auth => mgr_auth(password => $SECRET));
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    pump_until($mgr2, 20, 'ready');
+    $mgr2->pump;
+    $mgr2->pump;
+    my ($rf2) = grep { $_->{type} eq 'request_failed' } @{ $mgr2->drain_events };
+    ok($rf2 && $rf2->{code} eq 'remote_ls_failed',
+       'skip-mode upload: remote_ls_failed');
+    is($fs2->{hard_close_calls} + 0, 0, 'skip mode: session still open');
+
+    # Upload in overwrite mode: listings are never consulted, so the failure
+    # is a warning and the whole tree is mkdir/put anyway.
+    my $fs3 = FakeSession->new(
+        model    => { %REMOTE_MODEL },
+        ls_error => { '/remote/base' => $err_line },
+        script   => auth_script(),
+    );
+    my ($mgr3) = make_transfer(fs => $fs3,
+                               auth => mgr_auth(password => $SECRET));
+    $mgr3->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE, overwrite => 1);
+    is(pump_until($mgr3, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'overwrite upload finishes despite the base ls failure');
+    is($fs3->{uploaded}{'/remote/base/work/a.txt'}, 'AAA', 'a.txt put');
+    is($fs3->{uploaded}{'/remote/base/work/sub/b.txt'}, 'BBB', 'b.txt put');
+    my @ev3 = @{ $mgr3->drain_events };
+    my ($warn) = grep { $_->{type} eq 'warning' && $_->{code} eq 'remote_ls_failed' } @ev3;
+    ok($warn, 'warning event carries remote_ls_failed');
+    my ($done3) = grep { $_->{type} eq 'request_done' } @ev3;
+    ok($done3, 'request_done emitted');
+    ok(!(grep { $_->{type} eq 'fatal' } @ev3), 'not fatal');
+};
+
+subtest 'manager: enqueue validation and bad local paths' => sub {
+    my ($mgr) = make_transfer();
+    is($mgr->enqueue(direction => 'sideways'), 0, 'bad direction rejected');
+    my @ev = @{ $mgr->drain_events };
+    is($ev[0]{type}, 'error', 'error event');
+    is($ev[0]{code}, 'bad_direction', 'bad_direction code');
+    is($ev[0]{args}[0], 'sideways', 'offending value carried');
+
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr2, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr2->enqueue(direction => 'download', remote_base => '/remote/base',
+                   local_target => "$TMP/no_such_target");
+    pump_until($mgr2, 20, 'ready');
+    $mgr2->pump;    # _scan_new: target missing -> request_failed at once
+    my @ev2 = @{ $mgr2->drain_events };
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev2;
+    ok($rf && $rf->{code} eq 'bad_local_target', 'bad_local_target');
+    is($mgr2->phase(), 'finished', 'non-fatal');
+
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => "$TMP/no_such_root");
+    $mgr2->pump;    # walk fails -> request_failed
+    my @ev3 = @{ $mgr2->drain_events };
+    my ($rf2) = grep { $_->{type} eq 'request_failed' } @ev3;
+    ok($rf2 && $rf2->{code} eq 'path_not_found', 'path_not_found');
+    is(scalar @$argvs, 1, 'no extra spawn for failed requests');
+};
+
+subtest 'manager: cancel mid-transfer drops the queue and closes once' => sub {
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    for (1 .. 3) {
+        $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE);
+    }
+    is(pump_until($mgr, 50, 'transferring', 'finished', 'failed', 'cancelled'),
+       'transferring', 'the first request is running');
+    ok($mgr->cancel(), 'cancel accepted');
+    $mgr->pump;    # the flag is processed on this tick
+    is($mgr->phase(), 'cancelled', 'phase cancelled');
+    ok((grep { $_ eq "\x03" } @{ $fs->{sends} }),
+       'Ctrl-C sent to interrupt the running transfer');
+    my @ev = @{ $mgr->drain_events };
+    my ($qd) = grep { $_->{type} eq 'queue_dropped' } @ev;
+    is($qd->{count} + 0, 2, 'the two queued requests were dropped');
+    my ($c) = grep { $_->{type} eq 'cancelled' } @ev;
+    is($c->{dropped} + 0, 2, 'cancelled reports the dropped count');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: cancel while ready sends no Ctrl-C' => sub {
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    pump_until($mgr, 20, 'ready');
+    $mgr->cancel;
+    $mgr->pump;
+    is($mgr->phase(), 'cancelled', 'phase cancelled');
+    ok(!(grep { $_ eq "\x03" } @{ $fs->{sends} }),
+       'no Ctrl-C when nothing is transferring');
+    my @ev = @{ $mgr->drain_events };
+    my ($c) = grep { $_->{type} eq 'cancelled' } @ev;
+    # At 'ready' the enqueued request has not started yet, so cancel drops
+    # it from the queue (nothing was transferring -> no Ctrl-C above).
+    is($c->{dropped} + 0, 1, 'the queued-but-unstarted request was dropped');
+    my ($qd) = grep { $_->{type} eq 'queue_dropped' } @ev;
+    is($qd->{count} + 0, 1, 'queue_dropped reports the dropped request');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: EOF mid-transfer fails the active request' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => [ @{ auth_script() }, [ 'eof' ] ],
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    pump_until($mgr, 20, 'ready');
+    $mgr->pump;    # the request starts, the first ls goes out
+    $mgr->pump;    # expect() hits the scripted EOF
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'session_eof', 'request_failed session_eof');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'session_eof', 'fatal session_eof');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    is($fs->{self_closes} + 0, 1, 'Expect-side EOF close modelled');
+};
+
+subtest 'manager: shutdown closes once and is inert afterwards' => sub {
+    # Fresh manager: nothing was ever spawned.
+    my $fs0 = FakeSession->new(model => {});
+    my ($mgr0, undef, $argvs0) = make_transfer(fs => $fs0);
+    $mgr0->shutdown;
+    is($fs0->{hard_close_calls} + 0, 0, 'nothing to close before a spawn');
+    is($mgr0->phase(), 'finished', 'phase becomes finished');
+    $mgr0->pump;
+    is(scalar @$argvs0, 0, 'pump after shutdown never spawns');
+
+    # enqueue after shutdown: refused with a coded error, nothing queued
+    # (TODO.md F4 review: a queued request would sit there forever, since
+    # pump is inert after shutdown).
+    is($mgr0->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE), 0,
+       'enqueue after shutdown returns 0');
+    my ($ms) = grep { $_->{type} eq 'error' && $_->{code} eq 'manager_shutdown' }
+        @{ $mgr0->drain_events };
+    ok($ms, 'manager_shutdown error event');
+    is($mgr0->phase(), 'finished', 'phase stays finished');
+
+    # Full lifecycle: connect, transfer, finish, then close the window.
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    pump_until($mgr, 100, 'finished', 'failed', 'cancelled');
+    is($fs->{hard_close_calls} + 0, 0, 'finished keeps the session open');
+    $mgr->shutdown;
+    $mgr->shutdown;    # idempotent
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once across double shutdown');
+    is($mgr->phase(), 'finished', 'still finished');
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'pump after shutdown is a no-op');
+    is(scalar @$argvs, 1, 'no respawn after shutdown');
+};
+
+subtest 'manager: the event log is capped (drop-oldest)' => sub {
+    my ($mgr) = make_transfer();
+    for (1 .. 5001) {
+        $mgr->enqueue(direction => 'bogus');
+    }
+    my $ev = $mgr->drain_events;
+    is(scalar @$ev, 5000, 'capped at _MAX_EVENTS');
+    is($ev->[-1]{code}, 'bad_direction', 'the newest event is kept');
+};
+
+done_testing();
