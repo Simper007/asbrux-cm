@@ -17,7 +17,10 @@
 #   - F7: classify_asbru_export (full/partial/invalid by __PAC__EXPORTED__
 #     markers), plan_import_source (per-format source validation: Remmina
 #     folder-only, mismatch is an error - no auto-switch), trim_warnings
-#   - source guards: PACImport stays Gtk3-free (headless)
+#   - OQ-6: warnings are coded { code, args } entries, never display strings
+#     and never secret values: every skip/read/port/size reason is asserted
+#     by code and args
+#   - source guards: PACImport stays Gtk3-free and gettext-free (headless)
 #
 # Headless: no Gtk3 initialization, no real dialogs, no real programs.
 ###############################################################################
@@ -47,6 +50,29 @@ sub write_text {
     open my $fh, '>:raw', $path or die "cannot write $path: $!";
     print {$fh} $content;
     close $fh;
+}
+
+# OQ-6: warnings are coded entries { code, args }; these helpers assert them.
+# wflat flattens code+args to one string per entry so the secret-value guards
+# can scan everything a warning could ever carry.
+sub wcodes {
+    my ($r) = @_;
+    return [ map { (ref $_) eq 'HASH' ? ($_->{code} // '') : "PLAIN:$_" }
+             @{ $r->{warnings} // [] } ];
+}
+sub wfind {
+    my ($r, $code) = @_;
+    my ($w) = grep { (ref $_) eq 'HASH' && ($_->{code} // '') eq $code }
+              @{ $r->{warnings} // [] };
+    return $w;
+}
+sub wflat {
+    my ($r) = @_;
+    return join("\n", map {
+        (ref $_) eq 'HASH'
+            ? join(' ', $_->{code} // '', @{ $_->{args} // [] })
+            : "$_"
+    } @{ $r->{warnings} // [] });
 }
 
 ###############################################################################
@@ -96,11 +122,15 @@ subtest 'parse_putty_reg: names, ports, protocols, skips' => sub {
     is($by_name{telny}{method}, 'Telnet', 'telnet -> Telnet');
     is($by_name{telny}{port}, 23, 'telnet port 0x17 -> 23');
 
-    # skipped reasons present, secret value absent
-    my $warn = join("\n", @{ $r->{warnings} });
-    like($warn, qr/rlogin/, 'rlogin skip warned');
-    like($warn, qr/no HostName/, 'empty host skip warned');
-    unlike($warn, qr/p\@ss/, 'ProxyPassword value never appears in warnings');
+    # skipped reasons present as coded entries, secret value absent
+    is_deeply(wcodes($r),
+        [ 'putty_unsupported_protocol', 'putty_no_hostname' ],
+        'skip reasons coded (rlogin unsupported, empty host)');
+    is_deeply(wfind($r, 'putty_unsupported_protocol')->{args},
+        [ 'rloginny', 'rlogin' ], 'rlogin skip carries name and proto');
+    is_deeply(wfind($r, 'putty_no_hostname')->{args},
+        [ 'nohost' ], 'empty-host skip carries the session name');
+    unlike(wflat($r), qr/p\@ss/, 'ProxyPassword value never appears in warnings');
     ok(!exists $by_name{'Default Settings'}, 'Default Settings not imported');
     ok(!exists $by_name{rloginny}, 'rlogin not imported');
     ok(!exists $by_name{nohost}, 'empty-host session not imported');
@@ -142,7 +172,10 @@ subtest 'parse_putty_reg: unreadable file is reported, not fatal' => sub {
     my $r = parse_putty_reg("$FIX/does_not_exist.reg");
     is(ref $r, 'HASH', 'still returns a summary');
     is(scalar @{ $r->{sessions} }, 0, 'no sessions');
-    like(join("\n", @{ $r->{warnings} }), qr/cannot read/, 'read failure warned');
+    my $w = wfind($r, 'cannot_read');
+    ok($w, 'read failure warned as a cannot_read code');
+    is($w->{args}[0], "$FIX/does_not_exist.reg", 'warning carries the failed path');
+    ok(defined $w->{args}[1] && length $w->{args}[1], 'warning carries the error text');
 };
 
 ###############################################################################
@@ -174,15 +207,22 @@ subtest 'parse_superputty_xml: folders, entities, protocols' => sub {
     ok(!exists $by_name{nohost}, 'empty-host skipped');
     ok(!exists $by_name{badproto}, 'unknown proto skipped');
 
-    my $warn = join("\n", @{ $r->{warnings} });
-    like($warn, qr/empty Host/, 'empty host warned');
-    like($warn, qr/unsupported proto/, 'unknown proto warned');
+    is_deeply(wcodes($r),
+        [ 'superputty_empty_host', 'superputty_unsupported_proto' ],
+        'skip reasons coded (empty host, bad proto)');
+    is_deeply(wfind($r, 'superputty_empty_host')->{args},
+        [ 'nohost' ], 'empty-host warning carries the session name');
+    is_deeply(wfind($r, 'superputty_unsupported_proto')->{args},
+        [ 'badproto', 'XYZ' ], 'bad-proto warning carries name and proto');
 };
 
 subtest 'parse_superputty_xml: unreadable file is reported, not fatal' => sub {
     my $r = parse_superputty_xml("$FIX/does_not_exist.xml");
     is(scalar @{ $r->{sessions} }, 0, 'no sessions');
-    like(join("\n", @{ $r->{warnings} }), qr/cannot read/, 'read failure warned');
+    my $w = wfind($r, 'cannot_read');
+    ok($w, 'read failure warned as a cannot_read code');
+    is($w->{args}[0], "$FIX/does_not_exist.xml", 'warning carries the failed path');
+    ok(defined $w->{args}[1] && length $w->{args}[1], 'warning carries the error text');
 };
 
 ###############################################################################
@@ -209,7 +249,9 @@ subtest 'parse_remmina: directory, groups, defaults, password skipped' => sub {
 
     is_deeply($by_name{orphan}{folder_path}, [], 'empty group= -> root');
 
-    like(join("\n", @{ $r->{warnings} }), qr/no server/, 'no-server warned');
+    is_deeply(wcodes($r), [ 'remmina_no_server' ], 'no-server skip coded');
+    is_deeply(wfind($r, 'remmina_no_server')->{args},
+        [ "$FIX/mini_remmina/noserver.remmina" ], 'no-server warning carries the file path');
 };
 
 subtest 'parse_remmina: single file path' => sub {
@@ -221,7 +263,9 @@ subtest 'parse_remmina: single file path' => sub {
 subtest 'parse_remmina: missing path reported, not fatal' => sub {
     my $r = parse_remmina("$FIX/does_not_exist");
     is(scalar @{ $r->{sessions} }, 0, 'no sessions');
-    like(join("\n", @{ $r->{warnings} }), qr/path not found/, 'missing path warned');
+    is_deeply(wcodes($r), [ 'path_not_found' ], 'missing path coded');
+    is_deeply(wfind($r, 'path_not_found')->{args},
+        [ "$FIX/does_not_exist" ], 'missing-path warning carries the path');
 };
 
 ###############################################################################
@@ -289,7 +333,8 @@ subtest 'putty reg: embedded \" unescaped, empty HostName skipped' => sub {
     is(scalar @{ $r->{sessions} }, 1, 'only the quoted session kept');
     is($r->{sessions}[0]{user}, 'a"b', 'embedded \" unescaped to "');
     is($r->{skipped}, 1, 'empty-HostName session skipped');
-    like(join("\n", @{ $r->{warnings} }), qr/no HostName/, 'empty HostName warned');
+    is_deeply(wfind($r, 'putty_no_hostname')->{args},
+        [ 'emptyhost' ], 'empty HostName warning carries the name');
 };
 
 subtest 'ports: zero and out-of-range fall back to protocol default' => sub {
@@ -314,9 +359,13 @@ subtest 'ports: zero and out-of-range fall back to protocol default' => sub {
     my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
     is($by_name{zero}{port}, 22, 'port 0 -> SSH default 22');
     is($by_name{huge}{port}, 23, 'port 0xffffffff -> Telnet default 23');
-    my $warn = join("\n", @{ $r->{warnings} });
-    like($warn, qr/port '0', using protocol default 22/, "zero port warned");
-    like($warn, qr/port '4294967295', using protocol default 23/, 'huge port warned');
+    my @pw = grep { (ref $_) eq 'HASH' && ($_->{code} // '') eq 'port_invalid_session' }
+             @{ $r->{warnings} };
+    is(scalar @pw, 2, 'two invalid ports warned');
+    is_deeply([ map { "$_" } @{ $pw[0]{args} } ], [ 'zero', '0', '22' ],
+        "zero port warned (name, raw port, default)");
+    is_deeply([ map { "$_" } @{ $pw[1]{args} } ], [ 'huge', '4294967295', '23' ],
+        'huge port warned (name, raw port, default)');
 };
 
 subtest 'decode: CP1251 fallback without BOM' => sub {
@@ -349,7 +398,10 @@ subtest 'size guard: oversized file refused, counted as skipped' => sub {
     my $r = parse_putty_reg($path);
     is(scalar @{ $r->{sessions} }, 0, 'no sessions');
     is($r->{skipped}, 1, 'oversized file counted as skipped');
-    like(join("\n", @{ $r->{warnings} }), qr/too large/, 'too-large warning');
+    my $w = wfind($r, 'file_too_large');
+    ok($w, 'oversized file warned with a code');
+    is($w->{args}[0], IMPORT_MAX_FILE_SIZE + 1, 'warning carries the actual size');
+    is($w->{args}[1], $path, 'warning carries the path');
 };
 
 subtest 'detect_format: content rules for wrong/missing extensions' => sub {
@@ -387,9 +439,114 @@ subtest 'superputty: > inside attribute value does not break the scan' => sub {
 
 subtest 'remmina: password values never appear in warnings' => sub {
     my $r = parse_remmina("$FIX/mini_remmina");
-    my $warn = join("\n", @{ $r->{warnings} });
+    my $warn = wflat($r);
     unlike($warn, qr/L3GQZxxrQyc/, 'first opaque password absent');
     unlike($warn, qr/Di51W\+gcRmw/, 'second opaque password absent');
+};
+
+###############################################################################
+# OQ-6: coded-warning coverage for the sites the fixtures do not reach
+###############################################################################
+
+subtest 'superputty: empty name and SessionId skipped with code' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $xml = qq{<?xml version="1.0" encoding="utf-8"?>\n}
+        . qq{<ArrayOfSessionData>\n}
+        . qq{  <SessionData SessionId="" SessionName="" Host="10.8.0.1" Port="22" Proto="SSH" />\n}
+        . qq{</ArrayOfSessionData>\n};
+    my $path = "$dir/empty.xml";
+    write_text($path, $xml);
+
+    my $r = parse_superputty_xml($path);
+    is(scalar @{ $r->{sessions} }, 0, 'nothing kept');
+    is($r->{skipped}, 1, 'entry skipped');
+    my $w = wfind($r, 'superputty_empty_name');
+    ok($w, 'empty name warned with a code');
+    is_deeply($w->{args}, [], 'the nameless warning carries no args');
+};
+
+subtest 'putty: missing port falls back with a coded warning' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    my $reg = join("\n",
+        'Windows Registry Editor Version 5.00',
+        '',
+        '[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\noport]',
+        '"HostName"="10.0.0.5"',
+        '"Protocol"="ssh"',
+        '') . "\n";
+    my $path = "$dir/noport.reg";
+    write_text($path, $reg);
+
+    my $r = parse_putty_reg($path);
+    is(scalar @{ $r->{sessions} }, 1, 'session kept');
+    is($r->{sessions}[0]{port}, 22, 'missing port -> SSH default 22');
+    my $w = wfind($r, 'port_missing_session');
+    ok($w, 'missing port warned with a code');
+    is_deeply([ map { "$_" } @{ $w->{args} } ], [ 'noport', '22' ],
+        'args: session name and default port');
+};
+
+subtest 'remmina: unsupported protocol warned with code' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_text("$dir/foo.remmina",
+        "[remmina]\nname=foo\nserver=10.0.0.8\nprotocol=foo\n");
+
+    my $r = parse_remmina("$dir/foo.remmina");
+    is(scalar @{ $r->{sessions} }, 0, 'nothing kept');
+    is($r->{skipped}, 1, 'entry skipped');
+    my $w = wfind($r, 'remmina_unsupported_protocol');
+    ok($w, 'unsupported protocol warned');
+    is_deeply($w->{args}, [ "$dir/foo.remmina", 'FOO' ],
+        'args: file path and uppercased protocol');
+};
+
+subtest 'remmina: invalid and empty ports fall back with coded warnings' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_text("$dir/badport.remmina",
+        "[remmina]\nname=bp\nserver=10.0.0.6\nprotocol=SSH\nport=abc\n");
+    write_text("$dir/emptyport.remmina",
+        "[remmina]\nname=ep\nserver=10.0.0.7\nprotocol=RDP\nport=\n");
+
+    my $r1 = parse_remmina("$dir/badport.remmina");
+    is($r1->{sessions}[0]{port}, 22, 'invalid port -> SSH default');
+    my $w1 = wfind($r1, 'port_invalid_remmina');
+    ok($w1, 'invalid port warned with a code');
+    is_deeply([ map { "$_" } @{ $w1->{args} } ],
+        [ "$dir/badport.remmina", 'abc', '22' ], 'args: file, raw port, default');
+
+    my $r2 = parse_remmina("$dir/emptyport.remmina");
+    is($r2->{sessions}[0]{port}, 3389, 'empty port -> RDP default');
+    my $w2 = wfind($r2, 'port_missing_remmina');
+    ok($w2, 'empty port warned with a code');
+    is_deeply([ map { "$_" } @{ $w2->{args} } ],
+        [ "$dir/emptyport.remmina", '3389' ], 'args: file and default port');
+};
+
+subtest 'remmina: unreadable *.remmina entry warned with code' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    write_text("$dir/ok.remmina",
+        "[remmina]\nname=ok\nserver=10.0.0.9\nprotocol=SSH\n");
+    # A dangling symlink passes the size guard (-s is undef) but fails to
+    # open: a deterministic unreadable entry without permission tricks
+    # (root-safe; the tempdir lives on the Linux filesystem).
+    symlink("$dir/does_not_exist.remmina", "$dir/broken.remmina")
+        or die "symlink failed: $!";
+
+    my $r = parse_remmina($dir);
+    is(scalar @{ $r->{sessions} }, 1, 'readable file kept');
+    is($r->{skipped}, 1, 'unreadable entry counted as skipped');
+    my $w = wfind($r, 'cannot_read');
+    ok($w, 'unreadable entry warned with a code');
+    is($w->{args}[0], "$dir/broken.remmina", 'warning carries the entry path');
+    ok(defined $w->{args}[1] && length $w->{args}[1], 'warning carries the error text');
+};
+
+subtest 'guard: coded warnings never carry secret values (all fixtures)' => sub {
+    my $rp = parse_putty_reg("$FIX/mini_putty.reg");
+    unlike(wflat($rp), qr/p\@ss/, 'PuTTY ProxyPassword absent from coded args');
+    my $rr = parse_remmina("$FIX/mini_remmina");
+    unlike(wflat($rr), qr/L3GQZxxrQyc/, 'Remmina password 1 absent from coded args');
+    unlike(wflat($rr), qr/Di51W\+gcRmw/, 'Remmina password 2 absent from coded args');
 };
 
 ###############################################################################
@@ -682,6 +839,20 @@ my $import_src = slurp("$RealBin/../../lib/PACImport.pm");
 subtest 'guard: PACImport stays headless (no Gtk3)' => sub {
     unlike($import_src, qr/use\s+Gtk3/, 'PACImport does not use Gtk3');
     unlike($import_src, qr/Gtk3::/, 'no Gtk3:: references');
+};
+
+subtest 'guard: PACImport stays gettext-free (OQ-6 headless rule)' => sub {
+    # OQ-6: warnings are coded entries; the code->msgid mapping and all
+    # _t() calls live in the GUI layer (PACUtils::_importWarningText), so
+    # the parser module must not import PACUtils or translate anything.
+    # The POD is documentation, not code (it legitimately mentions _t()),
+    # so =head...=cut blocks and the __END__ tail are stripped first.
+    (my $code = $import_src) =~ s{^=[a-zA-Z]\w*\b.*?^=cut\b[^\n]*\n}{}msg;
+    $code =~ s{^__END__\b.*\z}{}ms;
+    unlike($code, qr/use\s+PACUtils/, 'no PACUtils import');
+    unlike($code, qr/\b_t\s*\(/, 'no _t() calls');
+    unlike($code, qr/push\s+\@\$?warnings,\s*['"]/,
+        'warnings are coded entries, never plain strings');
 };
 
 subtest 'guard: PACImport never prints secret values' => sub {

@@ -42,7 +42,10 @@ package PACImport;
 #       - PuTTY "ProxyPassword" is only carried when the caller explicitly
 #         asks for it (include_proxy_pass => 1, the wizard checkbox); by
 #         default it is counted and dropped (OQ-5).
-#     Warning strings carry session/file names only, never secret values.
+#     Warnings are coded entries ({ code, args }, OQ-6 owner decision
+#     2026-12-29) so the GUI layer can translate them; args carry
+#     session/file names, protocols, raw ports and error text only, never
+#     secret values.
 #   * Defensive parsing: a malformed entry is skipped with a counter and a
 #     warning.  Read errors are converted to warnings inside the summary too:
 #     none of these functions ever dies.
@@ -66,7 +69,8 @@ package PACImport;
 #     sessions        => \@records,
 #     skipped         => $int,  # entries dropped for non-secret reasons
 #     secrets_skipped => $int,  # passwords present but deliberately not imported
-#     warnings        => \@str, # human-readable reasons (no secret values)
+#     warnings        => \@entries, # coded { code, args } entries for the
+#                                   # GUI to translate (no secret values)
 #   }
 #
 # F7 addition (owner decisions 2026-12-29): headless decision helpers for the
@@ -78,6 +82,10 @@ package PACImport;
 #     format: Remmina takes a folder only, and a format/file mismatch is an
 #     error - never an automatic format switch;
 #   * trim_warnings() caps long parser warning lists for the summary pages.
+#
+# OQ-6 addition (owner decision 2026-12-29): parser warnings are coded
+# ({ code, args }) entries instead of display strings - see the "Warning
+# entries" POD section; the GUI translates them in PACUtils::_importWarningText.
 
 use strict;
 use warnings;
@@ -202,7 +210,7 @@ sub parse_putty_reg {
     my $text = eval { _decode_bytes(_read_file_bytes($path)) };
     if (my $err = $@) {
         chomp $err;
-        return _summary([], 0, 0, ["cannot read $path: $err"]);
+        return _summary([], 0, 0, [ _warning('cannot_read', $path, $err) ]);
     }
 
     # First pass: collect the raw values of every session section.
@@ -245,18 +253,18 @@ sub parse_putty_reg {
         my $host = $vals->{HostName};
         if (!defined $host || $host eq '') {
             $skipped++;
-            push @warnings, "session '$name': no HostName, skipped";
+            push @warnings, _warning('putty_no_hostname', $name);
             next;
         }
         my $proto  = lc($vals->{Protocol} // 'ssh');
         my $method = $PUTTY_PROTO{$proto};
         if (!defined $method) {
             $skipped++;
-            push @warnings, "session '$name': unsupported protocol '$proto', skipped";
+            push @warnings, _warning('putty_unsupported_protocol', $name, $proto);
             next;
         }
         my $port = _normalize_port($vals->{PortNumber}, $method,
-            "session '$name'", \@warnings);
+            'session', $name, \@warnings);
 
         my $proxy;
         my $phost = $vals->{ProxyHost};
@@ -304,7 +312,7 @@ sub parse_superputty_xml {
     my $text = eval { _decode_bytes(_read_file_bytes($path)) };
     if (my $err = $@) {
         chomp $err;
-        return _summary([], 0, 0, ["cannot read $path: $err"]);
+        return _summary([], 0, 0, [ _warning('cannot_read', $path, $err) ]);
     }
 
     my (@sessions, @warnings);
@@ -333,25 +341,25 @@ sub parse_superputty_xml {
         }
         if ($base eq '') {
             $skipped++;
-            push @warnings, 'session: empty name and SessionId, skipped';
+            push @warnings, _warning('superputty_empty_name');
             next;
         }
 
         my $host = $a{Host} // '';
         if ($host eq '') {
             $skipped++;
-            push @warnings, "session '$base': empty Host, skipped";
+            push @warnings, _warning('superputty_empty_host', $base);
             next;
         }
         my $proto  = uc($a{Proto} // '');
         my $method = $RDP_METHOD{ lc $proto };
         if (!defined $method) {
             $skipped++;
-            push @warnings, "session '$base': unsupported proto '$proto', skipped";
+            push @warnings, _warning('superputty_unsupported_proto', $base, $proto);
             next;
         }
         my $port = _normalize_port($a{Port}, $method,
-            "session '$base'", \@warnings);
+            'session', $base, \@warnings);
 
         push @sessions, {
             name        => $base,
@@ -382,14 +390,14 @@ sub parse_remmina {
     my @files;
     if (-d $path) {
         opendir(my $dh, $path)
-            or return _summary([], 0, 0, ["cannot open directory $path: $!"]);
+            or return _summary([], 0, 0, [ _warning('dir_open_failed', $path, "$!") ]);
         my @f = sort grep { /\.remmina$/i } readdir($dh);
         closedir($dh);
         @files = map { "$path/$_" } @f;
     } elsif (-f $path) {
         @files = ($path);
     } else {
-        return _summary([], 0, 0, ["path not found: $path"]);
+        return _summary([], 0, 0, [ _warning('path_not_found', $path) ]);
     }
 
     my (@sessions, @warnings);
@@ -406,7 +414,7 @@ sub parse_remmina {
         if (my $err = $@) {
             chomp $err;
             $skipped++;
-            push @warnings, "cannot read $file: $err";
+            push @warnings, _warning('cannot_read', $file, $err);
             next;
         }
 
@@ -425,14 +433,14 @@ sub parse_remmina {
         $server = '' unless defined $server;
         if ($server eq '') {
             $skipped++;
-            push @warnings, "remmina file '$file': no server, skipped";
+            push @warnings, _warning('remmina_no_server', $file);
             next;
         }
         my $proto  = uc($kv{protocol} // '');
         my $method = $RDP_METHOD{ lc $proto };
         if (!defined $method) {
             $skipped++;
-            push @warnings, "remmina file '$file': unsupported protocol '$proto', skipped";
+            push @warnings, _warning('remmina_unsupported_protocol', $file, $proto);
             next;
         }
 
@@ -449,7 +457,7 @@ sub parse_remmina {
         # Remmina exports do not carry a port at all: a missing key is normal
         # and silently defaults, a present-but-invalid one is warned about.
         my $port = exists $kv{port}
-            ? _normalize_port($kv{port}, $method, "remmina file '$file'", \@warnings)
+            ? _normalize_port($kv{port}, $method, 'remmina', $file, \@warnings)
             : ($DEFAULT_PORT{$method} // 22);
 
         my $group = $kv{group};
@@ -745,10 +753,44 @@ Pure display helper shared by the import wizard pages: returns
 C<(\@shown, $more)> where C<\@shown> holds at most C<$limit> entries
 (default 5; anything that is not a positive integer - undef, a string, a
 fraction, zero or a negative value - falls back to 5) and C<$more> is
-the number of entries that did not fit.  The wizard renders the shown
-warnings escaped with C<__() and appends the overflow count.  Never emits
-warnings itself: the limit check keeps non-numeric values out of numeric
-comparisons.
+the number of entries that did not fit.  The display layer translates each
+entry (C<PACUtils::_importWarningText>) and escapes it with C<__()>; this
+helper is element-type agnostic.  Never emits warnings itself: the limit
+check keeps non-numeric values out of numeric comparisons.
+
+=cut
+
+=head2 Warning entries
+
+Parser warnings are B<coded entries>, not display strings (OQ-6, owner
+decision 2026-12-29): every element of C<warnings> is
+C<< { code => '<code>', args => [ ... ] } >>.  The display layer
+(C<PACUtils::_importWarningText>) maps each code to a translated C<_t()>
+message and formats C<args> into it; plain strings remain accepted as a
+fallback for defensive producers.  This module never translates and never
+formats for display - the C<args> order matches the C<%s> placeholder order
+of the mapped msgid.
+
+Codes produced by the parsers (args in msgid-placeholder order):
+
+    cannot_read                     path, error text
+    dir_open_failed                 directory path, error text
+    path_not_found                  path
+    file_too_large                  size in bytes, path
+    putty_no_hostname               session name
+    putty_unsupported_protocol      session name, protocol
+    superputty_empty_name           (no args)
+    superputty_empty_host           session name
+    superputty_unsupported_proto    session name, protocol
+    remmina_no_server               file path
+    remmina_unsupported_protocol    file path, protocol
+    port_missing_session            session name, default port
+    port_invalid_session            session name, raw port, default port
+    port_missing_remmina            file path, default port
+    port_invalid_remmina            file path, raw port, default port
+
+C<args> carry session/file names, protocols, raw ports, sizes and error
+text only - never secret values (see the secret rules in the module header).
 
 =cut
 
@@ -766,6 +808,16 @@ sub trim_warnings {
 # Private helpers
 ###############################################################################
 
+# OQ-6 (owner decision 2026-12-29): parser warnings are coded entries, not
+# display strings, so the GUI layer can translate them - this module stays
+# headless (no translation here).  Shape: { code => '<code>', args => [...] };
+# the args order matches the %s placeholder order of the translated message
+# (see the "Warning entries" POD section and PACUtils::_importWarningText).
+sub _warning {
+    my ($code, @args) = @_;
+    return { code => $code, args => [ @args ] };
+}
+
 sub _summary {
     my ($sessions, $skipped, $secrets_skipped, $warnings) = @_;
     return {
@@ -779,14 +831,27 @@ sub _summary {
 # Port normalisation shared by all parsers: only 1..65535 is accepted;
 # anything else (missing, zero, out of range, non-numeric) falls back to the
 # protocol default with a warning, so imported records stay sane.
+# OQ-6: warnings are coded entries; $ctx_kind ('session' | 'remmina') selects
+# the code family and $ctx_name the entity being named (session name / file).
 sub _normalize_port {
-    my ($raw, $method, $ctx, $warnings) = @_;
+    my ($raw, $method, $ctx_kind, $ctx_name, $warnings) = @_;
     my $default = $DEFAULT_PORT{$method} // 22;
     if (defined $raw && $raw =~ /\A\d+\z/ && $raw >= 1 && $raw <= 65535) {
         return $raw + 0;
     }
-    my $shown = (defined $raw && $raw ne '') ? "port '$raw'" : 'no port';
-    push @$warnings, "$ctx: $shown, using protocol default $default";
+    if (defined $raw && $raw ne '') {
+        if ($ctx_kind eq 'remmina') {
+            push @$warnings, _warning('port_invalid_remmina', $ctx_name, $raw, $default);
+        } else {
+            push @$warnings, _warning('port_invalid_session', $ctx_name, $raw, $default);
+        }
+    } else {
+        if ($ctx_kind eq 'remmina') {
+            push @$warnings, _warning('port_missing_remmina', $ctx_name, $default);
+        } else {
+            push @$warnings, _warning('port_missing_session', $ctx_name, $default);
+        }
+    }
     return $default;
 }
 
@@ -794,7 +859,7 @@ sub _check_size {
     my ($path) = @_;
     my $size = -s $path;
     if (defined $size && $size > IMPORT_MAX_FILE_SIZE) {
-        return _summary([], 1, 0, ["file too large (>$size bytes): $path"]);
+        return _summary([], 1, 0, [ _warning('file_too_large', $size, $path) ]);
     }
     return undef;
 }
