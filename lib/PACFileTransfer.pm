@@ -59,6 +59,12 @@ package PACFileTransfer;
 #     (owner decision, revision OQ-5).  Cancel aborts the active request,
 #     sends Ctrl-C to interrupt a running file transfer, closes the session
 #     and drops the queued requests (reported in the summary).
+#   * Remote-panel browsing (owner decision, 2026-12-30): browse_ls() runs
+#     ONE 'ls -ln' per call OUTSIDE the request lifecycle - it never enters
+#     the FIFO, is refused while a request is active/queued or another
+#     browse is in flight (browse_busy), connects on demand, and has no
+#     per-ls deadline (the prompt returns or the session dies).  Cancel
+#     sends it no Ctrl-C; shutdown drops it silently.
 
 use strict;
 use warnings;
@@ -729,6 +735,22 @@ sub _local_for_remote {
     return $s->{target} . ( @parts ? '/' . join('/', @parts) : '' );
 }
 
+# Validate one remote directory path - shared by the transfer scanner
+# (_scan_new) and browse_ls() so both refuse the same things (TODO.md F4):
+# defined, non-empty, absolute, no control characters, no '..' component -
+# a relative path or an embedded '..' could resolve above the directory the
+# user picked (remote-side path traversal, TODO.md F4 review).  Trailing
+# slashes are legal and passed through verbatim (no normalization anywhere).
+# Returns the coded error hash, or undef when the path is valid.
+sub _remote_path_error {
+    my ($path) = @_;
+    return undef if defined $path && length $path
+        && $path !~ $RE_CTRL
+        && substr($path, 0, 1) eq '/'
+        && !(grep { $_ eq '..' } split m{/}, $path);
+    return { code => 'bad_remote_base', args => [ defined $path ? "$path" : '' ] };
+}
+
 # Validate and initialise a scanner.  Returns the scanner hash; a bad spec
 # sets $scanner->{done}=1 and $scanner->{error}.
 sub _scan_new {
@@ -754,14 +776,11 @@ sub _scan_new {
         error        => undef,
     };
 
-    # The base must be absolute and free of ".." components: a relative path
-    # or an embedded ".." could resolve above the directory the user picked
-    # (remote-side path traversal, TODO.md F4 review).
-    if (!defined $s->{base} || !length $s->{base} || $s->{base} =~ $RE_CTRL
-        || substr($s->{base}, 0, 1) ne '/'
-        || (grep { $_ eq '..' } split m{/}, $s->{base})) {
+    # Base validation shared with browse_ls (see _remote_path_error above).
+    my $base_err = _remote_path_error($s->{base});
+    if ($base_err) {
         $s->{done}  = 1;
-        $s->{error} = { code => 'bad_remote_base', args => [ defined $s->{base} ? "$s->{base}" : '' ] };
+        $s->{error} = $base_err;
         return $s;
     }
     if ($s->{mode} eq 'upload') {
@@ -1220,6 +1239,7 @@ sub new_transfer {
         cancel_flag      => 0,
         events           => [],
         active           => undef,       # the one running request
+        browse           => undef,       # in-flight remote-panel ls (one at a time)
         connect_deadline => undef,
     };
     return bless $self, __PACKAGE__;
@@ -1236,7 +1256,9 @@ with an C<error> event and returns 0.  Path validation happens at plan
 time (C<request_failed> event) so a bad path never wedges the queue.
 After C<failed>/C<cancelled> a new enqueue reconnects on the next pump;
 after L</shutdown> the manager is inert and enqueue returns 0 with a
-C<manager_shutdown> error event.
+C<manager_shutdown> error event.  An enqueue issued during a browse
+(L</browse_ls>) is queued normally and starts after the in-flight listing
+completes - the sftp session is strictly sequential.
 
 =cut
 
@@ -1270,7 +1292,9 @@ Current phase string: C<'init'>, C<'connecting'>, C<'ready'> (connected,
 no request yet), C<'transferring'>, C<'finished'> (idle after at least one
 request - the session stays open for reuse), C<'failed'> or C<'cancelled'>.
 The terminal pair closes the session and drops the queue; enqueueing after
-either reconnects.
+either reconnects.  Browsing never changes the phase: a connect-on-demand
+browse shows the normal C<connecting>C<->C<ready> events and stays C<ready>
+afterwards (C<finished> stays C<finished>).
 
 =cut
 
@@ -1297,8 +1321,8 @@ sub pump {
         return;
     }
 
-    # Idle: nothing queued and nothing running.
-    return if !$self->{active} && !@{ $self->{queue} };
+    # Idle: nothing queued, nothing running, no browse in flight.
+    return if !$self->{active} && !$self->{browse} && !@{ $self->{queue} };
 
     # (Re)connect before any request - also after failed/cancelled.
     if (!$self->{session} || $self->{session_closed}) {
@@ -1308,6 +1332,15 @@ sub pump {
 
     return $self->_pump_connect if $self->{phase} eq 'connecting';
 
+    # Connected: a browse in flight owns the session until its 'ls' output
+    # is consumed (one expect per tick); a queued request starts only after
+    # it completes.  Browse and active request never coexist (browse_ls
+    # refuses while either is present).
+    if ($self->{browse}) {
+        $self->_pump_browse;
+        return;
+    }
+
     # Connected: start the next queued request.
     $self->_start_request unless $self->{active};
 
@@ -1315,12 +1348,82 @@ sub pump {
     return;
 }
 
+=head2 browse_ls($remote_path)
+
+Lists ONE remote directory for the remote panel (owner decision 2026-12-30:
+the panel is a real browser).  Returns 1 when the listing was accepted, 0
+when it was refused synchronously - a refusal ALWAYS carries a coded C<error>
+event on the same tick (check order: shutdown, busy, path):
+
+=over 4
+
+=item * C<manager_shutdown> - after L</shutdown> the manager is inert.
+
+=item * C<browse_busy> - a request is active or queued, or another browse is
+in flight: the sftp session is strictly sequential, so browse never queues
+behind a transfer and never overtakes another ls.  The UI retries when the
+manager is idle again.
+
+=item * C<bad_remote_base> - path validation, shared with the transfer
+scanner: absolute, no control chars, no C<..> components (C<args> carries
+the offending path).  Trailing slashes are legal and passed through
+verbatim; C<'/'> is a valid target.
+
+=back
+
+An ACCEPTED browse (return 1) ends with exactly ONE C<ls_done> or C<ls_failed>
+event (L</drain_events> shapes), except after L</shutdown>, which drops the
+in-flight browse silently (the window is closing).  On acceptance the normal
+connect flow runs when there is no session yet (connect-on-demand: phase
+events C<connecting> then C<ready>, the connect deadline applies); the
+browse itself never changes the phase and has NO per-ls deadline - the sftp
+prompt returns, or EOF/exit/conn-lost ends it through the existing fatal
+paths (which terminate the browse with a coded C<ls_failed>).  L</cancel>
+during a browse sends no Ctrl-C and terminates it with
+C<ls_failed{code=>cancelled}>.  A C<enqueue()> issued during a browse is
+queued normally and starts after the in-flight listing completes.  No entry
+cap: a huge directory produces one large C<ls_done> event.
+
+=cut
+
+sub browse_ls {
+    my ($self, $remote_path) = @_;
+
+    if ($self->{shutdown}) {
+        # Same inert-manager contract as enqueue().
+        $self->_event(error => code => 'manager_shutdown', args => []);
+        return 0;
+    }
+    if ($self->{active} || $self->{browse} || @{ $self->{queue} }) {
+        # Strictly sequential session: reject instead of queueing - a queued
+        # browse would sit behind an unbounded transfer (owner decision).
+        $self->_event(error => code => 'browse_busy', args => []);
+        return 0;
+    }
+    # Synchronous validation shared with the scanner: a bad path never
+    # reaches the session (same channel as enqueue's bad_direction).
+    my $err = _remote_path_error($remote_path);
+    if ($err) {
+        $self->_event(error => %{ $err });
+        return 0;
+    }
+
+    $self->{browse} = {
+        path     => $remote_path,    # echoed verbatim in ls_done/ls_failed
+        cmd      => undef,           # the sent 'ls -ln ...' (echo strip)
+        awaiting => 0,
+    };
+    return 1;
+}
+
 =head2 cancel()
 
 Requests cancellation of the active transfer and everything queued.  The
 flag is processed on the next L</pump> tick: Ctrl-C (interrupts a running
 file transfer), session close, queue drop (C<queue_dropped> event) and a
-C<cancelled> event carrying the dropped count.  Safe in any phase.
+C<cancelled> event carrying the dropped count.  Safe in any phase.  During
+a browse no Ctrl-C is sent; the browse is terminated with
+C<ls_failed{code=>cancelled}>.
 
 =cut
 
@@ -1334,7 +1437,8 @@ sub cancel {
 
 Window-close path: drops the queue, hard-closes the session exactly once
 and marks the manager inert (C<pump> becomes a no-op).  Idempotent.  The
-phase becomes C<'finished'>.
+phase becomes C<'finished'>.  An in-flight browse is dropped silently (no
+C<ls_failed> event) - the caller of shutdown() knows everything is dead.
 
 =cut
 
@@ -1342,6 +1446,9 @@ sub shutdown {
     my ($self) = @_;
     return if $self->{shutdown}++;
     $self->{active} = undef;
+    # Dropped silently, like the active request - the window is closing;
+    # the POD documents that no ls_failed follows (TODO.md F4 browse).
+    $self->{browse} = undef;
     $self->_drop_queue;
     $self->_close_session;
     $self->_set_phase('finished');
@@ -1368,6 +1475,18 @@ C<request_failed> also C<{ code, args }>
 payloads only (names/paths/lines), never secret values
 
 =item * C<cancelled> - C<{ dropped }>; C<queue_dropped> - C<{ count }>
+
+=item * C<ls_done> - C<{ path, entries, warnings }>: entries are the
+C<parse_ls_long> hashes (C<{name, type, size}>) in listing order;
+C<warnings> are coded C<{code, args}> (e.g. C<malformed_line>) and are
+ALWAYS present (possibly empty) - they ride on the listing event, there
+are no separate warning events for browse
+
+=item * C<ls_failed> - C<{ path, code, args }>: C<not_found> (args
+C<[]>), C<error> (args carry the raw sftp failure line), any fatal code
+(args = the fatal args) when the session dies mid-browse, C<cancelled>
+when L</cancel> drops it.  C<path> echoes the L</browse_ls> argument
+verbatim
 
 =back
 
@@ -1662,6 +1781,87 @@ sub _pump_active {
     return;
 }
 
+# ---- browse: one 'ls' for the remote panel, outside the request lifecycle ----
+
+# One pump step of an in-flight browse: send the 'ls' (deterministic) or
+# perform its single expect() wait.  Same wait discipline as _pump_active:
+# prompt + connection-lost safety net, no RE_FILE_FAIL pattern (failures are
+# scanned from the output), no per-ls deadline - a legitimate large listing
+# must never be killed by an idle tick; EOF/exit/conn-lost end the wait
+# through the existing fatal paths, which terminate the browse (_fatal).
+sub _pump_browse {
+    my ($self) = @_;
+    my $b = $self->{browse} or return;
+
+    if ($b->{awaiting}) {
+        my @res = eval {
+            $self->{session}->expect($self->{tick}, $RE_PROMPT, $RE_CONN_LOST);
+        };
+        if ($@) {
+            # See _pump_connect: a dying expect() becomes a coded fatal.
+            $self->_fatal('session_error', ["$@"]);
+            return;
+        }
+        my ($nr, $err, $match, $before) = @res;
+        if (!defined $match) {
+            # '1:TIMEOUT' just means "keep waiting" (see _pump_active).
+            return if !defined $err || $err =~ /\A1:/;
+            $self->_fatal_from_expect($err);
+            return;
+        }
+        if ($match =~ $RE_CONN_LOST) {
+            $self->_fatal('conn_lost', [$match]);
+            return;
+        }
+        my $out = $self->_strip_echo($before, $b->{cmd});
+        $self->_browse_done($out);
+        return;
+    }
+
+    # Deterministic: send the listing command.  The path passed browse_ls
+    # validation, so quote_sftp_arg cannot reject it; the undef branch is a
+    # belt-and-braces guard (coded, never silent) - args => [] keeps its
+    # event form inside the ls_failed contract from the POD.
+    my $q = quote_sftp_arg($b->{path});
+    if (!defined $q) {
+        $self->{browse} = undef;
+        $self->_event(ls_failed => path => $b->{path},
+                      code => 'error', args => []);
+        return;
+    }
+    $self->_send_cmd($b, 'ls -ln ' . $q);
+    return;
+}
+
+# Classify the ls output of a completed browse and emit its terminal event.
+# Reuses _ls_result unchanged (not_found / error-line / parse_ls_long), so
+# the Uploading/Fetcheting progress-noise skip and the entry-line skip in
+# the failure scans are inherited; warnings ride on ls_done (one atomic
+# event for the UI).
+sub _browse_done {
+    my ($self, $out) = @_;
+    my $b = $self->{browse} or return;
+    my $path = $b->{path};
+    $self->{browse} = undef;
+
+    my $r = $self->_ls_result($out);
+    if (ref $r eq 'HASH' && $r->{ok}) {
+        $self->_event(ls_done =>
+            path     => $path,
+            entries  => $r->{entries}  // [],
+            warnings => $r->{warnings} // []);
+    } elsif (ref $r eq 'HASH' && ($r->{code} // '') eq 'not_found') {
+        $self->_event(ls_failed => path => $path,
+                      code => 'not_found', args => []);
+    } else {
+        $self->_event(ls_failed => path => $path,
+                      code => 'error',
+                      args => [ ref $r eq 'HASH' ? ($r->{message} // 'error')
+                                                : 'error' ]);
+    }
+    return;
+}
+
 # Advance the active request through deterministic work: finish planning,
 # create local dirs, send the next remote command.  Loops over purely local
 # steps; a sent command arms the wait and returns (its completion is
@@ -1689,7 +1889,7 @@ sub _active_step {
                     next;
                 }
                 $a->{ls_path} = $path;
-                $self->_send_cmd('ls -ln ' . $q);
+                $self->_send_cmd($a, 'ls -ln ' . $q);
                 return;
             }
             # Planning done: hand the plan to the executor.
@@ -1743,7 +1943,7 @@ sub _active_step {
             $kind = 'transfer';
         }
         $a->{exec_kind} = $kind;
-        $self->_send_cmd($cmd);
+        $self->_send_cmd($a, $cmd);
         return;
     }
     return;
@@ -1836,20 +2036,23 @@ sub _mkdir_local {
 # send keeps the next $before clean for the echo strip; the wait itself
 # happens on a later pump (one expect per pump).
 sub _send_cmd {
-    my ($self, $cmd) = @_;
-    my $a = $self->{active} or return;
-    $a->{cmd} = $cmd;
+    my ($self, $state, $cmd) = @_;
+    # $state is $self->{active} or $self->{browse}: both carry cmd/awaiting.
+    # Both callers guard it; the check keeps a future undef from dereferencing
+    # outside the eval (the old '$self->{active} or return' did the same).
+    return unless $state;
+    $state->{cmd} = $cmd;
     my $ok = eval {
         $self->{session}->clear_accum;
         $self->{session}->send($cmd . "\n");
         1;
     };
     if (!$ok) {
-        $a->{awaiting} = 0;
+        $state->{awaiting} = 0;
         $self->_fatal('session_error', ["$@"]);
         return;
     }
-    $a->{awaiting} = 1;
+    $state->{awaiting} = 1;
     return;
 }
 
@@ -1900,6 +2103,15 @@ sub _request_failed {
 sub _fatal {
     my ($self, $code, $args) = @_;
     $args //= [];
+    # An in-flight browse never completes: terminate it with a coded
+    # ls_failed FIRST (the UI contract is "accepted browse => exactly one
+    # ls_done or ls_failed"); the session is gone either way.
+    if ($self->{browse}) {
+        my $path = $self->{browse}{path};
+        $self->{browse} = undef;
+        $self->_event(ls_failed => path => $path,
+                      code => $code, args => $args);
+    }
     if ($self->{active}) {
         my $req = $self->{active}{req};
         $self->_event(request_failed =>
@@ -1925,18 +2137,33 @@ sub _fatal {
 }
 
 # Cancel processing (from the pump tick): Ctrl-C interrupts a running file
-# transfer (sftp returns to its prompt), then the session closes and the
-# queue is dropped with a report.  Only meaningful while transferring.
+# transfer (sftp returns to its prompt), then the session closes, the queue
+# is dropped with a report and a browse in flight is terminated with
+# ls_failed{cancelled}.
 sub _do_cancel {
     my ($self) = @_;
     $self->{cancel_flag} = 0;
-    return if $self->{shutdown} || $self->{phase} =~ /\A(?:failed|cancelled)\z/;
+    return if $self->{shutdown};
+    # failed/cancelled are terminal for a REQUEST, but a browse in flight is
+    # still cancellable: browse_ls reconnects on demand from those phases
+    # (busy is the only gate), so cancel must end the listing with
+    # ls_failed{cancelled} instead of letting the next pump finish it.
+    return if !$self->{browse} && $self->{phase} =~ /\A(?:failed|cancelled)\z/;
 
     if ($self->{phase} eq 'transferring'
         && $self->{session} && !$self->{session_closed}) {
         eval { $self->{session}->send("\x03") };
     }
     $self->{active} = undef;
+    # A browse in flight is terminated with a coded ls_failed; no Ctrl-C is
+    # sent for it (the transferring-only guard above already keeps it that
+    # way - an ls is one fast command, nothing to interrupt).
+    if ($self->{browse}) {
+        my $path = $self->{browse}{path};
+        $self->{browse} = undef;
+        $self->_event(ls_failed => path => $path,
+                      code => 'cancelled', args => []);
+    }
     $self->_close_session;
     my $dropped = $self->_drop_queue;
     $self->_set_phase('cancelled');

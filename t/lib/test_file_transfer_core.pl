@@ -49,7 +49,11 @@
 #   - spawn death/undef are fatal spawn_failed carrying the reason; a
 #     passphrase prompt without a passphrase is fatal (no_passphrase);
 #   - enqueue after shutdown is refused (manager_shutdown);
-#   - evaluate_gate does not autovivify the caller's config.
+#   - evaluate_gate does not autovivify the caller's config;
+#   - browse_ls: connect-on-demand, busy refusals (active/queued/second
+#     browse), synchronous path validation, ls_done/ls_failed events,
+#     cancel/shutdown/fatal endings, enqueue-during-browse ordering and
+#     edge paths (empty dir, 300 entries, trailing slash, root).
 
 use strict;
 use warnings;
@@ -414,6 +418,21 @@ sub pump_until {
         last if grep { $mgr->phase() eq $_ } @stop;
     }
     return $mgr->phase();
+}
+
+# Pump until an event of $type appears (draining per tick and collecting);
+# returns the arrayref of every event collected so far.  Needed because
+# browse completion is NOT a phase change, so pump_until cannot see it.
+sub pump_until_event {
+    my ($mgr, $type, $max) = @_;
+    $max //= 40;
+    my @ev;
+    for (1 .. $max) {
+        $mgr->pump;
+        push @ev, @{ $mgr->drain_events };
+        last if grep { $_->{type} eq $type } @ev;
+    }
+    return \@ev;
 }
 
 # Connect script: password prompt, then the first sftp prompt (=> ready).
@@ -1701,6 +1720,499 @@ subtest 'manager: the event log is capped (drop-oldest)' => sub {
     my $ev = $mgr->drain_events;
     is(scalar @$ev, 5000, 'capped at _MAX_EVENTS');
     is($ev->[-1]{code}, 'bad_direction', 'the newest event is kept');
+};
+
+###############################################################################
+# F4 commit 1.5: browse_ls() - remote-panel listings outside the request FIFO
+###############################################################################
+
+subtest 'manager: browse_ls connects on demand from init and lists (secret safety)' => sub {
+    my @model = (
+        { name => 'a.txt', type => 'file',    size => 3 },
+        { name => 'sub',   type => 'dir',     size => 0 },
+        { name => 'link',  type => 'symlink', size => 10 },
+        { name => 'pipe',  type => 'special', size => 0 },
+    );
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ map { { %$_ } } @model ] },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    is($mgr->browse_ls('/remote/browse'), 1, 'browse accepted from init');
+    is(scalar @{ $mgr->drain_events }, 0,
+        'acceptance is synchronous and silent');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls) = grep { $_->{type} eq 'ls_done' } @$ev;
+    ok($ls, 'ls_done emitted');
+    is(scalar(grep { $_->{type} eq 'ls_done' } @$ev), 1, 'exactly one ls_done');
+    is($ls->{path}, '/remote/browse', 'path echoed verbatim');
+    is_deeply($ls->{entries}, \@model,
+        'entries deep-equal the model (order, types incl. symlink, sizes)');
+    is_deeply($ls->{warnings}, [], 'warnings always present, empty here');
+
+    my @phases = map { $_->{phase} } grep { $_->{type} eq 'phase' } @$ev;
+    is_deeply(\@phases, [ 'connecting', 'ready' ],
+        'connect-on-demand phase events, no request phases');
+    is($mgr->phase(), 'ready', 'browse leaves the phase at ready');
+    ok(!(grep { $_->{type} =~ /\Arequest_(?:start|done|failed)\z/ } @$ev),
+        'browse never touches the request lifecycle');
+    ok(!(grep { $_->{type} eq 'error' || $_->{type} eq 'warning' } @$ev),
+        'no error/warning events on the happy path');
+    is(scalar(grep { /\Als -ln/ } @{ $fs->{sends} }), 1, 'one ls sent');
+    ok((grep { $_ eq qq{ls -ln "/remote/browse"} . "\n" } @{ $fs->{sends} }),
+        'ls sent quoted as one argv');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open');
+
+    # --- secret-safety contract -----------------------------------------
+    is(scalar @$argvs, 1, 'spawned exactly once');
+    ok(!(grep { index($_, $SECRET) >= 0 } @{ $argvs->[0] }),
+        'secret never in the spawn argv');
+    my @envhits = grep {
+        my $v = $ENV{$_};
+        index($_, $SECRET) >= 0 || (defined $v && index($v, $SECRET) >= 0);
+    } keys %ENV;
+    ok(!@envhits, 'secret never in the environment');
+    ok(index(Dumper($ev), $SECRET) < 0, 'secret never in event payloads');
+    my $tr = $fs->{trace};
+    is($tr->[0][0], 'log_stdout', 'first session op is log_stdout');
+    is($tr->[0][1], 0, 'log_stdout(0) right after spawn, before any send');
+    ok(first_trace_index('send', @$tr) > 0, 'no send before log_stdout(0)');
+    is(scalar(grep { $_ eq "$SECRET\n" } @{ $fs->{sends} }), 1,
+        'password sent exactly once via stdin');
+};
+
+subtest 'manager: browse_ls is refused while busy (active, queued, second browse)' => sub {
+    # (a) second browse while one is in flight: refused, the first completes
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a.txt', type => 'file', size => 3 } ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'first browse accepted');
+    is($mgr->browse_ls('/remote/browse'), 0, 'second browse refused while in flight');
+    is($mgr->browse_ls('/remote/../bad'), 0,
+        'a bad path while busy is refused too');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        [ 'browse_busy', 'browse_busy' ],
+        'refusal order: busy beats bad_remote_base');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    is(scalar(grep { $_->{type} eq 'ls_done' } @$ev), 1,
+        'the first browse still completes');
+
+    # (b) active request: refused; after it finishes the session is reused
+    my $fs2 = FakeSession->new(
+        model  => { %REMOTE_MODEL,
+                    '/remote/browse' => [ { name => 'x', type => 'file', size => 1 } ] },
+        script => auth_script(),
+    );
+    my ($mgr2, undef, $argvs2) =
+        make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE), 'upload enqueued');
+    is(pump_until($mgr2, 30, 'transferring', 'failed', 'cancelled'),
+        'transferring', 'upload is active');
+    is($mgr2->browse_ls('/remote/browse'), 0,
+        'browse refused while a request is active');
+    is(pump_until($mgr2, 100, 'finished', 'failed', 'cancelled'), 'finished',
+        'the request finishes');
+    $mgr2->drain_events;    # clear the request events
+    ok($mgr2->browse_ls('/remote/browse'), 'browse accepted once idle again');
+    my $ev2 = pump_until_event($mgr2, 'ls_done', 20);
+    ok((grep { $_->{type} eq 'ls_done' } @$ev2), 'browse lists on the reused session');
+    is(scalar @$argvs2, 1, 'no reconnect for the browse');
+
+    # (c) queued request: refused without ever connecting
+    my $fs3 = FakeSession->new(model => {});
+    my ($mgr3, undef, $argvs3) =
+        make_transfer(fs => $fs3, auth => mgr_auth(password => $SECRET));
+    ok($mgr3->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE), 'upload queued');
+    is($mgr3->browse_ls('/remote/browse'), 0,
+        'browse refused while the queue is non-empty');
+    ok((grep { $_->{type} eq 'error' && $_->{code} eq 'browse_busy' }
+        @{ $mgr3->drain_events }), 'browse_busy error event');
+    is(scalar @$argvs3, 0, 'no spawn for a refused browse');
+};
+
+subtest 'manager: browse_ls refuses invalid paths synchronously (bad_remote_base)' => sub {
+    my ($mgr, undef, $argvs) = make_transfer();
+    my @bad = (
+        [ undef,             '' ],
+        [ '',                '' ],
+        [ 'remote/rel',      'remote/rel' ],
+        [ '/remote/../etc',  '/remote/../etc' ],
+        [ "/remote/br\x00owse", "/remote/br\x00owse" ],
+    );
+    for my $case (@bad) {
+        my ($path, $expect_args) = @$case;
+        my $name = defined $path ? "'$path'" : 'undef';
+        is($mgr->browse_ls($path), 0, "browse refuses $name");
+        my ($err) = grep { $_->{type} eq 'error' && $_->{code} eq 'bad_remote_base' }
+            @{ $mgr->drain_events };
+        ok($err, "bad_remote_base error for $name");
+        is_deeply($err->{args}, [ $expect_args ], 'args carry the offending path');
+    }
+    is(scalar @$argvs, 0, 'no spawn: a bad path never reaches the session');
+    is($mgr->phase(), 'init', 'phase untouched by refusals');
+};
+
+subtest 'manager: browse reuses the session after a finished transfer' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL,
+                    '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE), 'upload enqueued');
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+        'upload finishes');
+    $mgr->drain_events;    # clear the upload events
+
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted after the transfer');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    ok((grep { $_->{type} eq 'ls_done' } @$ev), 'ls_done emitted');
+    ok(!(grep { $_->{type} =~ /\Arequest_/ } @$ev), 'no request events for a browse');
+    ok(!(grep { $_->{type} eq 'phase' } @$ev),
+        'no phase churn: finished stays finished');
+    is($mgr->phase(), 'finished', 'phase stays finished after the browse');
+    is(scalar @$argvs, 1, 'session reused: no second spawn');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open');
+};
+
+subtest 'manager: browse of a missing directory fails with not_found' => sub {
+    my $fs = FakeSession->new(
+        model      => { '/remote/here' => [ { name => 'a', type => 'file', size => 1 } ] },
+        ls_missing => { '/remote/gone' => 1 },
+        script     => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/gone'), 'browse accepted');
+    my $ev = pump_until_event($mgr, 'ls_failed', 20);
+    my ($lf) = grep { $_->{type} eq 'ls_failed' } @$ev;
+    ok($lf, 'ls_failed emitted');
+    is(scalar(grep { $_->{type} eq 'ls_failed' } @$ev), 1, 'exactly one ls_failed');
+    is($lf->{code}, 'not_found', 'code not_found');
+    is_deeply($lf->{args}, [], 'args empty');
+    is($lf->{path}, '/remote/gone', 'path echoed verbatim');
+    is($mgr->phase(), 'ready', 'phase stays ready');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open');
+};
+
+subtest 'manager: browse ls failure line becomes ls_failed error' => sub {
+    my $line = qq{ls: cannot open directory "/remote/bad": Permission denied};
+    my $fs = FakeSession->new(
+        model    => {},
+        ls_error => { '/remote/bad' => $line },
+        script   => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/bad'), 'browse accepted');
+    my $ev = pump_until_event($mgr, 'ls_failed', 20);
+    my ($lf) = grep { $_->{type} eq 'ls_failed' } @$ev;
+    ok($lf, 'ls_failed emitted');
+    is($lf->{code}, 'error', 'code error');
+    is_deeply($lf->{args}, [ $line ], 'args carry the raw failure line');
+    is($lf->{path}, '/remote/bad', 'path echoed verbatim');
+    is($mgr->phase(), 'ready', 'phase stays ready');
+};
+
+subtest 'manager: an entry named like a failure is listed, not misread' => sub {
+    my $fs = FakeSession->new(
+        model  => { '/remote/weird' =>
+                        [ { name => 'Permission denied', type => 'file', size => 0 } ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/weird'), 'browse accepted');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    ok(!(grep { $_->{type} eq 'ls_failed' } @$ev),
+        'no ls_failed: the failure word is part of an entry line');
+    my ($ls) = grep { $_->{type} eq 'ls_done' } @$ev;
+    ok($ls, 'ls_done emitted');
+    is_deeply($ls->{entries},
+        [ { name => 'Permission denied', type => 'file', size => 0 } ],
+        'the weird name is listed as a regular entry');
+    is_deeply($ls->{warnings}, [], 'no warnings');
+};
+
+subtest 'manager: parse warnings ride on ls_done (no separate events)' => sub {
+    # A listing line whose entry name is not ONE path component (the fake
+    # renders the model name verbatim) is refused by parse_ls_long with a
+    # malformed_line warning: it rides on ls_done, no separate event.
+    my $fs = FakeSession->new(
+        model  => { '/remote/mixed' => [
+            { name => 'ok.txt',   type => 'file', size => 2 },
+            { name => 'bad/name', type => 'file', size => 0 },
+        ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/mixed'), 'browse accepted');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls) = grep { $_->{type} eq 'ls_done' } @$ev;
+    ok($ls, 'ls_done emitted');
+    is_deeply($ls->{entries}, [ { name => 'ok.txt', type => 'file', size => 2 } ],
+        'the malformed entry is skipped, the good one listed');
+    is(scalar @{ $ls->{warnings} }, 1, 'one warning rides on ls_done');
+    is($ls->{warnings}[0]{code}, 'malformed_line', 'warning code malformed_line');
+    ok(!(grep { $_->{type} eq 'warning' } @$ev), 'no separate warning events');
+};
+
+subtest 'manager: cancel during a browse sends no Ctrl-C and closes once' => sub {
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready', 'connected');
+    $mgr->pump;    # the ls goes out, the wait is armed
+    ok((grep { /\Als -ln/ } @{ $fs->{sends} }), 'the ls was sent');
+    $mgr->cancel;
+    $mgr->pump;    # cancel flag processed: browse terminated, no Ctrl-C
+    is($mgr->phase(), 'cancelled', 'phase cancelled');
+    ok(!(grep { $_ eq "\x03" } @{ $fs->{sends} }), 'no Ctrl-C for a browse');
+    my @ev = @{ $mgr->drain_events };
+    my ($lf) = grep { $_->{type} eq 'ls_failed' } @ev;
+    ok($lf && $lf->{code} eq 'cancelled', 'ls_failed cancelled');
+    is_deeply($lf->{args}, [], 'args empty');
+    is($lf->{path}, '/remote/browse', 'path echoed verbatim');
+    my ($c) = grep { $_->{type} eq 'cancelled' } @ev;
+    is($c->{dropped} + 0, 0, 'cancelled dropped=0 (the queue was empty)');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    # the browse slot is cleared: further pumps do nothing
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'no sends after cancel');
+};
+
+subtest 'manager: cancel ends a browse started from the failed phase' => sub {
+    # Review regression: browse_ls reconnects on demand from the failed/
+    # cancelled phases (busy is the only gate), so cancel must still
+    # terminate the listing - the old failed/cancelled guard swallowed it
+    # and the next pump would have finished the browse with ls_done.
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => [ [ 'eof' ] ],
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    # The first browse dies with the scripted EOF during connect-on-demand.
+    ok($mgr->browse_ls('/remote/browse'), 'first browse accepted');
+    is(pump_until($mgr, 20, 'failed', 'ready', 'cancelled'), 'failed',
+        'the first browse dies with the session');
+    my @ev1 = @{ $mgr->drain_events };
+    my ($lf1) = grep { $_->{type} eq 'ls_failed' } @ev1;
+    ok($lf1 && $lf1->{code} eq 'session_eof', 'ls_failed session_eof');
+    is(scalar @$argvs, 1, 'one spawn so far');
+
+    # The second browse is accepted from the failed phase (not busy), and
+    # cancel() ends it BEFORE any reconnect (pump honours the flag first).
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted from failed');
+    $mgr->cancel;
+    $mgr->pump;
+    is($mgr->phase(), 'cancelled', 'phase cancelled');
+    my @ev2 = @{ $mgr->drain_events };
+    my ($lf2) = grep { $_->{type} eq 'ls_failed' } @ev2;
+    ok($lf2 && $lf2->{code} eq 'cancelled', 'ls_failed cancelled');
+    is_deeply($lf2->{args}, [], 'args empty');
+    my ($c) = grep { $_->{type} eq 'cancelled' } @ev2;
+    ok($c && $c->{dropped} + 0 == 0, 'cancelled dropped=0 (queue was empty)');
+    is(scalar @$argvs, 1, 'no reconnect after the cancel');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close still exactly once');
+
+    # The browse slot is cleared: further pumps stay inert.
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'no sends after the cancel');
+};
+
+subtest 'manager: session death mid-browse fails the browse and the phase' => sub {
+    # (a) EOF while waiting for the ls output
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => [ @{ auth_script() }, [ 'eof' ] ],
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready', 'connected');
+    $mgr->pump;    # the ls goes out
+    $mgr->pump;    # expect() hits the scripted EOF
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($lf) = grep { $_->{type} eq 'ls_failed' } @ev;
+    ok($lf && $lf->{code} eq 'session_eof', 'ls_failed carries the fatal code');
+    is_deeply($lf->{args}, [], 'fatal args pass through (empty for session_eof)');
+    is($lf->{path}, '/remote/browse', 'path echoed verbatim');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'session_eof', 'fatal session_eof');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    is($fs->{self_closes} + 0, 1, 'Expect-side EOF close modelled');
+    # the browse slot is cleared and the manager stays inert (empty queue)
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'no sends after the fatal');
+    is(scalar @$argvs, 1, 'no respawn');
+
+    # (b) child-exit death: same contract, session_exit code + fatal args
+    my $fs2 = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => [ @{ auth_script() }, [ 'exit', 1 ] ],
+    );
+    my ($mgr2) = make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->browse_ls('/remote/browse'), 'browse accepted');
+    is(pump_until($mgr2, 20, 'ready', 'failed', 'cancelled'), 'ready', 'connected');
+    $mgr2->pump;
+    $mgr2->pump;    # expect() hits the scripted exit
+    is($mgr2->phase(), 'failed', 'phase failed (exit)');
+    my @ev2 = @{ $mgr2->drain_events };
+    my ($lf2) = grep { $_->{type} eq 'ls_failed' } @ev2;
+    ok($lf2 && $lf2->{code} eq 'session_exit', 'ls_failed session_exit');
+    ok(ref $lf2->{args} eq 'ARRAY' && @{ $lf2->{args} },
+        'fatal args pass through (non-empty for session_exit)');
+    is($fs2->{hard_close_calls} + 0, 1, 'hard_close exactly once (exit)');
+};
+
+subtest 'manager: a connect-phase fatal during browse carries its code' => sub {
+    # auth_denied while the browse is connecting on demand: the terminal
+    # event is ls_failed with the fatal code (the _fatal browse branch),
+    # the phase goes failed and the session closes exactly once.
+    my $fs = FakeSession->new(
+        model  => {},
+        script => [ [ 'match', 'Permission denied' ] ],
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted');
+    $mgr->pump;    # _start_connect
+    $mgr->pump;    # the scripted auth denial
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($lf) = grep { $_->{type} eq 'ls_failed' } @ev;
+    ok($lf && $lf->{code} eq 'auth_denied', 'ls_failed carries auth_denied');
+    is($lf->{path}, '/remote/browse', 'path echoed verbatim');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'auth_denied', 'fatal event too');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    # the browse slot is cleared: no reconnect, no further sends
+    is(scalar @$argvs, 1, 'no respawn');
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'pump stays inert');
+};
+
+subtest 'manager: shutdown mid-browse drops it silently' => sub {
+    my $fs = FakeSession->new(
+        model  => { '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready', 'connected');
+    $mgr->pump;    # the ls goes out, the wait is armed
+    $mgr->drain_events;    # clear the pre-shutdown events
+    $mgr->shutdown;
+    is($mgr->phase(), 'finished', 'phase finished');
+    my @ev = @{ $mgr->drain_events };
+    ok(!(grep { $_->{type} =~ /\Als_/ } @ev),
+        'no ls_done/ls_failed after shutdown (dropped silently)');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    # inert afterwards: enqueue AND browse refused, pump a no-op
+    is($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE), 0, 'enqueue after shutdown refused');
+    ok((grep { $_->{type} eq 'error' && $_->{code} eq 'manager_shutdown' }
+        @{ $mgr->drain_events }), 'manager_shutdown error event');
+    is($mgr->browse_ls('/remote/browse'), 0, 'browse after shutdown refused');
+    ok((grep { $_->{type} eq 'error' && $_->{code} eq 'manager_shutdown' }
+        @{ $mgr->drain_events }), 'manager_shutdown error for browse too');
+    is($mgr->browse_ls('/remote/../bad'), 0,
+        'a bad path after shutdown is refused too');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        [ 'manager_shutdown' ],
+        'refusal order: shutdown beats bad_remote_base');
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'pump after shutdown is a no-op');
+};
+
+subtest 'manager: enqueue during a browse waits for the listing (event order)' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL,
+                    '/remote/browse' => [ { name => 'a', type => 'file', size => 1 } ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/remote/browse'), 'browse accepted');
+    ok($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE),
+        'enqueue during the browse is queued normally');
+    my $ev = pump_until_event($mgr, 'request_start', 40);
+    is(scalar(grep { $_->{type} eq 'ls_done' } @$ev), 1, 'one ls_done');
+    is(scalar(grep { $_->{type} eq 'request_start' } @$ev), 1, 'one request_start');
+    my @order = map { $_->{type} } @$ev;
+    my ($ls_at)  = grep { $order[$_] eq 'ls_done' }       0 .. $#order;
+    my ($rs_at)  = grep { $order[$_] eq 'request_start' } 0 .. $#order;
+    ok(defined $ls_at && defined $rs_at, 'both events collected');
+    ok($ls_at < $rs_at,
+        'ls_done comes before request_start (the session is sequential)');
+};
+
+subtest 'manager: browse edge paths - empty dir, big dir, trailing slash, root' => sub {
+    my @big = map { { name => "f$_.txt", type => 'file', size => $_ } } 1 .. 300;
+    my $fs = FakeSession->new(
+        model => {
+            '/remote/empty'  => [],
+            '/remote/big'    => [ map { { %$_ } } @big ],
+            '/remote/slash/' => [ { name => 'x.txt', type => 'file', size => 1 } ],
+            '/'              => [ { name => 'etc',   type => 'dir',  size => 0 } ],
+        },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    # empty directory: ls_done with no entries
+    ok($mgr->browse_ls('/remote/empty'), 'empty dir accepted');
+    my $ev1 = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls1) = grep { $_->{type} eq 'ls_done' } @$ev1;
+    ok($ls1, 'empty dir: ls_done');
+    is_deeply($ls1->{entries}, [], 'empty dir lists no entries');
+    is_deeply($ls1->{warnings}, [], 'empty dir: no warnings');
+
+    # 300 entries: ONE ls_done regardless of size, listing order kept
+    ok($mgr->browse_ls('/remote/big'), 'big dir accepted');
+    my $ev2 = pump_until_event($mgr, 'ls_done', 40);
+    my ($ls2) = grep { $_->{type} eq 'ls_done' } @$ev2;
+    ok($ls2, 'big dir: ls_done');
+    is(scalar @{ $ls2->{entries} }, 300, 'all 300 entries in ONE ls_done');
+    is($ls2->{entries}[0]{name}, 'f1.txt', 'first entry');
+    is($ls2->{entries}[-1]{name}, 'f300.txt', 'last entry, listing order kept');
+
+    # trailing slash: accepted, echoed verbatim, quoted as ONE argv
+    ok($mgr->browse_ls('/remote/slash/'), 'trailing slash accepted');
+    my $ev3 = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls3) = grep { $_->{type} eq 'ls_done' } @$ev3;
+    is($ls3->{path}, '/remote/slash/', 'trailing slash echoed verbatim');
+    ok((grep { $_ eq 'ls -ln "/remote/slash/"' . "\n" } @{ $fs->{sends} }),
+        'trailing slash quoted as ONE argv, no normalization');
+
+    # root: a valid browse target
+    ok($mgr->browse_ls('/'), 'root accepted');
+    my $ev4 = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls4) = grep { $_->{type} eq 'ls_done' } @$ev4;
+    is($ls4->{path}, '/', 'root path echoed');
+    is_deeply($ls4->{entries}, [ { name => 'etc', type => 'dir', size => 0 } ],
+        'root lists its entries');
+
+    is(scalar @$argvs, 1, 'one spawn for all four browses');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open');
 };
 
 done_testing();
