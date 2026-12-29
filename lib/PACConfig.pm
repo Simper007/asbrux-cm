@@ -960,14 +960,14 @@ sub _importWizard {
 }
 
 # "Nothing found" message for a source that yielded zero sessions.
+# OQ-6: warnings are coded entries - capped by PACImport::trim_warnings and
+# rendered through PACUtils::_importWarningText (translated), escaped with __().
 sub _importNoSessionsMessage {
     my ($self, $path, $summary) = @_;
     my $msg = sprintf(_t("No importable sessions found in <b>%s</b>."), __($path));
-    my @warnings = @{ $summary->{'warnings'} };
-    if (@warnings) {
-        my $more = (@warnings > 5) ? @warnings - 5 : 0;
-        @warnings = @warnings[0 .. 4] if $more;
-        $msg .= "\n\n" . join("\n", map { __($_) } @warnings);
+    my ($shown, $more) = PACImport::trim_warnings($summary->{'warnings'}, 5);
+    if (@$shown || $more) {
+        $msg .= "\n\n" . join("\n", map { __(_importWarningText($_)) } @$shown);
         $msg .= "\n" . sprintf(_t('...and %d more warning(s).'), $more) if $more;
     }
     return $msg;

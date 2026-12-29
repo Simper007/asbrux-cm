@@ -155,7 +155,8 @@ like($wizard_src, qr/trim_warnings\(\$summary->\{'warnings'\}, 5\)/, 'the extern
 like($wizard_src, qr/trim_warnings\(\$res->\{'warnings'\}, 5\)/, 'the result page trims warnings via trim_warnings');
 # Markup safety: every dynamic value inside set_markup is escaped with __().
 like($wizard_src, qr/__\(\$self->\{'path'\} \/\/ ''\)/, 'the source path is escaped with __()');
-like($wizard_src, qr/map \{ __\(\$_\) \} \@\$shown/, 'warnings are escaped with __()');
+like($wizard_src, qr/map \{ __\(_importWarningText\(\$_\)\) \} \@\$shown/,
+    'warnings are translated (_importWarningText, OQ-6) and escaped with __()');
 like($wizard_src, qr/__\(\$res->\{'container_name'\} \/\/ ''\)/, 'the result group name is escaped with __()');
 # Lazy-crypt contract: the wizard never touches crypto (apply does, in PACConfig).
 unlike($wizard_src, qr/_cipherCFG|_decipherCFG|PACCryptStore::mark_all/,

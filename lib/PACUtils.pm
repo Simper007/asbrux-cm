@@ -739,6 +739,7 @@ require Exporter;
     _
     __
     _t
+    _importWarningText
     _gladeBuilder
     _screenshot
     _scale
@@ -1026,6 +1027,38 @@ sub _t {
 
     return $str if $str eq '' || !$HAS_GETTEXT;
     return decode('UTF-8', Locale::gettext::dgettext($TEXT_DOMAIN, encode('UTF-8', $str)));
+};
+
+# OQ-6 (owner decision 2026-12-29): PACImport warnings are coded entries
+# ({ code, args }); this maps a code to its translated msgid and formats
+# args into it.  Plain strings (defensive producers such as
+# PACConfig::_parseImportFile's error fallback) pass through unchanged.
+# One branch per code with a literal _t() msgid, so xgettext extracts every
+# msgid and t/lib/test_import_warning_mapping.pl can pin the mapping; the
+# args order matches the %s placeholder order of each msgid.
+sub _importWarningText {
+    my ($w) = @_;
+    return $w unless (ref $w) eq 'HASH';
+    my $code = $w->{code} // '';
+    my @args = (ref($w->{args}) // '') eq 'ARRAY' ? @{ $w->{args} } : ();
+    my $text;
+    if    ($code eq 'cannot_read')                  { $text = _t('cannot read %s: %s'); }
+    elsif ($code eq 'dir_open_failed')             { $text = _t('cannot open directory %s: %s'); }
+    elsif ($code eq 'path_not_found')              { $text = _t('path not found: %s'); }
+    elsif ($code eq 'file_too_large')              { $text = _t('file too large (>%s bytes): %s'); }
+    elsif ($code eq 'putty_no_hostname')           { $text = _t("session '%s': no HostName, skipped"); }
+    elsif ($code eq 'putty_unsupported_protocol')  { $text = _t("session '%s': unsupported protocol '%s', skipped"); }
+    elsif ($code eq 'superputty_empty_name')       { $text = _t('session: empty name and SessionId, skipped'); }
+    elsif ($code eq 'superputty_empty_host')       { $text = _t("session '%s': empty Host, skipped"); }
+    elsif ($code eq 'superputty_unsupported_proto'){ $text = _t("session '%s': unsupported proto '%s', skipped"); }
+    elsif ($code eq 'remmina_no_server')           { $text = _t("remmina file '%s': no server, skipped"); }
+    elsif ($code eq 'remmina_unsupported_protocol'){ $text = _t("remmina file '%s': unsupported protocol '%s', skipped"); }
+    elsif ($code eq 'port_missing_session')        { $text = _t("session '%s': no port, using protocol default %s"); }
+    elsif ($code eq 'port_invalid_session')        { $text = _t("session '%s': port '%s', using protocol default %s"); }
+    elsif ($code eq 'port_missing_remmina')        { $text = _t("remmina file '%s': no port, using protocol default %s"); }
+    elsif ($code eq 'port_invalid_remmina')        { $text = _t("remmina file '%s': port '%s', using protocol default %s"); }
+    else { return sprintf(_t('Unrecognized import warning: %s'), $code); }
+    return sprintf($text, @args);
 };
 
 sub _gladeBuilder {
@@ -5860,6 +5893,17 @@ Prepare string to be included in a HTML TAG
     "       &quot;
     <       &let;
     >       &gt;
+
+=head2 sub _importWarningText(warning)
+
+Turn one PACImport warning entry into its display string (OQ-6, owner
+decision 2026-12-29).  A coded entry C<< { code, args } >> is mapped to a
+translated C<_t()> msgid and C<sprintf>ed with C<args> (whose order matches
+the msgid's C<%s> placeholders); an unknown code falls back to the translated
+C<"Unrecognized import warning: %s">.  Plain strings (defensive producers)
+pass through unchanged.  The result is markup-unsafe until escaped with
+C<__()> by the caller.  See the C<"Warning entries"> POD section of
+PACImport for the full code inventory.
 
 =head2 sub __text(string)
 

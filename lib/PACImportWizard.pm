@@ -563,13 +563,14 @@ sub _rebuildSummaryPage {
     ));
     $box->pack_start($lbl, 0, 0, 0);
 
-    # Warnings: shared display cap (commit-1 helper), escaped, overflow counted.
+    # Warnings: shared display cap, translated via _importWarningText (OQ-6),
+    # escaped, overflow counted.
     my ($shown, $more) = trim_warnings($summary->{'warnings'}, 5);
     if (@$shown || $more) {
         my $wlbl = Gtk3::Label->new();
         $wlbl->set_line_wrap(1);
         $wlbl->set_xalign(0);
-        $wlbl->set_markup(join("\n", map { __($_) } @$shown)
+        $wlbl->set_markup(join("\n", map { __(_importWarningText($_)) } @$shown)
             . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
         $box->pack_start($wlbl, 0, 0, 0);
     }
@@ -607,7 +608,7 @@ sub _rebuildResultPage {
         my $wlbl = Gtk3::Label->new();
         $wlbl->set_line_wrap(1);
         $wlbl->set_xalign(0);
-        $wlbl->set_markup(join("\n", map { __($_) } @$shown)
+        $wlbl->set_markup(join("\n", map { __(_importWarningText($_)) } @$shown)
             . (($more) ? "\n" . sprintf(_t('...and %d more warning(s).'), $more) : ''));
         $box->pack_start($wlbl, 0, 0, 0);
     }
