@@ -763,16 +763,34 @@ subtest 'parse_ls_long' => sub {
         "-rw-r--r-- ? 1000 1000 1 Jan 13 18:39 $raw\n");
     is($res->{entries}[0]{name}, $raw, 'UTF-8 name passes through as bytes');
 
-    # Path-traversal names are refused (TODO.md F4 review): a name carrying
-    # '/', '\' or control chars is not ONE path component - malformed_line
-    # warning, never an entry the planner could act on.
+    # Path-traversal names are refused (TODO.md F4 review, B12): a name
+    # carrying '/', '\' or control chars is not ONE path component - never an
+    # entry the planner could act on.  B12: refusals are COUNTED, not warned
+    # per line (a Windows host emitted many such lines and the spam buried
+    # the listing) - one aggregated unsafe_names_skipped warning, args: count.
     for my $bad_name ("etc/passwd", "back\\slash", "ctrl\x01name") {
         $res = PACFileTransfer::parse_ls_long(
             "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 $bad_name\n");
         ok(!@{ $res->{entries} }, "traversal name not listed: $bad_name");
-        ok((grep { $_->{code} eq 'malformed_line' } @{ $res->{warnings} }),
-            "traversal name warned malformed_line: $bad_name");
+        is(scalar @{ $res->{warnings} }, 1, "exactly one aggregated warning: $bad_name");
+        is($res->{warnings}[0]{code}, 'unsafe_names_skipped',
+            "warning code unsafe_names_skipped: $bad_name");
+        is($res->{warnings}[0]{args}[0], 1, "refusal count is 1: $bad_name");
     }
+
+    # B12 mixed listing: the exact line the owner saw from a Windows host
+    # (a '/C:' entry) among good and bad names - the good entries still fill
+    # the panel and every refusal aggregates into ONE warning with the count.
+    $res = PACFileTransfer::parse_ls_long(
+        "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 ok.txt\n"
+      . "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 etc/passwd\n"
+      . "drwx------ ? 0 0 8192 Dec 27 04:35 /C:\n"
+      . "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 back\\slash\n");
+    is(scalar @{ $res->{entries} }, 1, 'mixed listing: the good entry survives');
+    is($res->{entries}[0]{name}, 'ok.txt', 'mixed listing: entry name kept');
+    is(scalar @{ $res->{warnings} }, 1, 'mixed listing: one aggregated warning');
+    is($res->{warnings}[0]{code}, 'unsafe_names_skipped', 'mixed listing: warning code');
+    is($res->{warnings}[0]{args}[0], 3, 'mixed listing: count aggregates all refusals');
 
     $res = PACFileTransfer::parse_ls_long(undef);
     ok($res->{ok} && !@{ $res->{entries} }, 'undef text: ok, empty');
@@ -1941,8 +1959,9 @@ subtest 'manager: an entry named like a failure is listed, not misread' => sub {
 
 subtest 'manager: parse warnings ride on ls_done (no separate events)' => sub {
     # A listing line whose entry name is not ONE path component (the fake
-    # renders the model name verbatim) is refused by parse_ls_long with a
-    # malformed_line warning: it rides on ls_done, no separate event.
+    # renders the model name verbatim) is refused by parse_ls_long and
+    # surfaces as ONE aggregated unsafe_names_skipped warning (B12): it
+    # rides on ls_done, no separate event.
     my $fs = FakeSession->new(
         model  => { '/remote/mixed' => [
             { name => 'ok.txt',   type => 'file', size => 2 },
@@ -1958,7 +1977,8 @@ subtest 'manager: parse warnings ride on ls_done (no separate events)' => sub {
     is_deeply($ls->{entries}, [ { name => 'ok.txt', type => 'file', size => 2 } ],
         'the malformed entry is skipped, the good one listed');
     is(scalar @{ $ls->{warnings} }, 1, 'one warning rides on ls_done');
-    is($ls->{warnings}[0]{code}, 'malformed_line', 'warning code malformed_line');
+    is($ls->{warnings}[0]{code}, 'unsafe_names_skipped', 'warning code unsafe_names_skipped');
+    is($ls->{warnings}[0]{args}[0], 1, 'the refused entry is counted');
     ok(!(grep { $_->{type} eq 'warning' } @$ev), 'no separate warning events');
 };
 

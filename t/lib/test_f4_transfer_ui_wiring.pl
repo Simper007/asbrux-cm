@@ -89,6 +89,7 @@ for my $type (qw(phase request_start request_done request_failed progress
 # code => [min_args, max_args, msgid] from plan 1.1.10.
 my %mapper = (
     malformed_line     => [1, 1, 'Unrecognized line in the remote listing: %s'],
+    unsafe_names_skipped => [1, 1, 'Skipped remote entries with unsafe names: %s'],
     bad_local_path     => [1, 1, 'Invalid local path: %s'],
     path_not_found     => [1, 1, 'Path not found: %s'],
     broken_symlink     => [1, 1, 'Broken symbolic link skipped: %s'],

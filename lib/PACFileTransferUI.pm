@@ -336,6 +336,7 @@ sub event_text {
     elsif ($code eq 'decrypt_failed')   { $text = _t('Could not decrypt the saved credentials for this connection'); }
     elsif ($code eq 'keepass_failed')   { $text = _t('Could not read the password from KeePassXC'); }
     elsif ($code eq 'no_connection')    { $text = _t('The connection no longer exists'); }
+    elsif ($code eq 'unsafe_names_skipped') { $text = _t('Skipped remote entries with unsafe names: %s'); }
     else { return sprintf(_t('Unrecognized transfer message: %s'), $code); }
 
     # Feed sprintf exactly the number of conversions: pad missing args with

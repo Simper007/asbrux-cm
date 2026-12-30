@@ -452,7 +452,7 @@ msgstr "Процесс экспорта отменён."
 msgid "%s (v.%s) Choose file to Export configuration as '%s'"
 msgstr "%s (v.%s) Выберите файл для экспорта конфигурации как «%s»"
 
-#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:712 lib/PACImportWizard.pm:134
+#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:713 lib/PACImportWizard.pm:134
 #: lib/PACImportWizard.pm:395 lib/PACKeePass.pm:415 lib/PACMain.pm:6260
 #: lib/PACMain.pm:6389 lib/PACMain.pm:6524 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
@@ -601,7 +601,7 @@ msgstr "Сначала выберите тему."
 msgid "Theme '%s' not found."
 msgstr "Тема «%s» не найдена."
 
-#: lib/PACConfig.pm:1586 lib/PACFileTransferUI.pm:790
+#: lib/PACConfig.pm:1586 lib/PACFileTransferUI.pm:791
 msgid "Refresh"
 msgstr "Обновить"
 
@@ -825,7 +825,7 @@ msgstr "Внутренняя ошибка: в плане передачи нет
 msgid "Remote directory does not exist: %s"
 msgstr "Удалённый каталог не существует: %s"
 
-#: lib/PACFileTransferUI.pm:304 lib/PACFileTransferUI.pm:1100
+#: lib/PACFileTransferUI.pm:304 lib/PACFileTransferUI.pm:1101
 #, perl-format
 msgid "Invalid remote path: %s"
 msgstr "Недопустимый удалённый путь: %s"
@@ -876,8 +876,8 @@ msgstr "Каталог не найден"
 msgid "Could not read the directory: %s"
 msgstr "Не удалось прочитать каталог: %s"
 
-#: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1174
-#: lib/PACFileTransferUI.pm:1176
+#: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1175
+#: lib/PACFileTransferUI.pm:1177
 msgid "Listing cancelled"
 msgstr "Получение списка отменено"
 
@@ -991,196 +991,201 @@ msgstr "Подключение больше не существует"
 
 #: lib/PACFileTransferUI.pm:339
 #, perl-format
+msgid "Skipped remote entries with unsafe names: %s"
+msgstr "Пропущены записи удалённого каталога с небезопасными именами: %s"
+
+#: lib/PACFileTransferUI.pm:340
+#, perl-format
 msgid "Unrecognized transfer message: %s"
 msgstr "Нераспознанное сообщение передачи: %s"
 
-#: lib/PACFileTransferUI.pm:490
+#: lib/PACFileTransferUI.pm:491
 msgid "File transfer is not available for proxy connections"
 msgstr "Передача файлов недоступна для подключений через прокси"
 
-#: lib/PACFileTransferUI.pm:492
+#: lib/PACFileTransferUI.pm:493
 msgid "File transfer is not available when the authentication type is manual"
 msgstr "Передача файлов недоступна при ручной аутентификации"
 
-#: lib/PACFileTransferUI.pm:549 lib/PACFileTransferUI.pm:965
+#: lib/PACFileTransferUI.pm:550 lib/PACFileTransferUI.pm:966
 #, perl-format
 msgid "Internal error: %s"
 msgstr "Внутренняя ошибка: %s"
 
-#: lib/PACFileTransferUI.pm:572 lib/PACFileTransferUI.pm:1017
-#: lib/PACFileTransferUI.pm:1072
+#: lib/PACFileTransferUI.pm:573 lib/PACFileTransferUI.pm:1018
+#: lib/PACFileTransferUI.pm:1073
 msgid "Failed"
 msgstr "Ошибка"
 
-#: lib/PACFileTransferUI.pm:588
+#: lib/PACFileTransferUI.pm:589
 #, perl-format
 msgid "Connection: %s %s"
 msgstr "Подключение: %s %s"
 
-#: lib/PACFileTransferUI.pm:627
+#: lib/PACFileTransferUI.pm:628
 #, perl-format
 msgid "File transfer - %s"
 msgstr "Передача файлов — %s"
 
-#: lib/PACFileTransferUI.pm:656
+#: lib/PACFileTransferUI.pm:657
 msgid "Local"
 msgstr "Локально"
 
-#: lib/PACFileTransferUI.pm:657
+#: lib/PACFileTransferUI.pm:658
 msgid "Remote"
 msgstr "Удалённо"
 
-#: lib/PACFileTransferUI.pm:687
+#: lib/PACFileTransferUI.pm:688
 msgid "Upload"
 msgstr "Загрузить"
 
-#: lib/PACFileTransferUI.pm:689
+#: lib/PACFileTransferUI.pm:690
 msgid "Upload the selected local items to the current remote directory"
 msgstr "Загрузить выбранные локальные объекты в текущий удалённый каталог"
 
-#: lib/PACFileTransferUI.pm:696
+#: lib/PACFileTransferUI.pm:697
 msgid "Download"
 msgstr "Скачать"
 
-#: lib/PACFileTransferUI.pm:698 lib/PACFileTransferUI.pm:1502
+#: lib/PACFileTransferUI.pm:699 lib/PACFileTransferUI.pm:1503
 msgid "Download the selected remote folder(s) to the current local directory"
 msgstr "Скачать выбранные удалённые папки в текущий локальный каталог"
 
-#: lib/PACFileTransferUI.pm:702
+#: lib/PACFileTransferUI.pm:703
 msgid "Overwrite existing files"
 msgstr "Перезаписывать существующие файлы"
 
-#: lib/PACFileTransferUI.pm:705
+#: lib/PACFileTransferUI.pm:706
 msgid "When unchecked, files that already exist on the destination are skipped"
 msgstr ""
 "Если снять флажок, существующие в месте назначения файлы будут пропущены"
 
-#: lib/PACFileTransferUI.pm:719 lib/PACImportWizard.pm:138 lib/PACMain.pm:4124
+#: lib/PACFileTransferUI.pm:720 lib/PACImportWizard.pm:138 lib/PACMain.pm:4124
 msgid "Close"
 msgstr "Закрыть"
 
-#: lib/PACFileTransferUI.pm:724 lib/PACFileTransferUI.pm:999
+#: lib/PACFileTransferUI.pm:725 lib/PACFileTransferUI.pm:1000
 msgid "Not connected"
 msgstr "Не подключено"
 
-#: lib/PACFileTransferUI.pm:739
+#: lib/PACFileTransferUI.pm:740
 msgid "Log"
 msgstr "Журнал"
 
-#: lib/PACFileTransferUI.pm:784
+#: lib/PACFileTransferUI.pm:785
 msgid "Parent directory"
 msgstr "Родительский каталог"
 
-#: lib/PACFileTransferUI.pm:832
+#: lib/PACFileTransferUI.pm:833
 msgid "Empty directory"
 msgstr "Пустой каталог"
 
-#: lib/PACFileTransferUI.pm:1004
+#: lib/PACFileTransferUI.pm:1005
 #, perl-format
 msgid "Connecting to %s..."
 msgstr "Подключение к %s..."
 
-#: lib/PACFileTransferUI.pm:1008
+#: lib/PACFileTransferUI.pm:1009
 #, perl-format
 msgid "Connected to %s"
 msgstr "Подключено к %s"
 
-#: lib/PACFileTransferUI.pm:1009 lib/PACFileTransferUI.pm:1014
-#: lib/PACFileTransferUI.pm:1066 lib/PACFileTransferUI.pm:1080
+#: lib/PACFileTransferUI.pm:1010 lib/PACFileTransferUI.pm:1015
+#: lib/PACFileTransferUI.pm:1067 lib/PACFileTransferUI.pm:1081
 msgid "Ready"
 msgstr "Готово"
 
-#: lib/PACFileTransferUI.pm:1011
+#: lib/PACFileTransferUI.pm:1012
 msgid "Transferring..."
 msgstr "Передача..."
 
-#: lib/PACFileTransferUI.pm:1019 lib/PACFileTransferUI.pm:1132
+#: lib/PACFileTransferUI.pm:1020 lib/PACFileTransferUI.pm:1133
 msgid "Cancelled"
 msgstr "Отменено"
 
-#: lib/PACFileTransferUI.pm:1035
+#: lib/PACFileTransferUI.pm:1036
 #, perl-format
 msgid "Upload started: %s -> %s"
 msgstr "Загрузка начата: %s -> %s"
 
-#: lib/PACFileTransferUI.pm:1038
+#: lib/PACFileTransferUI.pm:1039
 #, perl-format
 msgid "Download started: %s -> %s"
 msgstr "Скачивание начато: %s -> %s"
 
-#: lib/PACFileTransferUI.pm:1042
+#: lib/PACFileTransferUI.pm:1043
 msgid "Starting..."
 msgstr "Запуск..."
 
-#: lib/PACFileTransferUI.pm:1048
+#: lib/PACFileTransferUI.pm:1049
 #, perl-format
 msgid "%d of %d: %s (%s)"
 msgstr "%d из %d: %s (%s)"
 
-#: lib/PACFileTransferUI.pm:1055 lib/PACFileTransferUI.pm:1059
+#: lib/PACFileTransferUI.pm:1056 lib/PACFileTransferUI.pm:1060
 #, perl-format
 msgid "Transferred %d of %d file(s), skipped %d"
 msgstr "Передано %d из %d файлов, пропущено %d"
 
-#: lib/PACFileTransferUI.pm:1072
+#: lib/PACFileTransferUI.pm:1073
 #, perl-format
 msgid "%s: %s"
 msgstr "%s: %s"
 
-#: lib/PACFileTransferUI.pm:1129
+#: lib/PACFileTransferUI.pm:1130
 msgid "Transfer cancelled"
 msgstr "Передача отменена"
 
-#: lib/PACFileTransferUI.pm:1137
+#: lib/PACFileTransferUI.pm:1138
 #, perl-format
 msgid "%d queued request(s) dropped"
 msgstr "Отброшено %d запросов из очереди"
 
-#: lib/PACFileTransferUI.pm:1163 lib/PACFileTransferUI.pm:1165
+#: lib/PACFileTransferUI.pm:1164 lib/PACFileTransferUI.pm:1166
 #, perl-format
 msgid "Directory not found: %s"
 msgstr "Каталог не найден: %s"
 
-#: lib/PACFileTransferUI.pm:1169 lib/PACFileTransferUI.pm:1171
+#: lib/PACFileTransferUI.pm:1170 lib/PACFileTransferUI.pm:1172
 #, perl-format
 msgid "Could not read remote directory %s: %s"
 msgstr "Не удалось прочитать удалённый каталог %s: %s"
 
-#: lib/PACFileTransferUI.pm:1182
+#: lib/PACFileTransferUI.pm:1183
 msgid "Connection failed"
 msgstr "Ошибка подключения"
 
-#: lib/PACFileTransferUI.pm:1327
+#: lib/PACFileTransferUI.pm:1328
 msgid "not found"
 msgstr "не найден"
 
-#: lib/PACFileTransferUI.pm:1328
+#: lib/PACFileTransferUI.pm:1329
 msgid "not a directory"
 msgstr "не является каталогом"
 
-#: lib/PACFileTransferUI.pm:1329
+#: lib/PACFileTransferUI.pm:1330
 msgid "permission denied"
 msgstr "доступ запрещён"
 
-#: lib/PACFileTransferUI.pm:1330
+#: lib/PACFileTransferUI.pm:1331
 msgid "invalid path"
 msgstr "недопустимый путь"
 
-#: lib/PACFileTransferUI.pm:1374 lib/PACFileTransferUI.pm:1394
+#: lib/PACFileTransferUI.pm:1375 lib/PACFileTransferUI.pm:1395
 #, perl-format
 msgid "Could not read the local directory %s: %s"
 msgstr "Не удалось прочитать локальный каталог %s: %s"
 
-#: lib/PACFileTransferUI.pm:1501
+#: lib/PACFileTransferUI.pm:1502
 msgid ""
 "Only folders can be downloaded: select the folder that contains the file"
 msgstr "Скачивать можно только папки: выберите папку, содержащую файл"
 
-#: lib/PACFileTransferUI.pm:1554
+#: lib/PACFileTransferUI.pm:1555
 msgid "A transfer is in progress. Cancel it and close the window?"
 msgstr "Выполняется передача. Отменить её и закрыть окно?"
 
-#: lib/PACFileTransferUI.pm:1562
+#: lib/PACFileTransferUI.pm:1563
 msgid "A directory listing is in progress. Close the window anyway?"
 msgstr "Выполняется получение списка каталога. Всё равно закрыть окно?"
 

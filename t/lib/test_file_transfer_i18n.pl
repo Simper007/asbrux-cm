@@ -1,8 +1,8 @@
 #!/usr/bin/perl
 #
 # Catalog regression tests for the F4 file-transfer window translations:
-#   - the 100 user-visible msgids of the two-panel SFTP file-transfer
-#     window (the 95 unique _t() literals of PACFileTransferUI.pm plus
+#   - the 101 user-visible msgids of the two-panel SFTP file-transfer
+#     window (the 96 unique _t() literals of PACFileTransferUI.pm plus
 #     the 5 PACMain menu/tooltip/dialog msgids) must stay byte-identical
 #     between the code and the catalogs (po/asbru-cm.pot, po/ru.po,
 #     po/it.po): gettext matches msgids exactly, so any drift silently
@@ -138,8 +138,8 @@ my @lits = $ui =~ /_t\('([^']*)'\)/g;
 my %seen;
 $seen{$_}++ for @lits;
 my @ui_msgids = sort keys %seen;
-is(scalar @ui_msgids, 95,
-   'PACFileTransferUI.pm carries 95 unique _t() msgids');
+is(scalar @ui_msgids, 96,
+   'PACFileTransferUI.pm carries 96 unique _t() msgids');
 
 # No dynamic _t() call in the UI module: xgettext cannot see a variable
 # argument, so one would silently escape the catalogs.  Full-line
@@ -174,7 +174,7 @@ for my $msgid (@pacmain_msgids) {
 
 my %all = map { $_ => 1 } (@ui_msgids, @pacmain_msgids);
 my @MSGIDS = sort keys %all;
-is(scalar @MSGIDS, 100, '100 unique F4 msgids under test (95 UI + 5 PACMain)');
+is(scalar @MSGIDS, 101, '101 unique F4 msgids under test (96 UI + 5 PACMain)');
 
 ###################################################################
 # 2. Every catalog carries each msgid exactly once

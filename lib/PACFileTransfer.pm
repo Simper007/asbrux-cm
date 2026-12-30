@@ -360,8 +360,12 @@ C<type> is C<'dir'>, C<'file'>, C<'symlink'> or C<'special'>; C<size> is
 the byte count or undef.  C<.> and C<..> are dropped.
 
 =item * C<warnings> - coded C<{ code, args }> entries: C<'malformed_line'>
-for entry-looking lines that do not parse.  Known noise (echoed commands,
-C<sftp> prompts, C<Listing>/C<total> headers) is dropped silently.
+for entry-looking lines that do not parse, and one C<'unsafe_names_skipped'>
+(args: the number of entries refused) for names carrying C</>, C<\> or control
+characters (the one-path-component guard; a Windows host can emit several
+such lines, e.g. C</C:>, so they are counted, not warned per line).  Known
+noise (echoed commands, C<sftp> prompts, C<Listing>/C<total> headers) is
+dropped silently.
 
 =back
 
@@ -374,6 +378,7 @@ sub parse_ls_long {
     my ($text) = @_;
     my @entries;
     my @warnings;
+    my $unsafe_names = 0;
 
     return { ok => 1, entries => \@entries, warnings => \@warnings }
         if !defined $text;
@@ -401,8 +406,12 @@ sub parse_ls_long {
             # name means the line is not a plain entry (path traversal, a
             # broken server, ...).  Refuse it instead of planning operations
             # that could escape the selected base directory.
+            # B12: count the refusals instead of warning per line - a Windows
+            # host can emit several such entries (e.g. '/C:') and the per-line
+            # spam buried the listing; one aggregated warning rides after the
+            # loop instead.
             if (index($name, '/') >= 0 || index($name, '\\') >= 0 || $name =~ $RE_CTRL) {
-                push @warnings, { code => 'malformed_line', args => [$line] };
+                $unsafe_names++;
                 next;
             }
             my $type_ch = substr($mode, 0, 1);
@@ -419,6 +428,10 @@ sub parse_ls_long {
             push @warnings, { code => 'malformed_line', args => [$line] };
         }
     }
+
+    # B12: one aggregated warning for the refused unsafe names (see above).
+    push @warnings, { code => 'unsafe_names_skipped', args => [$unsafe_names] }
+        if $unsafe_names;
 
     return { ok => 1, entries => \@entries, warnings => \@warnings };
 }

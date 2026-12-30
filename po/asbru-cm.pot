@@ -412,7 +412,7 @@ msgstr ""
 msgid "%s (v.%s) Choose file to Export configuration as '%s'"
 msgstr ""
 
-#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:712 lib/PACImportWizard.pm:134
+#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:713 lib/PACImportWizard.pm:134
 #: lib/PACImportWizard.pm:395 lib/PACKeePass.pm:415 lib/PACMain.pm:6260
 #: lib/PACMain.pm:6389 lib/PACMain.pm:6524 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
@@ -548,7 +548,7 @@ msgstr ""
 msgid "Theme '%s' not found."
 msgstr ""
 
-#: lib/PACConfig.pm:1586 lib/PACFileTransferUI.pm:790
+#: lib/PACConfig.pm:1586 lib/PACFileTransferUI.pm:791
 msgid "Refresh"
 msgstr ""
 
@@ -743,7 +743,7 @@ msgstr ""
 msgid "Remote directory does not exist: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:304 lib/PACFileTransferUI.pm:1100
+#: lib/PACFileTransferUI.pm:304 lib/PACFileTransferUI.pm:1101
 #, perl-format
 msgid "Invalid remote path: %s"
 msgstr ""
@@ -794,8 +794,8 @@ msgstr ""
 msgid "Could not read the directory: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1174
-#: lib/PACFileTransferUI.pm:1176
+#: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1175
+#: lib/PACFileTransferUI.pm:1177
 msgid "Listing cancelled"
 msgstr ""
 
@@ -907,195 +907,200 @@ msgstr ""
 
 #: lib/PACFileTransferUI.pm:339
 #, perl-format
+msgid "Skipped remote entries with unsafe names: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:340
+#, perl-format
 msgid "Unrecognized transfer message: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:490
+#: lib/PACFileTransferUI.pm:491
 msgid "File transfer is not available for proxy connections"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:492
+#: lib/PACFileTransferUI.pm:493
 msgid "File transfer is not available when the authentication type is manual"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:549 lib/PACFileTransferUI.pm:965
+#: lib/PACFileTransferUI.pm:550 lib/PACFileTransferUI.pm:966
 #, perl-format
 msgid "Internal error: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:572 lib/PACFileTransferUI.pm:1017
-#: lib/PACFileTransferUI.pm:1072
+#: lib/PACFileTransferUI.pm:573 lib/PACFileTransferUI.pm:1018
+#: lib/PACFileTransferUI.pm:1073
 msgid "Failed"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:588
+#: lib/PACFileTransferUI.pm:589
 #, perl-format
 msgid "Connection: %s %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:627
+#: lib/PACFileTransferUI.pm:628
 #, perl-format
 msgid "File transfer - %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:656
+#: lib/PACFileTransferUI.pm:657
 msgid "Local"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:657
+#: lib/PACFileTransferUI.pm:658
 msgid "Remote"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:687
+#: lib/PACFileTransferUI.pm:688
 msgid "Upload"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:689
+#: lib/PACFileTransferUI.pm:690
 msgid "Upload the selected local items to the current remote directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:696
+#: lib/PACFileTransferUI.pm:697
 msgid "Download"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:698 lib/PACFileTransferUI.pm:1502
+#: lib/PACFileTransferUI.pm:699 lib/PACFileTransferUI.pm:1503
 msgid "Download the selected remote folder(s) to the current local directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:702
+#: lib/PACFileTransferUI.pm:703
 msgid "Overwrite existing files"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:705
+#: lib/PACFileTransferUI.pm:706
 msgid "When unchecked, files that already exist on the destination are skipped"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:719 lib/PACImportWizard.pm:138 lib/PACMain.pm:4124
+#: lib/PACFileTransferUI.pm:720 lib/PACImportWizard.pm:138 lib/PACMain.pm:4124
 msgid "Close"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:724 lib/PACFileTransferUI.pm:999
+#: lib/PACFileTransferUI.pm:725 lib/PACFileTransferUI.pm:1000
 msgid "Not connected"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:739
+#: lib/PACFileTransferUI.pm:740
 msgid "Log"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:784
+#: lib/PACFileTransferUI.pm:785
 msgid "Parent directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:832
+#: lib/PACFileTransferUI.pm:833
 msgid "Empty directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1004
+#: lib/PACFileTransferUI.pm:1005
 #, perl-format
 msgid "Connecting to %s..."
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1008
+#: lib/PACFileTransferUI.pm:1009
 #, perl-format
 msgid "Connected to %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1009 lib/PACFileTransferUI.pm:1014
-#: lib/PACFileTransferUI.pm:1066 lib/PACFileTransferUI.pm:1080
+#: lib/PACFileTransferUI.pm:1010 lib/PACFileTransferUI.pm:1015
+#: lib/PACFileTransferUI.pm:1067 lib/PACFileTransferUI.pm:1081
 msgid "Ready"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1011
+#: lib/PACFileTransferUI.pm:1012
 msgid "Transferring..."
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1019 lib/PACFileTransferUI.pm:1132
+#: lib/PACFileTransferUI.pm:1020 lib/PACFileTransferUI.pm:1133
 msgid "Cancelled"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1035
+#: lib/PACFileTransferUI.pm:1036
 #, perl-format
 msgid "Upload started: %s -> %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1038
+#: lib/PACFileTransferUI.pm:1039
 #, perl-format
 msgid "Download started: %s -> %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1042
+#: lib/PACFileTransferUI.pm:1043
 msgid "Starting..."
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1048
+#: lib/PACFileTransferUI.pm:1049
 #, perl-format
 msgid "%d of %d: %s (%s)"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1055 lib/PACFileTransferUI.pm:1059
+#: lib/PACFileTransferUI.pm:1056 lib/PACFileTransferUI.pm:1060
 #, perl-format
 msgid "Transferred %d of %d file(s), skipped %d"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1072
+#: lib/PACFileTransferUI.pm:1073
 #, perl-format
 msgid "%s: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1129
+#: lib/PACFileTransferUI.pm:1130
 msgid "Transfer cancelled"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1137
+#: lib/PACFileTransferUI.pm:1138
 #, perl-format
 msgid "%d queued request(s) dropped"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1163 lib/PACFileTransferUI.pm:1165
+#: lib/PACFileTransferUI.pm:1164 lib/PACFileTransferUI.pm:1166
 #, perl-format
 msgid "Directory not found: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1169 lib/PACFileTransferUI.pm:1171
+#: lib/PACFileTransferUI.pm:1170 lib/PACFileTransferUI.pm:1172
 #, perl-format
 msgid "Could not read remote directory %s: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1182
+#: lib/PACFileTransferUI.pm:1183
 msgid "Connection failed"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1327
+#: lib/PACFileTransferUI.pm:1328
 msgid "not found"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1328
+#: lib/PACFileTransferUI.pm:1329
 msgid "not a directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1329
+#: lib/PACFileTransferUI.pm:1330
 msgid "permission denied"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1330
+#: lib/PACFileTransferUI.pm:1331
 msgid "invalid path"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1374 lib/PACFileTransferUI.pm:1394
+#: lib/PACFileTransferUI.pm:1375 lib/PACFileTransferUI.pm:1395
 #, perl-format
 msgid "Could not read the local directory %s: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1501
+#: lib/PACFileTransferUI.pm:1502
 msgid ""
 "Only folders can be downloaded: select the folder that contains the file"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1554
+#: lib/PACFileTransferUI.pm:1555
 msgid "A transfer is in progress. Cancel it and close the window?"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1562
+#: lib/PACFileTransferUI.pm:1563
 msgid "A directory listing is in progress. Close the window anyway?"
 msgstr ""
 
