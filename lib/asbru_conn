@@ -2011,9 +2011,13 @@ if (($METHOD eq 'rdesktop' || $METHOD =~ /freerdp/) && $is_wayland) {
     }
 }
 
-# Preflight: if any placeholder remains, log a clear diagnostic and stop
-if ($do_connection_cmd =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/ || $do_connection_cmd =~ /<<(?:proxy|jump)_(?:host|port|user|pass)>>/) {
-    my $diag = $do_connection_cmd; $diag =~ s/\R/ /g;
+# Preflight: if any placeholder remains, log a clear diagnostic and stop.
+# P1: probe the ORIGINAL command text too - on the cmd-file path
+# $do_connection_cmd is just sh "$CMD_FILE", so a placeholder that survived
+# substitution inside the written file would slip past a scan of it alone.
+my $preflight_probe = join("\n", $connection_cmd, $do_connection_cmd);
+if ($preflight_probe =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/ || $preflight_probe =~ /<<(?:proxy|jump)_(?:host|port|user|pass)>>/) {
+    my $diag = $connection_cmd; $diag =~ s/\R/ /g;
     PACLogger::log_error("Unresolved placeholders in command, aborting: " . _mask_proxy_secrets($diag));
     ctrl("CLOSE:Unresolved placeholders remain in command. Check Global/Local variables and templates.");
     _hardClose($EXP, $UUID);
