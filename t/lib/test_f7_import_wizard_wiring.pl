@@ -6,6 +6,10 @@
 #     OQ-3 error on mismatch with NO auto-switch, OQ-4 YAML ends at the
 #     summary page, OQ-7 Remmina folder-only chooser, B3 case-aware filters)
 #     and its side of the _doImport result contract;
+#   - B9 guards: response ids are integer constants (string nicks collapse to
+#     0 on XS / fail marshalling on GI), the run loop and the chooser compare
+#     numerically, action buttons are default-capable (no grab_default
+#     CRITICAL), no string id reaches add_action_widget/set_default_response;
 #   - PACConfig::_importWizard is a thin entry: target validation + wizard
 #     construction; _doImport returns a result hash and shows no dialog;
 #   - PACMain: ONE 'Import connections...' tree menu item (owner decision
@@ -126,8 +130,10 @@ like($wizard_src, qr/\$self->\{'format'\} eq 'putty_reg' && \(\$summary->\{'secr
     'the opt-in checkbox appears for PuTTY only when passwords were dropped');
 
 # --- PACImportWizard: review-fix guards (navigation state machine) -------------
-like($run, qr/\$resp eq 'close'/,
-    'the page-3 Close button ends the run loop (review critical: dialog re-showed on Close)');
+like($run, qr/\$resp <= 0/,
+    'every GTK-generated response ends the run loop (review critical: dialog re-showed on Close; B9: the terminal condition is numeric)');
+unlike($wizard_src, qr/\$resp eq '/,
+    'B9: response comparisons are numeric, never string nicks');
 like($run, qr/if \(!\$self->_sourceReady\(\)\)/,
     'the import branch refuses an unsourced state (review major: Import with path=undef)');
 like($run, qr/\$self->_syncButtons\(\);\s*\n\s*next;/,
@@ -136,8 +142,8 @@ like($wizard_src, qr/set_show_tabs\(0\)/,
     'the notebook tab strip is hidden - the page flow is linear (review major: tab-click bypass)');
 my $sync = extract_sub($wizard_src, '_syncButtons');
 ok(defined $sync, '_syncButtons body extracted');
-like($sync, qr/\$default = \$self->_sourceReady\(\) \? 'next' : 'noop'/,
-    'page 1 without a ready source defaults to a response no button carries - Enter is a no-op (review minors)');
+like($sync, qr/\$default = \$self->_sourceReady\(\) \? RESP_NEXT : RESP_NOOP/,
+    'page 1 without a ready source defaults to RESP_NOOP - a response no button carries, so Enter is a no-op (review minors; B9)');
 my $fmt_page = extract_sub($wizard_src, '_buildFormatPage');
 ok(defined $fmt_page, '_buildFormatPage body extracted');
 like($fmt_page, qr/\$self->_syncButtons\(\);/,
@@ -148,6 +154,129 @@ my $prepare = extract_sub($wizard_src, '_prepareSummary');
 ok(defined $prepare, '_prepareSummary body extracted');
 like($prepare, qr/\$plan->\{'class'\} \/\/ classify_asbru_export/,
     'the YAML summary reuses the plan classification instead of re-classifying (review minor)');
+
+# --- PACImportWizard: B9 integer response-ids ----------------------------------
+# B9: string response nicks ('next', 'back', ...) are unknown to Gtk3 - XS
+# coerces them to 0 ("Argument ... isn't numeric"), GI fails marshalling - so
+# all buttons shared response 0 and the wizard never advanced.  Pin the
+# integer scheme: positive wizard actions, numeric comparisons, default-capable
+# buttons, no string ids left anywhere in the wiring.
+like($wizard_src, qr/use constant \{/, 'B9: response ids are named constants');
+my ($const_block) = $wizard_src =~ /(use constant \{.*?\};)/s;
+ok(defined $const_block, 'B9: the constant block was extracted');
+my %resp_vals;
+for my $name (qw(RESP_BACK RESP_NEXT RESP_IMPORT RESP_NOOP)) {
+    if (defined $const_block && $const_block =~ /\b$name\s*=>\s*(\d+)\s*,/) {
+        $resp_vals{$name} = $1;
+        ok($1 >= 1, "B9: $name is a positive integer (never 0, never a GTK id)");
+    } else {
+        fail("B9: $name is a positive integer (never 0, never a GTK id)");
+    }
+}
+is(scalar keys %resp_vals, 4, 'B9: all four wizard action constants are defined');
+my %seen;
+is(scalar(grep { !$seen{$_}++ } values %resp_vals), 4,
+    'B9: the wizard action ids are unique');
+for my $pair ([RESP_GTK_DELETE_EVENT => -4], [RESP_GTK_ACCEPT => -3],
+              [RESP_GTK_CANCEL => -6], [RESP_GTK_CLOSE => -7]) {
+    my ($cname, $cval) = @$pair;
+    like($const_block // '', qr/\b$cname\s*=>\s*\Q$cval\E\b/,
+        "B9: $cname keeps its GtkResponseType value ($cval)");
+}
+my $action = extract_sub($wizard_src, '_actionButton');
+ok(defined $action, '_actionButton body extracted');
+like($action // '', qr/set_can_default\(1\)/,
+    'B9: action buttons are default-capable (kills the grab_default CRITICAL)');
+like($action // '', qr/set_receives_default\(1\)/,
+    'B9: action buttons receive default');
+like($action // '', qr/add_action_widget\(\$btn, \$id\)/,
+    'B9: the numeric id is passed through unchanged');
+like($run, qr/_actionButton\(\$dlg, RESP_GTK_CANCEL,/, 'B9: Cancel carries RESP_GTK_CANCEL');
+like($run, qr/_actionButton\(\$dlg, RESP_BACK,/,       'B9: Back carries RESP_BACK');
+like($run, qr/_actionButton\(\$dlg, RESP_NEXT,/,       'B9: Next carries RESP_NEXT');
+like($run, qr/_actionButton\(\$dlg, RESP_IMPORT,/,     'B9: Import carries RESP_IMPORT');
+like($run, qr/_actionButton\(\$dlg, RESP_GTK_CLOSE,/,  'B9: Close carries RESP_GTK_CLOSE');
+like($sync, qr/\$default = RESP_GTK_CLOSE/, 'B9: page 3 defaults to Close');
+like($sync, qr/\$default = RESP_IMPORT/,   'B9: page 2 defaults to Import');
+like($sync, qr/set_default_response\(\$default\)/,
+    'B9: the default response is still set per page');
+unlike($sync, qr/\$default = ['"]/, 'B9: no string default response remains');
+unlike($sync, qr/my \$default = ['"]/, 'B9: no string default initializer remains');
+like($wizard_src, qr/sub _respId/, 'B9: run() responses are normalized by _respId');
+like($wizard_src, qr/'delete-event'\s*=>\s*RESP_GTK_DELETE_EVENT/,
+    'B9: the delete-event nick maps to its integer id');
+like($wizard_src, qr/return int\(\$raw\) if \$raw =~/,
+    'B9: _respId passes integer ids through untouched');
+like($wizard_src, qr/\\A-\?\[0-9\]\+\\z/,
+    'B9: the integer check is a strict full-string digit pattern (no Unicode \\d)');
+like($run, qr/_respId\(\$dlg->run\(\)\)/, 'B9: the run loop normalizes the raw response');
+like($run, qr/\$resp == RESP_BACK/,   'B9: Back compares numerically');
+like($run, qr/\$resp == RESP_NEXT/,   'B9: Next compares numerically');
+like($run, qr/\$resp == RESP_IMPORT/, 'B9: Import compares numerically');
+unlike($choose, qr/GTK_RESPONSE_ACCEPT['"]|GTK_RESPONSE_CANCEL['"]/,
+    'B9: the chooser no longer passes string response ids');
+unlike($choose, qr/\$out eq 'accept'/, 'B9: the chooser compares numerically');
+like($choose, qr/_respId\(\$chooser->run\(\)\)/, 'B9: the chooser normalizes its response');
+like($choose, qr/RESP_GTK_ACCEPT/, 'B9: the chooser accept path uses the integer id');
+unlike($wizard_src, qr/(?:add_action_widget|set_default_response)\([^)]*['"]/,
+    'B9: recurrence guard - no string literal inside the action/default wiring');
+
+# B9 (review minor): _respId is pure Perl - run it for real instead of only
+# eyeballing the source.  Lift the constants, the nick table and the sub into
+# a throw-away package and put the whole input table through it: integers and
+# numeric strings pass through, known GTK nicks map to their enum id, and
+# everything else (undef, the old B9 string nicks, junk like '1.5' or '+1')
+# normalizes to undef, which the run loop treats as terminal.
+my $respid_body = extract_sub($wizard_src, '_respId');
+ok(defined $respid_body, 'B9: _respId body extracted for the behavioural test');
+my ($nick_block) = $wizard_src =~ /(my %NICK_TO_RESP = \(.*?\);)/s;
+ok(defined $nick_block, 'B9: the nick table was extracted');
+like($nick_block // '', qr/'accept'\s*=>\s*RESP_GTK_ACCEPT\b/,
+    'B9: the accept nick maps to RESP_GTK_ACCEPT (a typo would silently break the chooser)');
+like($respid_body // '', qr/return undef unless defined \$raw/,
+    'B9: _respId normalizes undef to undef');
+like($respid_body // '', qr/return undef;\s*\z/,
+    'B9: _respId ends in the undef fallback for unknown inputs');
+my $sandbox = "package B9_RespId_Sandbox;\nuse strict;\nuse warnings;\n"
+            . ($const_block // '') . "\n" . ($nick_block // '') . "\n"
+            . 'sub _respId {' . ($respid_body // '') . "\n}\n1;\n";
+my $sandbox_ok = eval $sandbox;
+ok($sandbox_ok, 'B9: the _respId sandbox compiles') or diag($@);
+SKIP: {
+    skip 'sandbox did not compile', 22 unless $sandbox_ok;
+    my @cases = (
+        [undef,          'undef'],
+        [0,              '0'],
+        [1,              '1'],
+        [2,              '2'],
+        [3,              '3'],
+        [4,              '4'],
+        [-7,             '-7'],
+        ['-7',           '-7'],
+        ['close',        '-7'],
+        ['cancel',       '-6'],
+        ['accept',       '-3'],
+        ['delete-event', '-4'],
+        ['none',         '-1'],
+        ['next',         'undef'],   # the old B9 string nicks must not pass through
+        ['back',         'undef'],
+        ['import',       'undef'],
+        ['noop',         'undef'],
+        ['1.5',          'undef'],
+        ['+1',           'undef'],
+        [' 2 ',          'undef'],
+        ["2\n",          'undef'],
+        ['',             'undef'],
+    );
+    for my $case (@cases) {
+        my ($in, $want) = @$case;
+        my $got = B9_RespId_Sandbox::_respId($in);
+        my $in_label   = defined $in   ? "'$in'" : 'undef';
+        my $want_label = defined $want ? $want   : 'undef';
+        my $got_label  = defined $got  ? $got    : 'undef';
+        is($got_label, $want_label, "B9: _respId($in_label) => $want_label");
+    }
+}
 
 # --- PACImportWizard: summary pages consume the commit-1 contracts -------------
 like($wizard_src, qr/classify_asbru_export\(\$path\)/, 'the YAML summary uses classify_asbru_export');

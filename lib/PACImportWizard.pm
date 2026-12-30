@@ -54,6 +54,11 @@ package PACImportWizard;
 #
 # Secrets policy is unchanged from F6: secrets are never imported by default,
 # the checkbox is the only opt-in, secret values are never logged.
+#
+# B9 (2026-12-30): every dialog response id is an INTEGER constant (RESP_*
+# below).  Gtk3 does not know the old string nicks 'back'/'next'/'import'/
+# 'noop': they collapsed to 0 (XS) or failed marshalling (GI), all buttons
+# shared response 0 and the wizard never left the first page.
 ###############################################################################
 
 use strict;
@@ -73,6 +78,64 @@ my %FORMAT_SHORT = (
     'superputty_xml' => 'SuperPutty',
     'remmina_ini'    => 'Remmina',
 );
+
+# B9: dialog response ids must be INTEGERS.  The GTK values are the
+# GtkResponseType enum as the GI typelib of libgtk3-perl 0.038 defines it
+# (that binding does NOT export Gtk3::Dialog::RESPONSE_* as Perl constants,
+# hence the literals here; the XS bindings agree on the ids that matter:
+# delete-event=-4, cancel=-6, close=-7).  Wizard actions stay positive and
+# unique: 0/negative responses are only ever GTK-generated (or XS-coerced
+# garbage from an unknown string nick), so the run loop can treat anything
+# <= 0 as terminal without ever colliding with a button.
+use constant {
+    RESP_GTK_NONE         => -1,
+    RESP_GTK_REJECT       => -2,
+    RESP_GTK_ACCEPT       => -3,
+    RESP_GTK_DELETE_EVENT => -4,
+    RESP_GTK_OK           => -5,
+    RESP_GTK_CANCEL       => -6,
+    RESP_GTK_CLOSE        => -7,
+    RESP_GTK_YES          => -8,
+    RESP_GTK_NO           => -9,
+    RESP_GTK_APPLY        => -10,
+    RESP_GTK_HELP         => -11,
+    RESP_BACK             => 1,     # wizard actions: positive, unique, never 0
+    RESP_NEXT             => 2,
+    RESP_IMPORT           => 3,
+    RESP_NOOP             => 4,     # page-1 default w/o source: NO button carries it
+};
+
+# B9: run() hands back INTEGER ids (XS always; GI for ids outside the enum,
+# e.g. the wizard's 1-4) or GTK nick STRINGS for enum ids (GI: 'cancel',
+# 'close', 'delete-event', ...).  Normalize to one integer; undef means "not
+# an action" - the callers treat it as terminal, so an unknown string can
+# never loop the wizard or fake a button press.  Lives next to the constants
+# (review minor) so every response id stays in one place and no caller can
+# ever see an empty %NICK_TO_RESP at module-load time.
+my %NICK_TO_RESP = (
+    'none'         => RESP_GTK_NONE,
+    'reject'       => RESP_GTK_REJECT,
+    'accept'       => RESP_GTK_ACCEPT,
+    'delete-event' => RESP_GTK_DELETE_EVENT,
+    'ok'           => RESP_GTK_OK,
+    'cancel'       => RESP_GTK_CANCEL,
+    'close'        => RESP_GTK_CLOSE,
+    'yes'          => RESP_GTK_YES,
+    'no'           => RESP_GTK_NO,
+    'apply'        => RESP_GTK_APPLY,
+    'help'         => RESP_GTK_HELP,
+);
+
+sub _respId {
+    my ($raw) = @_;
+    return undef unless defined $raw;
+    # [0-9], not \d: under Unicode semantics \d could match a non-ASCII digit,
+    # int() would then warn "isn't numeric" and return 0 (harmless - 0 is
+    # terminal - but noisy).  GTK never returns such values anyway.
+    return int($raw) if $raw =~ /\A-?[0-9]+\z/;    # integer or numeric string
+    return $NICK_TO_RESP{$raw} if exists $NICK_TO_RESP{$raw};
+    return undef;
+}
 
 ###############################################################################
 # Construction
@@ -131,11 +194,12 @@ sub run {
     $notebook->append_page($self->{'result_box'}, Gtk3::Label->new(_t('Result')));
 
     # Action buttons: all added once, shown/hidden per page by _syncButtons().
-    $self->{'btn_cancel'} = $self->_actionButton($dlg, 'cancel', _t('Cancel'));
-    $self->{'btn_back'}   = $self->_actionButton($dlg, 'back',   _t('Back'));
-    $self->{'btn_next'}   = $self->_actionButton($dlg, 'next',   _t('Next'));
-    $self->{'btn_import'} = $self->_actionButton($dlg, 'import', _t('Import'));
-    $self->{'btn_close'}  = $self->_actionButton($dlg, 'close',  _t('Close'));
+    # B9: integer response ids only - string nicks collapse to 0 / fail.
+    $self->{'btn_cancel'} = $self->_actionButton($dlg, RESP_GTK_CANCEL, _t('Cancel'));
+    $self->{'btn_back'}   = $self->_actionButton($dlg, RESP_BACK,       _t('Back'));
+    $self->{'btn_next'}   = $self->_actionButton($dlg, RESP_NEXT,       _t('Next'));
+    $self->{'btn_import'} = $self->_actionButton($dlg, RESP_IMPORT,     _t('Import'));
+    $self->{'btn_close'}  = $self->_actionButton($dlg, RESP_GTK_CLOSE,  _t('Close'));
 
     $self->_updateSourceUi();
     $dlg->show_all();
@@ -144,19 +208,21 @@ sub run {
     my $yaml_go = 0;
     my $done    = 0;
     while (!$done) {
-        my $resp = $dlg->run();
-        # 'close' is the page-3 default button; every terminal response ends
-        # the loop (delete-event covers the window manager's X button).
-        if (!defined $resp || $resp eq 'cancel' || $resp eq 'close' || $resp eq 'delete-event') {
+        my $resp = _respId($dlg->run());
+        # B9: terminal condition is numeric.  Everything GTK itself generates
+        # (cancel/close on their pages, delete-event from the window manager's
+        # X button, none), undef (an unknown string) and 0 (XS-coerced garbage)
+        # end the loop; positive ids belong to the action buttons only.
+        if (!defined $resp || $resp <= 0) {
             $done = 1;
             next;
         }
 
         my $page = $self->{'page'};
-        if ($resp eq 'back') {
+        if ($resp == RESP_BACK) {
             $self->{'page'} = $page - 1 if $page > 0;
 
-        } elsif ($resp eq 'next') {
+        } elsif ($resp == RESP_NEXT) {
             if ($page == 0) {
                 $self->{'page'} = 1;
             } elsif ($page == 1) {
@@ -171,7 +237,7 @@ sub run {
                 $self->_rebuildSummaryPage();
             }
 
-        } elsif ($resp eq 'import' && $page == 2) {
+        } elsif ($resp == RESP_IMPORT && $page == 2) {
             # Defensive (review major): never hand an undefined path to
             # __importNodes (legacy chooser fallback) or _doImport.
             if (!$self->_sourceReady()) {
@@ -201,6 +267,12 @@ sub run {
             $self->{'result'} = $res;
             $self->{'page'}   = 3;
             $self->_rebuildResultPage();
+        } else {
+            # B9 (review nit): fail-closed - with the five buttons above no
+            # unknown positive response is reachable, but should a binding
+            # ever invent one, end the loop instead of re-showing the dialog.
+            $done = 1;
+            next;
         }
 
         $notebook->set_current_page($self->{'page'});
@@ -224,6 +296,12 @@ sub _actionButton {
     my ($self, $dlg, $id, $label) = @_;
     my $btn = Gtk3::Button->new();
     $btn->set_label($label);
+    # B9: add_action_widget() does not mark buttons as default-capable;
+    # without this, set_default_response() triggers:
+    # Gtk-CRITICAL: gtk_widget_grab_default: assertion
+    # 'gtk_widget_get_can_default (widget)' failed   (cf. PACUtils::_wConfirm).
+    $btn->set_can_default(1);
+    $btn->set_receives_default(1);
     $dlg->add_action_widget($btn, $id);
     return $btn;
 }
@@ -240,15 +318,16 @@ sub _syncButtons {
     $self->{'btn_import'}->set_visible($page == 2);
     $self->{'btn_close'}->set_visible($page == 3);
 
-    my $default = 'cancel';
-    if    ($page == 3)    { $default = 'close'; }
-    elsif ($page == 2)    { $default = 'import'; }
-    # Page 1 without a ready source: Enter must do NOTHING.  'noop' matches
-    # no action button, so the dialog ends up without a default widget and a
-    # stray Enter is ignored - unlike 'next' (a misleading "not found" from
-    # _prepareSummary) and unlike 'cancel' (that would close the wizard).
-    elsif ($page == 1)    { $default = $self->_sourceReady() ? 'next' : 'noop'; }
-    else                  { $default = 'next'; }   # page 0: pick a format
+    my $default;
+    if    ($page == 3)    { $default = RESP_GTK_CLOSE; }
+    elsif ($page == 2)    { $default = RESP_IMPORT; }
+    # Page 1 without a ready source: Enter must do NOTHING.  RESP_NOOP is
+    # carried by no action button, so the dialog ends up without a default
+    # widget and a stray Enter is ignored - unlike RESP_NEXT (a misleading
+    # "not found" from _prepareSummary) and unlike RESP_GTK_CANCEL (that
+    # would close the wizard).
+    elsif ($page == 1)    { $default = $self->_sourceReady() ? RESP_NEXT : RESP_NOOP; }
+    else                  { $default = RESP_NEXT; }   # page 0: pick a format
     $self->{'dlg'}->set_default_response($default);
 }
 
@@ -391,8 +470,10 @@ sub _chooseSource {
         ($is_folder ? _t('Choose a Remmina folder') : _t('Choose a file to import')),
         $self->{'dlg'},
         ($is_folder ? 'GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER' : 'GTK_FILE_CHOOSER_ACTION_OPEN'),
-        _t('Choose'), 'GTK_RESPONSE_ACCEPT',
-        _t('Cancel'), 'GTK_RESPONSE_CANCEL',
+        # B9: integer response ids here too - the string 'GTK_RESPONSE_*'
+        # nicks are GI-only accidents; XS coerces them to 0 like any other.
+        _t('Choose'), RESP_GTK_ACCEPT,
+        _t('Cancel'), RESP_GTK_CANCEL,
     );
     $chooser->set_current_folder($ENV{'HOME'} // '/tmp');
     if (!$is_folder) {
@@ -404,10 +485,10 @@ sub _chooseSource {
         }
     }
 
-    my $out  = $chooser->run();
+    my $out  = _respId($chooser->run());
     my $path = $chooser->get_filename();
     $chooser->destroy();
-    if ($out eq 'accept' && defined $path && length $path) {
+    if (defined $out && $out == RESP_GTK_ACCEPT && defined $path && length $path) {
         my $plan = plan_import_source($format, $path);
         if (!$plan->{'ok'}) {
             # Owner decision OQ-3: report and stay - never switch formats, never
