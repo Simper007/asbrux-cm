@@ -60,6 +60,9 @@ prove -v t/lib/test_return_to_tab.pl
 # Title-bar close: hide to tray vs. confirm/cancel/exit the process
 t/gui/test_window_close.sh
 
+# Import wizard navigation: real dialog against stubbed config/main objects
+t/gui/test_import_wizard.sh
+
 # Full GUI end-to-end run: one connection per method, with stub clients
 t/protocols/test_all_methods_e2e.sh            # all methods
 t/protocols/test_all_methods_e2e.sh vnc rdesktop
@@ -82,6 +85,18 @@ the shutdown cleanup. It needs `DISPLAY`, `xdotool`, `python3` (with libX11),
 `dbus-launch` and Perl modules `Gtk3` and `YAML::XS`; set `KEEP=1` to keep the
 temporary config and logs. With `ASBRU_TEST_DIR=DIR` the test uses `DIR/cfg`
 and `DIR/logs` and removes only the subdirectories it created.
+
+`test_import_wizard.sh` drives the real import-wizard dialog with xdotool
+against stubbed config/main objects (hosted by `t/gui/wizard_probe.pl`), so no
+real configuration or import is ever touched: keyboard navigation, the full
+YAML and PuTTY import flows (file chooser, proxy opt-in checkbox, Back/Next
+re-navigation, result page), chooser cancellation and the error dialog shown
+for a non-export `.yml`. It needs `DISPLAY`, `xdotool`, `python3` (with
+libX11) and Perl modules `Gtk3` and `YAML`, and is deliberately kept out of
+`run_gui_tests.pl` because it is not a Test::More test. Set `KEEP=1` to keep
+the temporary fixtures and logs; with `ASBRU_TEST_DIR=DIR` the test uses
+`DIR/cfg`, `DIR/logs` and `DIR/src` and removes only the subdirectories it
+created.
 
 ### Performance Tests Only
 ```bash
