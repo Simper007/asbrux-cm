@@ -307,11 +307,19 @@ sub _actionButton {
 }
 
 # Show/hide the action buttons and set the default response for the current
-# page.  Called after show_all() and after every page change.
+# page.  Called after show_all() and after every page change.  The optional
+# second argument (default 1) allows suppressing the focus move: the format
+# radios' toggled handler passes 0 so arrow-key navigation keeps focus on the
+# radio group (B9 UI re-review: an unconditional grab_focus broke Down-arrow
+# selection after the first toggle).
 sub _syncButtons {
-    my ($self) = @_;
+    my ($self, $grab) = @_;
+    $grab //= 1;
     my $page = $self->{'page'};
 
+    # B9 (UI review): once the import has run, Cancel is meaningless - the
+    # result page offers Close only.
+    $self->{'btn_cancel'}->set_visible($page <= 2);
     $self->{'btn_back'}->set_visible($page >= 1 && $page <= 2);
     $self->{'btn_next'}->set_visible($page <= 1);
     $self->{'btn_next'}->set_sensitive($page == 0 || $self->_sourceReady());
@@ -321,14 +329,28 @@ sub _syncButtons {
     my $default;
     if    ($page == 3)    { $default = RESP_GTK_CLOSE; }
     elsif ($page == 2)    { $default = RESP_IMPORT; }
-    # Page 1 without a ready source: Enter must do NOTHING.  RESP_NOOP is
+    # Page 1 without a ready source: Enter must not advance.  RESP_NOOP is
     # carried by no action button, so the dialog ends up without a default
-    # widget and a stray Enter is ignored - unlike RESP_NEXT (a misleading
-    # "not found" from _prepareSummary) and unlike RESP_GTK_CANCEL (that
-    # would close the wizard).
+    # widget - unlike RESP_NEXT (a misleading "not found" from
+    # _prepareSummary) and unlike RESP_GTK_CANCEL (that would close the
+    # wizard).  An Enter that lands on no button is then ignored; focus may
+    # still sit on Choose, which opens the chooser - harmless.
     elsif ($page == 1)    { $default = $self->_sourceReady() ? RESP_NEXT : RESP_NOOP; }
     else                  { $default = RESP_NEXT; }   # page 0: pick a format
     $self->{'dlg'}->set_default_response($default);
+
+    # B9 (UI review): GtkDialog activates the FOCUSED button on Enter, not
+    # the default response, so move focus onto the button that carries the
+    # page default.  Without this, focus stays on "Choose file..." after a
+    # pick and Enter re-opens the chooser instead of advancing.  Page 1
+    # without a ready source keeps the current focus - Enter then does
+    # nothing (the NOOP default / the insensitive Next button).
+    my $focus;
+    if    ($page == 0)                           { $focus = $self->{'btn_next'}; }
+    elsif ($page == 1 && $self->_sourceReady()) { $focus = $self->{'btn_next'}; }
+    elsif ($page == 2)                           { $focus = $self->{'btn_import'}; }
+    elsif ($page == 3)                           { $focus = $self->{'btn_close'}; }
+    $focus->grab_focus() if $grab && defined $focus;
 }
 
 sub _sourceReady {
@@ -377,8 +399,9 @@ sub _buildFormatPage {
             $self->{'summary'}    = undef;
             $self->{'yaml_class'} = undef;
             $self->_updateSourceUi();
-            # Clearing the source may disable Next (review critical).
-            $self->_syncButtons();
+            # Clearing the source may disable Next (review critical).  Pass
+            # 0: no focus move - the radio group keeps the arrow keys.
+            $self->_syncButtons(0);
             return 1;
         });
         $vbox->pack_start($rb, 0, 0, 0);
@@ -427,9 +450,12 @@ sub _updateSourceUi {
     $self->_updatePathLabel();
 }
 
-# Direct _t() literals (xgettext extraction), one per format.
+# Direct _t() literals (xgettext extraction), one per format.  B9 (UI
+# review): _updateSourceUi calls this as a method, so the invocant comes
+# first - without it every comparison below fails and the Remmina fallback
+# hint wins for every format.
 sub _sourceHint {
-    my ($format) = @_;
+    my ($self, $format) = @_;
     return _t('Choose an AsbruX YAML export or backup file.')   if $format eq 'asbru_yml';
     return _t('Choose a PuTTY registry export file (.reg).')    if $format eq 'putty_reg';
     return _t('Choose a SuperPutty Sessions.XML file.')         if $format eq 'superputty_xml';
@@ -625,6 +651,10 @@ sub _rebuildSummaryPage {
             ));
         }
         $box->pack_start($lbl, 0, 0, 0);
+        # B9 (UI review): the page box is shown before it is refilled, and
+        # children packed into a visible container stay hidden unless shown
+        # explicitly - without this the summary page renders empty.
+        $box->show_all();
         return;
     }
 
@@ -661,6 +691,7 @@ sub _rebuildSummaryPage {
         $self->{'cb_proxy'} = Gtk3::CheckButton->new(_t('Also import the proxy passwords (ProxyPassword)'));
         $box->pack_start($self->{'cb_proxy'}, 0, 0, 5);
     }
+    $box->show_all();    # B9 (UI review): see the YAML branch above
 }
 
 ###############################################################################
@@ -701,6 +732,7 @@ sub _rebuildResultPage {
         $slbl->set_markup(sprintf(_t('%d password(s) were NOT imported.'), $res->{'secrets_skipped'}));
         $box->pack_start($slbl, 0, 0, 0);
     }
+    $box->show_all();    # B9 (UI review): see _rebuildSummaryPage
 }
 
 # Defensive failure from _doImport (the wizard pre-checks both cases on page 2).

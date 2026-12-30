@@ -146,7 +146,7 @@ like($sync, qr/\$default = \$self->_sourceReady\(\) \? RESP_NEXT : RESP_NOOP/,
     'page 1 without a ready source defaults to RESP_NOOP - a response no button carries, so Enter is a no-op (review minors; B9)');
 my $fmt_page = extract_sub($wizard_src, '_buildFormatPage');
 ok(defined $fmt_page, '_buildFormatPage body extracted');
-like($fmt_page, qr/\$self->_syncButtons\(\);/,
+like($fmt_page, qr/\$self->_syncButtons\((?:0)?\);/,
     'changing the format recalculates the button sensitivity (review critical)');
 like($wizard_src, qr/No \*\.remmina files found in the selected folder/,
     'an empty Remmina folder gets its own message (review minor)');
@@ -276,6 +276,57 @@ SKIP: {
         my $got_label  = defined $got  ? $got    : 'undef';
         is($got_label, $want_label, "B9: _respId($in_label) => $want_label");
     }
+}
+
+# --- PACImportWizard: B9 UI-review fixes (the pages 2-3 the fix opens) ----------
+# The integer response ids let the wizard reach the summary/result pages for
+# the first time - and there the UI review found: children packed into the
+# already-shown page boxes stayed hidden (empty pages), _sourceHint lost its
+# invocant and showed the Remmina hint for every format, and Enter re-opened
+# the chooser instead of advancing because focus never moved to the default
+# button.  Pin all three, plus the Cancel visibility on the result page.
+my $sum_sub = extract_sub($wizard_src, '_rebuildSummaryPage');
+ok(defined $sum_sub, 'the summary builder body was extracted');
+my $sum_shows = () = ($sum_sub // '') =~ /\$box->show_all\(\)/g;
+is($sum_shows, 2,
+    'the summary builder shows its children on both exits (YAML early return + external fall-through)');
+my $res_sub = extract_sub($wizard_src, '_rebuildResultPage');
+ok(defined $res_sub, 'the result builder body was extracted');
+my $res_shows = () = ($res_sub // '') =~ /\$box->show_all\(\)/g;
+is($res_shows, 1, 'the result builder shows its children');
+like($sync, qr/'btn_cancel'\}->set_visible\(\$page <= 2\)/,
+    'Cancel is hidden on the result page (the import cannot be cancelled there)');
+like($sync, qr/\$focus->grab_focus\(\) if \$grab && defined \$focus/,
+    'focus follows the page-default button so Enter advances instead of re-opening the chooser');
+like($sync, qr/\$page == 1 && \$self->_sourceReady\(\)\)\s*\{\s*\$focus = \$self->\{'btn_next'\};/,
+    'page 1 focuses Next only once a valid source is ready');
+like($fmt_page, qr/_syncButtons\(0\)/,
+    'B9 (UI re-review): the format-radio toggled handler refreshes buttons without moving focus (arrow-key navigation)');
+# _sourceHint is called as a method - run it for real with an invocant.
+my $hint_body = extract_sub($wizard_src, '_sourceHint');
+ok(defined $hint_body, 'the _sourceHint body was extracted');
+like($hint_body // '', qr/my \(\$self, \$format\) = \@_;/,
+    '_sourceHint takes the invocant first (it is called as a method)');
+my $hint_sandbox = "package B9_Hint_Sandbox;\nuse strict;\nuse warnings;\n"
+                  . 'sub _t { return $_[0]; }' . "\n"
+                  . 'sub _sourceHint {' . ($hint_body // '') . "\n}\n1;\n";
+my $hint_ok = eval $hint_sandbox;
+ok($hint_ok, 'the _sourceHint sandbox compiles') or diag($@);
+SKIP: {
+    skip 'sandbox did not compile', 4 unless $hint_ok;
+    my $invocant = bless {}, 'B9_Hint_Caller';
+    is(B9_Hint_Sandbox::_sourceHint($invocant, 'asbru_yml'),
+       'Choose an AsbruX YAML export or backup file.',
+       '_sourceHint(asbru_yml) returns the YAML hint');
+    is(B9_Hint_Sandbox::_sourceHint($invocant, 'putty_reg'),
+       'Choose a PuTTY registry export file (.reg).',
+       '_sourceHint(putty_reg) returns the registry hint');
+    is(B9_Hint_Sandbox::_sourceHint($invocant, 'superputty_xml'),
+       'Choose a SuperPutty Sessions.XML file.',
+       '_sourceHint(superputty_xml) returns the SuperPutty hint');
+    is(B9_Hint_Sandbox::_sourceHint($invocant, 'remmina_ini'),
+       'Choose a folder containing *.remmina files (all of them are imported).',
+       '_sourceHint(remmina_ini) returns the folder hint');
 }
 
 # --- PACImportWizard: summary pages consume the commit-1 contracts -------------
