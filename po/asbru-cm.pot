@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.2\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
-"POT-Creation-Date: 2026-12-29 15:33+0500\n"
+"POT-Creation-Date: 2026-12-30 05:30+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -34,7 +34,7 @@ msgid "Cluster Administration : %s (v%s)"
 msgstr ""
 
 #: lib/PACCluster.pm:158 lib/PACCluster.pm:416 lib/PACMain.pm:1093
-#: lib/PACMain.pm:2026 lib/PACMain.pm:5005 lib/PACMain.pm:6404
+#: lib/PACMain.pm:2026 lib/PACMain.pm:5045 lib/PACMain.pm:6444
 msgid "My Connections"
 msgstr ""
 
@@ -176,7 +176,7 @@ msgid ""
 msgstr ""
 
 #: lib/PACCluster.pm:793 lib/PACCluster.pm:822 lib/PACCluster.pm:1012
-#: lib/PACMain.pm:3584 lib/PACMain.pm:3964 lib/PACTerminal.pm:2419
+#: lib/PACMain.pm:3584 lib/PACMain.pm:3995 lib/PACTerminal.pm:2419
 #: lib/PACTerminal.pm:3570
 msgid "Enter a name for the <b>New Cluster</b>"
 msgstr ""
@@ -235,7 +235,7 @@ msgstr ""
 msgid "%s (v%s) : Auto Cluster matching"
 msgstr ""
 
-#: lib/PACCluster.pm:1363 lib/PACKeePass.pm:420 lib/PACMain.pm:6480
+#: lib/PACCluster.pm:1363 lib/PACKeePass.pm:420 lib/PACMain.pm:6520
 #: lib/PACScreenshots.pm:313 lib/PACTerminal.pm:3970 lib/PACTerminal.pm:4419
 #: lib/PACUtils.pm:2509 lib/PACUtils.pm:2619 lib/PACUtils.pm:2847
 #: lib/PACUtils.pm:4320
@@ -332,7 +332,7 @@ msgid "User variables..."
 msgstr ""
 
 #: lib/PACConfig.pm:539 lib/PACEdit.pm:661 lib/PACEdit.pm:767
-#: lib/PACMain.pm:6599 lib/PACMain.pm:6726 lib/PACPCC.pm:609
+#: lib/PACMain.pm:6639 lib/PACMain.pm:6766 lib/PACPCC.pm:609
 #: lib/PACScripts.pm:929 lib/PACTerminal.pm:2648 lib/edit/PACExecEntry.pm:437
 #: lib/edit/PACExpectEntry.pm:689 lib/edit/PACExpectEntry.pm:767
 #: lib/edit/PACPrePostEntry.pm:300
@@ -340,7 +340,7 @@ msgid "Global variables..."
 msgstr ""
 
 #: lib/PACConfig.pm:559 lib/PACEdit.pm:681 lib/PACEdit.pm:784
-#: lib/PACMain.pm:6619 lib/PACMain.pm:6745 lib/PACPCC.pm:631
+#: lib/PACMain.pm:6659 lib/PACMain.pm:6785 lib/PACPCC.pm:631
 #: lib/PACScripts.pm:952 lib/PACTerminal.pm:2673 lib/edit/PACExecEntry.pm:455
 #: lib/edit/PACExpectEntry.pm:783 lib/edit/PACPrePostEntry.pm:316
 msgid "Environment variables..."
@@ -355,14 +355,14 @@ msgid ""
 "User will be prompted to provide a value with a text box (free data type)"
 msgstr ""
 
-#: lib/PACConfig.pm:576 lib/PACEdit.pm:801 lib/PACMain.pm:6633
-#: lib/PACMain.pm:6761 lib/PACPCC.pm:645 lib/PACScripts.pm:966
+#: lib/PACConfig.pm:576 lib/PACEdit.pm:801 lib/PACMain.pm:6673
+#: lib/PACMain.pm:6801 lib/PACPCC.pm:645 lib/PACScripts.pm:966
 #: lib/edit/PACExecEntry.pm:471 lib/edit/PACExpectEntry.pm:801
 msgid "Interactive user choose from list"
 msgstr ""
 
-#: lib/PACConfig.pm:577 lib/PACEdit.pm:802 lib/PACMain.pm:6634
-#: lib/PACMain.pm:6762 lib/PACPCC.pm:646 lib/edit/PACExecEntry.pm:472
+#: lib/PACConfig.pm:577 lib/PACEdit.pm:802 lib/PACMain.pm:6674
+#: lib/PACMain.pm:6802 lib/PACPCC.pm:646 lib/edit/PACExecEntry.pm:472
 #: lib/edit/PACExpectEntry.pm:802
 msgid ""
 "User will be prompted to choose a value form a user defined list separated "
@@ -370,7 +370,7 @@ msgid ""
 msgstr ""
 
 #: lib/PACConfig.pm:587 lib/PACEdit.pm:687 lib/PACEdit.pm:812
-#: lib/PACMain.pm:6643 lib/PACMain.pm:6772 lib/PACPCC.pm:653
+#: lib/PACMain.pm:6683 lib/PACMain.pm:6812 lib/PACPCC.pm:653
 #: lib/PACScripts.pm:974 lib/edit/PACExecEntry.pm:482
 #: lib/edit/PACExpectEntry.pm:696 lib/edit/PACExpectEntry.pm:813
 #: lib/edit/PACPrePostEntry.pm:322
@@ -378,7 +378,7 @@ msgid "Use a command output as value"
 msgstr ""
 
 #: lib/PACConfig.pm:588 lib/PACEdit.pm:688 lib/PACEdit.pm:813
-#: lib/PACMain.pm:6644 lib/PACMain.pm:6773 lib/PACPCC.pm:654
+#: lib/PACMain.pm:6684 lib/PACMain.pm:6813 lib/PACPCC.pm:654
 #: lib/PACScripts.pm:975 lib/edit/PACExecEntry.pm:483
 #: lib/edit/PACExpectEntry.pm:697 lib/edit/PACExpectEntry.pm:814
 #: lib/edit/PACPrePostEntry.pm:323
@@ -412,9 +412,9 @@ msgstr ""
 msgid "%s (v.%s) Choose file to Export configuration as '%s'"
 msgstr ""
 
-#: lib/PACConfig.pm:785 lib/PACImportWizard.pm:134 lib/PACImportWizard.pm:395
-#: lib/PACKeePass.pm:415 lib/PACMain.pm:6220 lib/PACMain.pm:6349
-#: lib/PACMain.pm:6484 lib/PACPCC.pm:761 lib/PACPCC.pm:814
+#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:712 lib/PACImportWizard.pm:134
+#: lib/PACImportWizard.pm:395 lib/PACKeePass.pm:415 lib/PACMain.pm:6260
+#: lib/PACMain.pm:6389 lib/PACMain.pm:6524 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
 #: lib/PACTerminal.pm:4415 lib/PACUtils.pm:2509 lib/PACUtils.pm:2619
 #: lib/PACUtils.pm:3060 lib/PACUtils.pm:4320 lib/PACWayland.pm:239
@@ -422,7 +422,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: lib/PACConfig.pm:786 lib/PACMain.pm:6219
+#: lib/PACConfig.pm:786 lib/PACMain.pm:6259
 msgid "Export"
 msgstr ""
 
@@ -548,7 +548,7 @@ msgstr ""
 msgid "Theme '%s' not found."
 msgstr ""
 
-#: lib/PACConfig.pm:1586
+#: lib/PACConfig.pm:1586 lib/PACFileTransferUI.pm:790
 msgid "Refresh"
 msgstr ""
 
@@ -674,6 +674,431 @@ msgid ""
 "<b>before saving this connection data!!</b>"
 msgstr ""
 
+#: lib/PACFileTransferUI.pm:290
+#, perl-format
+msgid "Unrecognized line in the remote listing: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:291
+#, perl-format
+msgid "Invalid local path: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:292
+#, perl-format
+msgid "Path not found: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:293
+#, perl-format
+msgid "Broken symbolic link skipped: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:294
+#, perl-format
+msgid "Special file skipped: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:295
+#, perl-format
+msgid "Directory could not be read: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:296
+#, perl-format
+msgid "Too deeply nested, skipped: %s (limit %s)"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:297
+#, perl-format
+msgid "Directory loop detected, skipped: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:298
+#, perl-format
+msgid "Symbolic link loop detected, skipped: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:299
+#, perl-format
+msgid "Could not list remote directory %s: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:300
+#, perl-format
+msgid "Remote path %s is not a directory (%s), skipped"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:301
+#, perl-format
+msgid "Local target is not a directory: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:302
+msgid "Internal error: the transfer plan has no entries"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:303
+#, perl-format
+msgid "Remote directory does not exist: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:304 lib/PACFileTransferUI.pm:1100
+#, perl-format
+msgid "Invalid remote path: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:305
+#, perl-format
+msgid "Invalid transfer direction: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:306
+msgid "Internal error: no directory listing callback"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:307
+#, perl-format
+msgid "The path cannot be quoted for SFTP: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:308
+#, perl-format
+msgid "Could not create the local directory %s: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:309
+#, perl-format
+msgid "Could not create the remote directory: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:310
+#, perl-format
+msgid "Transfer failed: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:311
+msgid "The connection is busy, try again later"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:312
+msgid "The transfer session is already closed"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:313
+msgid "Directory not found"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:314
+#, perl-format
+msgid "Could not read the directory: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1174
+#: lib/PACFileTransferUI.pm:1176
+msgid "Listing cancelled"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:316
+#, perl-format
+msgid ""
+"The host key has changed (%s) - connection refused. known_hosts was not "
+"modified."
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:317
+#, perl-format
+msgid "The host key was refused: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:318
+#, perl-format
+msgid "Connection lost: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:319
+#, perl-format
+msgid "Could not resolve the host name: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:320
+#, perl-format
+msgid "Authentication failed: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:321
+#, perl-format
+msgid "The private key needs a passphrase: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:322
+#, perl-format
+msgid "Could not start sftp: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:323
+#, perl-format
+msgid "Connection timed out (the connect limit was exceeded by %s seconds)"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:324
+#, perl-format
+msgid "Session error: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:325
+msgid "The sftp session ended unexpectedly"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:326
+#, perl-format
+msgid "The sftp client exited: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:327
+#, perl-format
+msgid "Unsupported authentication type: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:328
+msgid "The connection has no valid host name"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:329
+msgid "The user name contains invalid characters"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:330
+#, perl-format
+msgid "Invalid port: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:331
+msgid "No password is saved for this connection"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:332
+msgid "The private key path contains invalid characters"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:333
+msgid "The password contains invalid characters"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:334
+msgid "The passphrase contains invalid characters"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:335
+msgid "Invalid destination for sftp"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:336
+msgid "Could not decrypt the saved credentials for this connection"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:337
+msgid "Could not read the password from KeePassXC"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:338
+msgid "The connection no longer exists"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:339
+#, perl-format
+msgid "Unrecognized transfer message: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:490
+msgid "File transfer is not available for proxy connections"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:492
+msgid "File transfer is not available when the authentication type is manual"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:549 lib/PACFileTransferUI.pm:965
+#, perl-format
+msgid "Internal error: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:572 lib/PACFileTransferUI.pm:1017
+#: lib/PACFileTransferUI.pm:1072
+msgid "Failed"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:588
+#, perl-format
+msgid "Connection: %s %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:627
+#, perl-format
+msgid "File transfer - %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:656
+msgid "Local"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:657
+msgid "Remote"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:687
+msgid "Upload"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:689
+msgid "Upload the selected local items to the current remote directory"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:696
+msgid "Download"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:698 lib/PACFileTransferUI.pm:1502
+msgid "Download the selected remote folder(s) to the current local directory"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:702
+msgid "Overwrite existing files"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:705
+msgid "When unchecked, files that already exist on the destination are skipped"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:719 lib/PACImportWizard.pm:138 lib/PACMain.pm:4124
+msgid "Close"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:724 lib/PACFileTransferUI.pm:999
+msgid "Not connected"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:739
+msgid "Log"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:784
+msgid "Parent directory"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:832
+msgid "Empty directory"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1004
+#, perl-format
+msgid "Connecting to %s..."
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1008
+#, perl-format
+msgid "Connected to %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1009 lib/PACFileTransferUI.pm:1014
+#: lib/PACFileTransferUI.pm:1066 lib/PACFileTransferUI.pm:1080
+msgid "Ready"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1011
+msgid "Transferring..."
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1019 lib/PACFileTransferUI.pm:1132
+msgid "Cancelled"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1035
+#, perl-format
+msgid "Upload started: %s -> %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1038
+#, perl-format
+msgid "Download started: %s -> %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1042
+msgid "Starting..."
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1048
+#, perl-format
+msgid "%d of %d: %s (%s)"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1055 lib/PACFileTransferUI.pm:1059
+#, perl-format
+msgid "Transferred %d of %d file(s), skipped %d"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1072
+#, perl-format
+msgid "%s: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1129
+msgid "Transfer cancelled"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1137
+#, perl-format
+msgid "%d queued request(s) dropped"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1163 lib/PACFileTransferUI.pm:1165
+#, perl-format
+msgid "Directory not found: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1169 lib/PACFileTransferUI.pm:1171
+#, perl-format
+msgid "Could not read remote directory %s: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1182
+msgid "Connection failed"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1327
+msgid "not found"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1328
+msgid "not a directory"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1329
+msgid "permission denied"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1330
+msgid "invalid path"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1374 lib/PACFileTransferUI.pm:1394
+#, perl-format
+msgid "Could not read the local directory %s: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1501
+msgid ""
+"Only folders can be downloaded: select the folder that contains the file"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1554
+msgid "A transfer is in progress. Cancel it and close the window?"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1562
+msgid "A directory listing is in progress. Close the window anyway?"
+msgstr ""
+
 #: lib/PACGlobalVarEntry.pm:145 lib/PACKeePass.pm:680 lib/PACKeyBindings.pm:624
 #: lib/edit/PACExecEntry.pm:192 lib/edit/PACExpectEntry.pm:168
 #: lib/edit/PACPrePostEntry.pm:147 lib/edit/PACVarEntry.pm:138
@@ -717,12 +1142,8 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
-#: lib/PACImportWizard.pm:137 lib/PACMain.pm:6348
+#: lib/PACImportWizard.pm:137 lib/PACMain.pm:6388
 msgid "Import"
-msgstr ""
-
-#: lib/PACImportWizard.pm:138 lib/PACMain.pm:4093
-msgid "Close"
 msgstr ""
 
 #: lib/PACImportWizard.pm:178
@@ -1493,7 +1914,7 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: lib/PACMain.pm:1481 lib/PACMain.pm:6989
+#: lib/PACMain.pm:1481 lib/PACMain.pm:7029
 msgid ""
 "Save the latest configuration changes, see also the \"Automatically save "
 "every configuration change\" field under \"Preferences\"->\"Main Options\""
@@ -1610,7 +2031,7 @@ msgid ""
 "There are <b>Protected</b> nodes selected"
 msgstr ""
 
-#: lib/PACMain.pm:2743 lib/PACMain.pm:6463
+#: lib/PACMain.pm:2743 lib/PACMain.pm:6503
 #, perl-format
 msgid "%s (v%s) : Bulk Edit"
 msgstr ""
@@ -1687,17 +2108,17 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: lib/PACMain.pm:3580 lib/PACMain.pm:3960
+#: lib/PACMain.pm:3580 lib/PACMain.pm:3991
 msgid "Execute in New Cluster..."
 msgstr ""
 
-#: lib/PACMain.pm:3612 lib/PACMain.pm:3999 lib/PACTerminal.pm:2437
+#: lib/PACMain.pm:3612 lib/PACMain.pm:4030 lib/PACTerminal.pm:2437
 #: lib/PACTerminal.pm:3588
 #, perl-format
 msgid "%s (%d terminals connected)"
 msgstr ""
 
-#: lib/PACMain.pm:3630 lib/PACMain.pm:4024
+#: lib/PACMain.pm:3630 lib/PACMain.pm:4055
 msgid "Execute in existing Cluster"
 msgstr ""
 
@@ -1799,41 +2220,62 @@ msgstr ""
 msgid "Delete..."
 msgstr ""
 
-#: lib/PACMain.pm:4073 lib/PACMain.pm:4079 lib/PACMain.pm:4131
+#: lib/PACMain.pm:3967
+msgid " (unavailable for proxy connections)"
+msgstr ""
+
+#: lib/PACMain.pm:3968
+msgid " (unavailable for manual authentication)"
+msgstr ""
+
+#: lib/PACMain.pm:3970
+msgid "Transfer files..."
+msgstr ""
+
+#: lib/PACMain.pm:3972
+msgid "Open the two-panel SFTP file transfer window for this connection"
+msgstr ""
+
+#: lib/PACMain.pm:3977
+#, perl-format
+msgid "Could not open the file transfer window: %s"
+msgstr ""
+
+#: lib/PACMain.pm:4104 lib/PACMain.pm:4110 lib/PACMain.pm:4162
 #: lib/PACTray.pm:243 lib/PACTrayCosmic.pm:536 lib/PACTrayCosmic.pm:731
 #: lib/PACTrayUnity.pm:190
 msgid "About"
 msgstr ""
 
-#: lib/PACMain.pm:4081 lib/PACMain.pm:4091
+#: lib/PACMain.pm:4112 lib/PACMain.pm:4122
 msgid "License"
 msgstr ""
 
-#: lib/PACMain.pm:4087 lib/PACMain.pm:4143
+#: lib/PACMain.pm:4118 lib/PACMain.pm:4174
 msgid "Website"
 msgstr ""
 
-#: lib/PACMain.pm:4109 lib/PACMain.pm:4116
+#: lib/PACMain.pm:4140 lib/PACMain.pm:4147
 msgid "Copyright © 2026 Artem Naumov"
 msgstr ""
 
-#: lib/PACMain.pm:4110 lib/PACMain.pm:4117
+#: lib/PACMain.pm:4141 lib/PACMain.pm:4148
 msgid "Copyright © 2025 Anton Isaiev"
 msgstr ""
 
-#: lib/PACMain.pm:4111 lib/PACMain.pm:4118
+#: lib/PACMain.pm:4142 lib/PACMain.pm:4149
 msgid "Copyright © 2017-2022 Ásbrú Connection Manager team"
 msgstr ""
 
-#: lib/PACMain.pm:4112 lib/PACMain.pm:4119
+#: lib/PACMain.pm:4143 lib/PACMain.pm:4150
 msgid "Copyright © 2010-2016 David Torrejón Vaquerizas"
 msgstr ""
 
-#: lib/PACMain.pm:4115
+#: lib/PACMain.pm:4146
 msgid "AsbruX Connection Manager"
 msgstr ""
 
-#: lib/PACMain.pm:4120
+#: lib/PACMain.pm:4151
 msgid ""
 "This program is free software: you can redistribute it and/or modify\n"
 "it under the terms of the GNU General Public License as published by\n"
@@ -1841,7 +2283,7 @@ msgid ""
 "(at your option) any later version."
 msgstr ""
 
-#: lib/PACMain.pm:4121
+#: lib/PACMain.pm:4152
 msgid ""
 "This program is distributed in the hope that it will be useful,\n"
 "but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
@@ -1849,96 +2291,96 @@ msgid ""
 "GNU General Public License for more details."
 msgstr ""
 
-#: lib/PACMain.pm:4122
+#: lib/PACMain.pm:4153
 msgid ""
 "You should have received a copy of the GNU General Public License\n"
 "along with this program.  If not, see <http://www.gnu.org/licenses/>."
 msgstr ""
 
-#: lib/PACMain.pm:4123
+#: lib/PACMain.pm:4154
 msgid ""
 "Connection manager for Alt Linux 11.4 with KDE Plasma; GTK3, Wayland via "
 "XWayland"
 msgstr ""
 
-#: lib/PACMain.pm:4124
+#: lib/PACMain.pm:4155
 msgid "GitHub: https://github.com/Simper007/asbrux-cm"
 msgstr ""
 
-#: lib/PACMain.pm:4125
+#: lib/PACMain.pm:4156
 msgid "Features: KeePassXC integration, session recording, modern UI themes"
 msgstr ""
 
-#: lib/PACMain.pm:4196
+#: lib/PACMain.pm:4227
 #, perl-format
 msgid "Are you sure you want to start <b>%d</b> terminals from cluster '%s'?"
 msgstr ""
 
-#: lib/PACMain.pm:4199
+#: lib/PACMain.pm:4230
 #, perl-format
 msgid "Cluster <b>%s</b> contains no elements"
 msgstr ""
 
-#: lib/PACMain.pm:4236
+#: lib/PACMain.pm:4267
 #, perl-format
 msgid "Starting <b><big>%d</big></b> terminals..."
 msgstr ""
 
-#: lib/PACMain.pm:4244
+#: lib/PACMain.pm:4275
 #, perl-format
 msgid ""
 "ERROR: UUID <b>%s</b> does not exist in DDBB\n"
 "Not starting connection!"
 msgstr ""
 
-#: lib/PACMain.pm:4287
+#: lib/PACMain.pm:4318
 #, perl-format
 msgid ""
 "ERROR: Could not start terminal '%s':\n"
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:4402
+#: lib/PACMain.pm:4433
 #, perl-format
 msgid "Are you sure you want to <b>exit</b> %s ?"
 msgstr ""
 
-#: lib/PACMain.pm:4403
+#: lib/PACMain.pm:4434
 #, perl-format
 msgid "there are %d open terminals"
 msgstr ""
 
-#: lib/PACMain.pm:4403
+#: lib/PACMain.pm:4434
 #, perl-format
 msgid "there is %d open terminal"
 msgstr ""
 
-#: lib/PACMain.pm:4415
+#: lib/PACMain.pm:4446
 msgid ""
 "<b>Configuration has changed.</b>\n"
 "\n"
 "Save changes?"
 msgstr ""
 
-#: lib/PACMain.pm:4710
+#: lib/PACMain.pm:4750
 msgid "Saving configuration"
 msgstr ""
 
-#: lib/PACMain.pm:4711
+#: lib/PACMain.pm:4751
 msgid "Encrypting connection secrets..."
 msgstr ""
 
-#: lib/PACMain.pm:4712
+#: lib/PACMain.pm:4752
 msgid "<b>Saving configuration...</b>"
 msgstr ""
 
-#: lib/PACMain.pm:4744
+#: lib/PACMain.pm:4784
 msgid ""
 "ERROR: Could not encrypt all secrets - the configuration was NOT saved. "
 "Please try again."
 msgstr ""
 
-#: lib/PACMain.pm:4760
+#: lib/PACMain.pm:4800
 #, perl-format
 msgid ""
 "ERROR: Could not save config file '%s':\n"
@@ -1946,7 +2388,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:4769
+#: lib/PACMain.pm:4809
 #, perl-format
 msgid ""
 "ERROR: Could not save config file '%s':\n"
@@ -1956,17 +2398,17 @@ msgid ""
 "Local copy saved at '%s'"
 msgstr ""
 
-#: lib/PACMain.pm:4932
+#: lib/PACMain.pm:4972
 #, perl-format
 msgid "%s (v%s): Migrating config..."
 msgstr ""
 
-#: lib/PACMain.pm:4966
+#: lib/PACMain.pm:5006
 #, perl-format
 msgid "%s (v%s): Checking config..."
 msgstr ""
 
-#: lib/PACMain.pm:5275
+#: lib/PACMain.pm:5315
 #, perl-format
 msgid ""
 "\n"
@@ -2014,34 +2456,34 @@ msgid ""
 "Start exploring by expanding 'My Connections' in the tree! 🎯\n"
 msgstr ""
 
-#: lib/PACMain.pm:5322
+#: lib/PACMain.pm:5362
 msgid "Insert your comments for this connection here ..."
 msgstr ""
 
-#: lib/PACMain.pm:5373
+#: lib/PACMain.pm:5413
 msgid " Connections"
 msgstr ""
 
-#: lib/PACMain.pm:5756
+#: lib/PACMain.pm:5796
 msgid " Favourites"
 msgstr ""
 
-#: lib/PACMain.pm:5791
+#: lib/PACMain.pm:5831
 msgid " History"
 msgstr ""
 
-#: lib/PACMain.pm:5823
+#: lib/PACMain.pm:5863
 msgid " Clusters"
 msgstr ""
 
-#: lib/PACMain.pm:6035
+#: lib/PACMain.pm:6075
 msgid ""
 "Cannot cut selection.\n"
 "\n"
 "There are <b>protected</b> nodes selected."
 msgstr ""
 
-#: lib/PACMain.pm:6041
+#: lib/PACMain.pm:6081
 #, perl-format
 msgid ""
 "Cannot cut a protected folder:\n"
@@ -2049,7 +2491,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6049
+#: lib/PACMain.pm:6089
 #, perl-format
 msgid ""
 "Cannot cut from a protected folder:\n"
@@ -2057,7 +2499,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6089
+#: lib/PACMain.pm:6129
 #, perl-format
 msgid ""
 "Cannot paste into a protected folder:\n"
@@ -2065,7 +2507,7 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6194
+#: lib/PACMain.pm:6234
 #, perl-format
 msgid ""
 "Cannot duplicate into a protected folder:\n"
@@ -2073,39 +2515,39 @@ msgid ""
 "\t<b>%s</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6194
+#: lib/PACMain.pm:6234
 msgid "Cannot duplicate the root folder."
 msgstr ""
 
-#: lib/PACMain.pm:6209
+#: lib/PACMain.pm:6249
 #, perl-format
 msgid "%s (v%s) Choose fields to skip during Export phase"
 msgstr ""
 
-#: lib/PACMain.pm:6209
+#: lib/PACMain.pm:6249
 msgid ""
 "Please, <b>check</b> the fields to be changed during the Export phase\n"
 "and put a new (may be empty) value for them.\n"
 "<b>Unchecked</b> elements will be exported with their original values."
 msgstr ""
 
-#: lib/PACMain.pm:6216
+#: lib/PACMain.pm:6256
 #, perl-format
 msgid "%s (v%s) Choose file to Export"
 msgstr ""
 
-#: lib/PACMain.pm:6235
+#: lib/PACMain.pm:6275
 #, perl-format
 msgid "Please, wait while file <b>%s</b> is being exported..."
 msgstr ""
 
-#: lib/PACMain.pm:6309
+#: lib/PACMain.pm:6349
 msgid ""
 "ERROR: Could not encrypt all secrets - nothing has been exported. Please try "
 "again."
 msgstr ""
 
-#: lib/PACMain.pm:6314
+#: lib/PACMain.pm:6354
 #, perl-format
 msgid ""
 "Connection(s) succesfully exported to:\n"
@@ -2113,7 +2555,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6319
+#: lib/PACMain.pm:6359
 #, perl-format
 msgid ""
 "ERROR: Could not export connection(s) to file <b>%s</b>:\n"
@@ -2121,17 +2563,17 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6345
+#: lib/PACMain.pm:6385
 #, perl-format
 msgid "%s (v%s) Choose a YAML file to Import"
 msgstr ""
 
-#: lib/PACMain.pm:6379
+#: lib/PACMain.pm:6419
 #, perl-format
 msgid "Please, wait while file <b>%s</b> is being imported..."
 msgstr ""
 
-#: lib/PACMain.pm:6387
+#: lib/PACMain.pm:6427
 #, perl-format
 msgid ""
 "ERROR: Could not import connection from file <b>%s</b>:\n"
@@ -2139,7 +2581,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: lib/PACMain.pm:6395
+#: lib/PACMain.pm:6435
 msgid ""
 "Selected config file is a <b>FULL</b> backup.\n"
 "Importing it will result in all current data being <b>substituted</b> by the "
@@ -2148,26 +2590,26 @@ msgid ""
 "Replace current configuration?"
 msgstr ""
 
-#: lib/PACMain.pm:6418
+#: lib/PACMain.pm:6458
 #, perl-format
 msgid ""
 "File <b>%s</b> succesfully imported.\n"
 " now <b>restarting</b>!"
 msgstr ""
 
-#: lib/PACMain.pm:6433
+#: lib/PACMain.pm:6473
 #, perl-format
 msgid "File <b>%s</b> does not look like a valid exported connection!"
 msgstr ""
 
-#: lib/PACMain.pm:6450
+#: lib/PACMain.pm:6490
 #, perl-format
 msgid ""
 "File <b>%s</b> succesfully imported:\n"
 "<b>%d</b> element(s) added"
 msgstr ""
 
-#: lib/PACMain.pm:6464
+#: lib/PACMain.pm:6504
 msgid ""
 "Select and change the values you want to modify in the list below.\n"
 "<b>Only those checked will be affected.</b>\n"
@@ -2176,68 +2618,68 @@ msgid ""
 "much like Perl's: <b>s/Match pattern/New value/g</b>"
 msgstr ""
 
-#: lib/PACMain.pm:6517
+#: lib/PACMain.pm:6557
 msgid " There are <b>GROUP(S)</b> in the selection. Apply to: "
 msgstr ""
 
-#: lib/PACMain.pm:6524
+#: lib/PACMain.pm:6564
 msgid "1st level children"
 msgstr ""
 
-#: lib/PACMain.pm:6524
+#: lib/PACMain.pm:6564
 msgid "level affected"
 msgstr ""
 
-#: lib/PACMain.pm:6526
+#: lib/PACMain.pm:6566
 msgid "ALL sub-levels children"
 msgstr ""
 
-#: lib/PACMain.pm:6535
+#: lib/PACMain.pm:6575
 msgid " <b><span foreground=\"orange\">COMMON</span></b> entries: "
 msgstr ""
 
-#: lib/PACMain.pm:6547 lib/PACMain.pm:6672
+#: lib/PACMain.pm:6587 lib/PACMain.pm:6712
 #, perl-format
 msgid "Set '%s': "
 msgstr ""
 
-#: lib/PACMain.pm:6554 lib/PACMain.pm:6679
+#: lib/PACMain.pm:6594 lib/PACMain.pm:6719
 msgid "change "
 msgstr ""
 
-#: lib/PACMain.pm:6561 lib/PACMain.pm:6686
+#: lib/PACMain.pm:6601 lib/PACMain.pm:6726
 msgid " with "
 msgstr ""
 
-#: lib/PACMain.pm:6567 lib/PACMain.pm:6692
+#: lib/PACMain.pm:6607 lib/PACMain.pm:6732
 msgid "RegExp"
 msgstr ""
 
-#: lib/PACMain.pm:6624 lib/PACMain.pm:6751 lib/PACPCC.pm:638
+#: lib/PACMain.pm:6664 lib/PACMain.pm:6791 lib/PACPCC.pm:638
 #: lib/PACScripts.pm:959 lib/edit/PACExecEntry.pm:461
 msgid "Runtime substitution (<ASK:change_by_number>)"
 msgstr ""
 
-#: lib/PACMain.pm:6660
+#: lib/PACMain.pm:6700
 msgid " <b><span foreground=\"orange\">EXPECT</span></b> entries: "
 msgstr ""
 
-#: lib/PACMain.pm:6787
+#: lib/PACMain.pm:6827
 msgid "Remove strings checked 'Hide' from the 'Expect' configuration"
 msgstr ""
 
-#: lib/PACMain.pm:6789
+#: lib/PACMain.pm:6829
 msgid ""
 "If checked, every field marked as 'hide' (for example, under 'Expect' TAB) "
 "will be erased.\n"
 "This overrides any value set for both 'pass' and 'passphrase'"
 msgstr ""
 
-#: lib/PACMain.pm:6792
+#: lib/PACMain.pm:6832
 msgid "Cipher secure strings"
 msgstr ""
 
-#: lib/PACMain.pm:6794
+#: lib/PACMain.pm:6834
 msgid ""
 "If checked, every passord-like and field marked as 'hide' (for example, "
 "under 'Expect' TAB) will be ciphered.\n"
@@ -2245,11 +2687,11 @@ msgid ""
 "this."
 msgstr ""
 
-#: lib/PACMain.pm:6803
+#: lib/PACMain.pm:6843
 msgid "Apply only to connections matching:"
 msgstr ""
 
-#: lib/PACMain.pm:6809
+#: lib/PACMain.pm:6849
 msgid ""
 "Condition format: field = value (exact, case-sensitive match).\n"
 "Example:  user = Simper\n"
@@ -2257,7 +2699,7 @@ msgid ""
 "in conditions."
 msgstr ""
 
-#: lib/PACMain.pm:6835
+#: lib/PACMain.pm:6875
 msgid ""
 "The condition is not valid.\n"
 "Use the format: field = value (for example: user = Simper).\n"
@@ -2265,21 +2707,21 @@ msgid ""
 "in conditions."
 msgstr ""
 
-#: lib/PACMain.pm:6980
+#: lib/PACMain.pm:7020
 msgid "READ ONLY INSTANCE"
 msgstr ""
 
-#: lib/PACMain.pm:6983
+#: lib/PACMain.pm:7023
 msgid "Auto saving ACTIVE"
 msgstr ""
 
-#: lib/PACMain.pm:6984
+#: lib/PACMain.pm:7024
 msgid ""
 "Every configuration change will be saved automatically.  You can disable "
 "this feature in Preferences > Main Options."
 msgstr ""
 
-#: lib/PACMain.pm:6988
+#: lib/PACMain.pm:7028
 msgid "_Save"
 msgstr ""
 
