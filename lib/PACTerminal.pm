@@ -2292,7 +2292,7 @@ sub _vteMenu {
                     submenu =>
                     [
                         {
-                            label => _t('Local Shell'), logical_icon => 'home_action', stockicon => 'gtk-home', code => sub {
+                            label => _t('Local Shell'), logical_icon => 'shell', stockicon => 'gtk-home', code => sub {
                                 $PACMain::FUNCS{_MAIN}{_GUI}{shellBtn}->clicked;
                             }
                         },
@@ -2343,7 +2343,7 @@ sub _vteMenu {
         {
             sensitive => 1,
             label => _t('Detach tab to a new Window'),
-            logical_icon => 'fullscreen', stockicon => 'gtk-fullscreen',
+            stockicon => 'gtk-fullscreen',
             shortcut => $PACMain::FUNCS{_KEYBINDS}->GetAccelerator('terminal', 'fullscreen'),
             tooltip => _t('Separate this connection window from the tabbed view, and put it in a separate window'),
             code => sub {
@@ -2398,7 +2398,7 @@ sub _vteMenu {
         push(@vte_menu_items,
         {
             label => _t('Attach Window to main tab bar'),
-            logical_icon => 'leave_fullscreen', stockicon => 'gtk-leave-fullscreen',
+            stockicon => 'gtk-leave-fullscreen',
             tooltip => _t('Put this connection window into main tabbed window'),
             code => sub {
                 _winToTab($self);
@@ -3504,7 +3504,7 @@ sub _tabMenu {
             @submenu_split_v = sort {$$a{label} cmp $$b{label}} @submenu_split_v;
             @submenu_split_h = sort {$$a{label} cmp $$b{label}} @submenu_split_h;
 
-            push(@vte_menu_items, {label => _t('Detach TAB to a new Window'), logical_icon => 'fullscreen', stockicon => 'gtk-fullscreen', code => sub {
+            push(@vte_menu_items, {label => _t('Detach TAB to a new Window'), stockicon => 'gtk-fullscreen', code => sub {
                 _tabToWin($self);
                 return 1;
             }});
@@ -3551,7 +3551,7 @@ sub _tabMenu {
             }
             push(@vte_menu_items, {separator => 1});
         } else {
-            push(@vte_menu_items, {label => _t('Attach Window to main TAB bar'), logical_icon => 'leave_fullscreen', stockicon => 'gtk-leave-fullscreen', code => sub {
+            push(@vte_menu_items, {label => _t('Attach Window to main TAB bar'), stockicon => 'gtk-leave-fullscreen', code => sub {
                 _winToTab($self);
                 return 1;
             }});

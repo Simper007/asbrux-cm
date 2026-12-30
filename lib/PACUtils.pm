@@ -2691,9 +2691,10 @@ sub _wPopUpMenu {
     our $jari = -1;
     my @array;
     my %props;
+    my %icons;
 
     my $xml = "<ui>\n<popup name='Menu' accelerators='true'>\n";
-    $xml .= _buildMenuData(\@array, $mref, \%props);
+    $xml .= _buildMenuData(\@array, $mref, \%props, '', \%icons);
     $xml .= "</popup>\n</ui>";
 
     my $actions = Gtk3::ActionGroup->new('Actions');
@@ -2710,6 +2711,25 @@ sub _wPopUpMenu {
             $ui->get_widget('/Menu' . $path)->set($prop, $props{$path}{$prop});
         }
     }
+
+    # The stock-id path through UIManager is dead in GTK3: stock items were
+    # removed and GtkAction only mirrors stock-id into the widget when
+    # use-action-appearance is on, so menu items would never show an icon.
+    # Every <menuitem> proxy is a GtkImageMenuItem (gtkaction.c
+    # menu_item_type), so items that declare a logical_icon get a real 16x16
+    # pixbuf from PACIcons instead; items without it stay icon-less.
+    eval {
+        require PACIcons;
+        foreach my $path (keys %icons) {
+            my $w = $ui->get_widget('/Menu' . $path);
+            next unless defined $w && $w->can('set_image');
+            $w->set_image(PACIcons::icon_image($icons{$path}{logical}, $icons{$path}{stock}, 'menu'));
+            $w->set_always_show_image(1) if $w->can('set_always_show_image');
+        }
+        1;
+    } or do {
+        print STDERR "WARN: could not apply popup-menu icons: $@";
+    };
 
     $WIDGET_POPUP = $ui->get_widget('/Menu');
     $WIDGET_POPUP->show_all();
@@ -2728,6 +2748,7 @@ sub _wPopUpMenu {
         my $mref = shift;
         my $props = shift;
         my $path = shift // '';
+        my $icons = shift;
 
         my $xml = '';
 
@@ -2755,8 +2776,12 @@ sub _wPopUpMenu {
                 $$props{$path}{sensitive} = $sensitive;
                 $$props{$path}{tooltip_text} = $tooltip;
                 $$props{$path}{use_underline} = 0;
+                if ($$m{logical_icon}) {
+                    $$icons{$path}{logical} = $$m{logical_icon};
+                    $$icons{$path}{stock}   = $$m{stockicon};
+                }
 
-                $xml .= _buildMenuData($menu_array, $$m{submenu}, $props, $path);
+                $xml .= _buildMenuData($menu_array, $$m{submenu}, $props, $path, $icons);
                 $xml .= "</menu>\n";
             } else {
                 $xml .= qq|<menuitem action="MenuItem@{[__($label)]}:$jari:EndMenuItem"/>\n|;
@@ -2772,6 +2797,10 @@ sub _wPopUpMenu {
                 $$props{$path}{sensitive} = $sensitive;
                 $$props{$path}{tooltip_text} = $tooltip;
                 $$props{$path}{use_underline} = 0;
+                if ($$m{logical_icon}) {
+                    $$icons{$path}{logical} = $$m{logical_icon};
+                    $$icons{$path}{stock}   = $$m{stockicon};
+                }
             }
 
             $path = $pre_path;

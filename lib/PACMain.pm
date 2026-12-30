@@ -3677,7 +3677,7 @@ sub _treeConnections_menu {
     # Expand All
     push(@tree_menu_items, {
         label => _t('Expand all'),
-    logical_icon => 'add', stockicon => 'gtk-add',
+    stockicon => 'gtk-add',
         shortcut => $PACMain::FUNCS{_KEYBINDS}->GetAccelerator('treeConnections','expand_all'),
         tooltip => _t('Expand ALL (including sub-nodes)'),
         sensitive => 1,
@@ -3686,7 +3686,7 @@ sub _treeConnections_menu {
     # Collapse All
     push(@tree_menu_items, {
         label => _t('Collapse all'),
-    logical_icon => 'delete_action', stockicon => 'gtk-remove',
+    stockicon => 'gtk-remove',
         shortcut => $PACMain::FUNCS{_KEYBINDS}->GetAccelerator('treeConnections','collaps_all'),
         tooltip => _t('Collapse ALL (including sub-nodes)'),
         sensitive => 1,

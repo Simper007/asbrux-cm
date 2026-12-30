@@ -229,7 +229,7 @@ sub _trayMenu {
 
     my @m;
 
-    push(@m, {label => _t('Local Shell'), logical_icon => 'home_action', stockicon => 'gtk-home', code => sub {$PACMain::FUNCS{_MAIN}{_GUI}{shellBtn}->clicked();}});
+    push(@m, {label => _t('Local Shell'), logical_icon => 'shell', stockicon => 'gtk-home', code => sub {$PACMain::FUNCS{_MAIN}{_GUI}{shellBtn}->clicked();}});
     push(@m, {separator => 1});
     push(@m, {label => _t('Clusters'), stockicon => 'asbru-cluster-manager', submenu => _menuClusterConnections});
     push(@m, {label => _t('Favourites'), stockicon => 'asbru-favourite-on', submenu => _menuFavouriteConnections});

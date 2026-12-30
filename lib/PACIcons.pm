@@ -79,6 +79,8 @@ our %ICON_FILE_ALIASES = (
     'settings' => 'asbru-preferences',
     'help' => 'asbru-help',
     'about' => 'asbru-about',
+    'help_action' => 'asbru-help',
+    'about_action' => 'asbru-about',
     'quit' => 'asbru-quit',
     'quit_action' => 'asbru-quit',
     'scripts' => 'asbru-script',
@@ -140,6 +142,23 @@ our %ICON_MAP = (
     'find' => 'edit-find',
     'replace' => 'edit-find-replace',
     'select_all' => 'edit-select-all',
+
+    # Menu-item logical names (GTK action-style names declared by context
+    # menus); targets verified against modern freedesktop/Adwaita themes.
+    'copy_action' => 'edit-copy',
+    'cut_action' => 'edit-cut',
+    'paste_action' => 'edit-paste',
+    'delete_action' => 'edit-delete',
+    'execute_action' => 'system-run',
+    'home_action' => 'go-home',
+    'jump_to' => 'go-jump',
+    'media_record' => 'media-record',
+    'media_play' => 'media-playback-start',
+    'media_stop' => 'media-playback-stop',
+    'stop_action' => 'media-playback-stop',
+    'new' => 'document-new',
+    'question_action' => 'dialog-question',
+    'zoom_fit' => 'zoom-fit-best',
     
     # Status icons
     'status_connected' => 'network-transmit-receive',
@@ -497,6 +516,9 @@ sub _create_icon_pixbuf {
     'terminal-options' => ['utilities-terminal-symbolic', 'utilities-terminal', 'terminal', 'preferences-desktop'],
     'local-shell-options' => ['application-x-shellscript', 'text-x-script', 'utilities-terminal-symbolic', 'utilities-terminal'],
     'network-settings' => ['network-wired-symbolic', 'network-wired', 'preferences-system-network', 'network-workgroup'],
+    # 'disconnect' maps to 'network-disconnect', which modern themes do
+    # not ship; network-offline is the closest existing system icon.
+    'disconnect' => ['network-offline'],
     );
     
     if ($logical_name && exists $generic_fallbacks{$logical_name}) {
