@@ -257,8 +257,8 @@ my @expected_declared = qw(
 is_deeply([sort keys %declared], [sort @expected_declared],
     'declared-name inventory pinned: exactly the 35 expected names');
 is(scalar(@expected_declared), 35, 'inventory pin lists 35 names');
-is($raw_occurrences, 116,
-    'raw logical_icon => census pinned: 115 literal + 1 ternary occurrences');
+is($raw_occurrences, 118,
+    'raw logical_icon => census pinned: 117 literal + 1 ternary occurrences');
 is($hidden_occurrences, 1,
     'exactly one non-literal declaration form (PACTerminal media ternary)');
 

@@ -2440,14 +2440,25 @@ sub _vteMenu {
             }
         });
     }
-    # Add to cluster
-    push(@vte_menu_items,
-    {
-        label => ($$self{_CLUSTER} eq '' ? _t('Add to Cluster') : _t('Change to Cluster')),
-    logical_icon => 'add', stockicon => 'gtk-add',
-        sensitive => 1,
-        submenu => \@submenu_cluster
-    });
+    # Add to cluster / change to another cluster: the two shapes get their
+    # own icons (N-2) -- a "change" action must not show a "plus" icon.
+    if ($$self{_CLUSTER} eq '') {
+        push(@vte_menu_items,
+        {
+            label => _t('Add to Cluster'),
+            logical_icon => 'add', stockicon => 'gtk-add',
+            sensitive => 1,
+            submenu => \@submenu_cluster
+        });
+    } else {
+        push(@vte_menu_items,
+        {
+            label => _t('Change to Cluster'),
+            logical_icon => 'edit', stockicon => 'gtk-edit',
+            sensitive => 1,
+            submenu => \@submenu_cluster
+        });
+    }
     # Remove from cluster
     push(@vte_menu_items,
     {
@@ -3591,13 +3602,25 @@ sub _tabMenu {
             }
         });
     }
-    push(@vte_menu_items,
-    {
-        label => ($$self{_CLUSTER} eq '' ? _t('Add to Cluster') : _t('Change to Cluster')),
-    stockicon => 'gtk-add', logical_icon => 'add',
-        sensitive => 1,
-        submenu => \@submenu_cluster
-    });
+    # Add to cluster / change to another cluster: the two shapes get their
+    # own icons (N-2) -- a "change" action must not show a "plus" icon.
+    if ($$self{_CLUSTER} eq '') {
+        push(@vte_menu_items,
+        {
+            label => _t('Add to Cluster'),
+            logical_icon => 'add', stockicon => 'gtk-add',
+            sensitive => 1,
+            submenu => \@submenu_cluster
+        });
+    } else {
+        push(@vte_menu_items,
+        {
+            label => _t('Change to Cluster'),
+            logical_icon => 'edit', stockicon => 'gtk-edit',
+            sensitive => 1,
+            submenu => \@submenu_cluster
+        });
+    }
     push(@vte_menu_items,
     {
         label => _t('Remove from Cluster'),
