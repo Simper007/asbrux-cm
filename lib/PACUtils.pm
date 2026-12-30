@@ -2835,8 +2835,15 @@ sub _wMessage {
     my $msg = shift;
     my $modal = shift // 1;
     my $selectable = shift // 0;
-    my $class =  shift // 'w-warning';
-    my $msg_type = 'GTK_MESSAGE_WARNING';
+    my $class = shift;
+    # Optional explicit message type, 6th parameter: 'GTK_MESSAGE_ERROR',
+    # 'GTK_MESSAGE_WARNING', 'GTK_MESSAGE_INFO', 'GTK_MESSAGE_QUESTION' or
+    # 'GTK_MESSAGE_OTHER'. When omitted (undef), the legacy behaviour is
+    # unchanged: WARNING by default, ERROR (with the w-error class) when the
+    # message text matches /error/i. When given, it wins over that heuristic.
+    my $msg_type = shift;
+    my $class_given = defined $class;
+    $class //= 'w-warning';
 
     if (defined $window && ref $window ne 'Gtk3::Window') {
         print STDERR "WARN: Wrong parent parameter received _wMessage ",ref $window,"\n";
@@ -2845,10 +2852,16 @@ sub _wMessage {
     if (!$window) {
         $window = $PACMain::FUNCS{_MAIN}{_GUI}{main};
     }
-    if ($msg =~ /error/i) {
+    if (defined $msg_type) {
+        # Explicit type: skip the text heuristic, but keep the CSS class in
+        # sync so an ERROR dialog does not render with the warning style
+        # (an explicitly passed $class still wins).
+        $class = 'w-error' if !$class_given && $msg_type eq 'GTK_MESSAGE_ERROR';
+    } elsif ($msg =~ /error/i) {
         $msg_type = 'GTK_MESSAGE_ERROR';
         $class = 'w-error';
     }
+    $msg_type //= 'GTK_MESSAGE_WARNING';
     my $windowConfirm = Gtk3::MessageDialog->new(
         $window,
         'GTK_DIALOG_DESTROY_WITH_PARENT',
@@ -6034,13 +6047,20 @@ Support function to build and xml file to build the popup menu
 
 Support function to calculate the location of the popup menu
 
-=head2 sub _wMessage(window,msg,modal,selectable,class)
+=head2 sub _wMessage(window,msg,modal,selectable,class,msg_type)
 
     window      parent window to be transient for
     msg         message to display
     modal       0 no, 1 yes (defaul yes)
     selectable  should message be selectable (default no)
     class       css class : w-warning, w-info, w-error (default w-warning)
+    msg_type    optional explicit GTK message type (GTK_MESSAGE_ERROR,
+                GTK_MESSAGE_WARNING, GTK_MESSAGE_INFO, GTK_MESSAGE_QUESTION
+                or GTK_MESSAGE_OTHER).  When omitted, the legacy behaviour
+                applies: WARNING, overridden to ERROR (with the w-error
+                class) when the message text matches /error/i.  When given,
+                it wins over the heuristic; an ERROR type also switches the
+                default w-warning class to w-error unless class was passed.
 
 Create a modal message to the user
 
