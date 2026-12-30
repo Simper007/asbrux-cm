@@ -223,6 +223,32 @@ BEGIN {
 
 use FindBin qw ($RealBin $Bin $Script);
 use lib "$RealBin/lib", "$RealBin/lib/ex", "$RealBin/lib/edit";
+
+# B11: GTK >= 3.24 prints "Gtk-WARNING **: gtk_disable_setlocale() must be
+# called before gtk_init()" when the helper runs after the first gtk_init().
+# The first init happens while the modules below load (the first
+# `use Gtk3 '-init'` among PACMain/PACUtils and their transitive deps,
+# e.g. PACIcons.pm / PACTray.pm), so the locale re-application has to be
+# disarmed here, before any of them load.  The runtime call further down
+# then stays only as a guarded fallback (see $GTK_LOCALE_PREINIT_DONE).
+my $GTK_LOCALE_PREINIT_DONE;
+BEGIN {
+    # require + import, not use-with-'-init': '-init' would run gtk_init()
+    # before the helper below could disarm the locale re-application, and a
+    # bare require is not enough either - Gtk3 registers its typelib function
+    # table in import(), without it the disable_setlocale stub cannot
+    # dispatch to the C function.  Any failure leaves the flag unset and the
+    # runtime block below retries (old Gtk3: WARN as before).
+    eval {
+        require Gtk3;
+        Gtk3->import();
+        if (defined &Gtk3::disable_setlocale) {
+            Gtk3::disable_setlocale();
+            $GTK_LOCALE_PREINIT_DONE = 1;
+        }
+    };
+}
+
 use File::Copy;
 use PACConfigData qw(load_yaml_config);
 use PACConfigDir;
@@ -293,10 +319,16 @@ $ENV{'ASBRU_UI_LANG'} = $ENV{'LC_ALL'} || $ENV{'LC_MESSAGES'} || $ENV{'LANG'} ||
 # the chosen LANG, so disable further re-application and keep the
 # message locale PACUtils set at load time.  Guarded because very
 # old Gtk3 builds lack the helper (worst case there: the reset above).
-if (defined &Gtk3::disable_setlocale) {
-    Gtk3::disable_setlocale();
-} else {
-    print STDERR "WARN: Gtk3 has no disable_setlocale(); the GUI locale may reset to the child LANG\n";
+# B11: normally already disarmed in the BEGIN block before the first
+# gtk_init() - GTK >= 3.24 warns when the helper runs after init, so an
+# unguarded second call here would re-trigger that very warning.  This
+# stays only as a fallback for builds where the early load failed.
+unless ($GTK_LOCALE_PREINIT_DONE) {
+    if (defined &Gtk3::disable_setlocale) {
+        Gtk3::disable_setlocale();
+    } else {
+        print STDERR "WARN: Gtk3 has no disable_setlocale(); the GUI locale may reset to the child LANG\n";
+    }
 }
 $ENV{'LANG'} = $ASBRU_LANG;
 
