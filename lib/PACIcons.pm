@@ -46,7 +46,6 @@ our @EXPORT = qw(
     get_icon_theme
     has_icon
     load_icon_from_theme
-    get_fallback_icon
 );
 
 ###################################################################
@@ -334,14 +333,16 @@ sub has_icon {
     $size ||= $ICON_SIZES{'button'};
     $size = $ICON_SIZES{$size} if exists $ICON_SIZES{$size};
     
-    eval {
-        return $theme->has_icon($icon_name);
-    };
-    
+    # NOTE: a `return` inside an eval BLOCK is eval-local -- it does NOT exit
+    # this sub -- so the result has to be captured and returned after the eval.
+    my $ok = eval { $theme->has_icon($icon_name) };
+
     if ($@) {
         warn "PACIcons: Error checking icon '$icon_name': $@" if $ENV{ASBRU_DEBUG};
         return 0;
     }
+
+    return $ok ? 1 : 0;
 }
 
 =head2 load_icon_from_theme($icon_name, $size)
@@ -381,34 +382,6 @@ sub load_icon_from_theme {
     }
     
     return $pixbuf;
-}
-
-=head2 get_fallback_icon($size)
-
-Returns a fallback icon when no other icon is available.
-
-=cut
-
-sub get_fallback_icon {
-    my ($size) = @_;
-    
-    $size ||= $ICON_SIZES{'button'};
-    $size = $ICON_SIZES{$size} if exists $ICON_SIZES{$size};
-    
-    # Try common fallback icons
-    my @fallbacks = ('image-missing', 'gtk-missing-image', 'application-x-executable');
-    
-    my $theme = get_icon_theme();
-    return undef unless $theme;
-    
-    foreach my $fallback (@fallbacks) {
-        if (has_icon($fallback, $size)) {
-            return load_icon_from_theme($fallback, $size);
-        }
-    }
-    
-    # Return undef if no fallback available
-    return undef;
 }
 
 ###################################################################
@@ -541,11 +514,8 @@ sub _create_icon_pixbuf {
         last if $pixbuf;
     }
     
-    # Try fallback icon if all candidates failed
-    if (!$pixbuf) {
-        $pixbuf = get_fallback_icon($icon_size);
-    }
-    
+    # No image-missing fallback on purpose: with set_always_show_image(1) a
+    # missing-image glyph is worse than no icon at all (B13 decision).
     return $pixbuf;
 }
 
@@ -598,10 +568,6 @@ Checks if an icon exists in the current theme.
 =item load_icon_from_theme($icon_name, $size)
 
 Loads an icon from the current theme.
-
-=item get_fallback_icon($size)
-
-Returns a fallback icon when no other icon is available.
 
 =back
 

@@ -258,18 +258,15 @@ sub _initGUI {
                                 }
                                       } elsif ($label_text =~ /Terminal Options/) {
                                         my $pix = PACIcons::load_icon_from_theme('utilities-terminal', 'dialog')
-                                            // PACIcons::load_icon_from_theme('terminal-options', 'dialog')
-                                            // PACIcons::get_fallback_icon('dialog');
+                                            // PACIcons::load_icon_from_theme('terminal-options', 'dialog');
                                         $pix ? $child->set_from_pixbuf($pix) : $child->set_from_icon_name('preferences-desktop', 'dialog');
                                       } elsif ($label_text =~ /Local Shell Options/) {
                                         my $pix = PACIcons::load_icon_from_theme('application-x-shellscript', 'dialog')
-                                            // PACIcons::load_icon_from_theme('local-shell-options', 'dialog')
-                                            // PACIcons::get_fallback_icon('dialog');
+                                            // PACIcons::load_icon_from_theme('local-shell-options', 'dialog');
                                         $pix ? $child->set_from_pixbuf($pix) : $child->set_from_icon_name('text-x-script', 'dialog');
                                       } elsif ($label_text =~ /Network Settings/) {
                                         my $pix = PACIcons::load_icon_from_theme('network-wired', 'dialog')
-                                            // PACIcons::load_icon_from_theme('network-settings', 'dialog')
-                                            // PACIcons::get_fallback_icon('dialog');
+                                            // PACIcons::load_icon_from_theme('network-settings', 'dialog');
                                         $pix ? $child->set_from_pixbuf($pix) : $child->set_from_icon_name('preferences-system-network', 'dialog');
                             } elsif ($label_text =~ /Global Variables/) {
                                 $child->set_from_pixbuf(PACIcons::load_icon_from_theme('folder-documents', 'dialog'));

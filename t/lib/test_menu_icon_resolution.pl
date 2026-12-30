@@ -196,6 +196,7 @@ sub record_decl {
         unless grep { $_ eq $file } @{ $declared{$logical}{files} // [] };
 }
 
+my ($raw_occurrences, $hidden_occurrences) = (0, 0);
 my @pm_files;
 find({
         wanted => sub {
@@ -210,6 +211,12 @@ foreach my $path (@pm_files) {
     open(my $fm, '<', $path) or next;
     my $src = do { local $/; <$fm> };
     close $fm;
+    # Completeness census (TODO 1415): every raw occurrence, and the ones the
+    # literal-form regexes below cannot see (non-quote char after `=>`).
+    $raw_occurrences += () = $src =~ /logical_icon\s*=>/g;
+    while ($src =~ /logical_icon\s*=>\s*(.)/gs) {
+        $hidden_occurrences++ unless $1 eq q{'};
+    }
     # logical_icon first, stockicon adjacent (may be on the next line)
     while ($src =~ /logical_icon\s*=>\s*'([^']+)'\s*,\s*stockicon\s*=>\s*'([^']+)'/g) {
         record_decl($1, $2, $path);
@@ -234,19 +241,37 @@ ok(!exists $declared{'fullscreen'},
     'no menu declares fullscreen any more (D-3a removals)');
 ok(!exists $declared{'leave_fullscreen'},
     'no menu declares leave_fullscreen any more (D-3a removals)');
-cmp_ok(scalar(keys %declared), '>=', 35,
-    'declared-name set complete (34 regex-visible + ternary media_play)');
+# --- scanner completeness guards (TODO 1415) -----------------------------------
+# The regexes above only see literal `logical_icon => 'name',` declarations,
+# and a `>= N` count does not prove the inventory is complete.  Pin (a) the
+# exact declared-name set and (b) the raw occurrence census, so a declaration
+# in an unparseable format -- or a removed/renamed one -- fails here instead
+# of silently dropping out of the resolution check below.
+my @expected_declared = qw(
+    about_action add close cluster connect copy_action cut_action delete
+    delete_action disconnect edit edit-paste execute_action find_action
+    help_action home_action input-keyboard jump_to media_play media_record
+    media_stop new open paste_action preferences question_action quit_action
+    refresh save save_as sftp shell spell_check stop_action zoom_fit
+);
+is_deeply([sort keys %declared], [sort @expected_declared],
+    'declared-name inventory pinned: exactly the 35 expected names');
+is(scalar(@expected_declared), 35, 'inventory pin lists 35 names');
+is($raw_occurrences, 116,
+    'raw logical_icon => census pinned: 115 literal + 1 ternary occurrences');
+is($hidden_occurrences, 1,
+    'exactly one non-literal declaration form (PACTerminal media ternary)');
 
 # --- every declared name must resolve ------------------------------------------
 my @unresolved;
 foreach my $logical (sort keys %declared) {
     my $via = resolve_sim($logical, $declared{$logical}{stock});
     ok(defined $via,
-        "$logical resolves" . (defined $via ? " via $via" : ' -- FALLS THROUGH to image-missing'))
+        "$logical resolves" . (defined $via ? " via $via" : ' -- UNRESOLVED, renders no icon'))
         or push @unresolved, $logical;
 }
 is_deeply(\@unresolved, [],
-    'every declared logical_icon resolves (no image-missing fallback)');
+    'every declared logical_icon resolves via bundled file or system theme');
 
 # --- control: the simulation can actually fail ----------------------------------
 is(resolve_sim('zzz_not_an_icon', undef), undef,

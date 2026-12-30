@@ -338,10 +338,6 @@ sub _applyLeftPaneIcons {
             $pixbuf = eval { PACIcons::load_icon_from_theme($cand, 'dialog') };
             last if $pixbuf;
         }
-        # Fallbacks if needed
-        if (!$pixbuf) {
-            $pixbuf = eval { PACIcons::get_fallback_icon('dialog') };
-        }
         next unless $pixbuf;
 
         if ($image_widget) {
@@ -400,7 +396,6 @@ sub _applyLeftPaneLabelIcons {
             $pixbuf = eval { PACIcons::load_icon_from_theme($cand, 'dialog') };
             last CAND if $pixbuf;
         }
-        $pixbuf ||= eval { PACIcons::get_fallback_icon('dialog') };
         next unless $pixbuf;
 
         if ($image_widget) {
@@ -427,7 +422,6 @@ sub _applyConnOptionsGlyph {
         $pixbuf = eval { PACIcons::load_icon_from_theme($c, $size_label) };
         last if $pixbuf;
     }
-    $pixbuf ||= eval { PACIcons::get_fallback_icon($size_label) };
     my $img = eval { _($self, 'imageConnOptions') };
     eval { $img->set_from_pixbuf($pixbuf) } if $img && $pixbuf;
 }
