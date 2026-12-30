@@ -344,6 +344,7 @@ if ((defined $METHOD) && ($METHOD =~ /^(?:ssh|autossh|SSH)$/i)) {
         PACLogger::log_error("SSH destination is empty for profile '$NAME' (UUID=$UUID)");
         ctrl("CLOSE:Destination host/IP is empty. Please set IP/Host in the profile.");
         _hardClose($EXP, $UUID);
+        exit 1; # M1/B8: abort for real - without this the script fell through and kept building/spawning a command with an empty destination
     }
 }
 
@@ -421,6 +422,16 @@ sub ctrl {
         # When running without PACMain socket (e.g., tests), emit a plain line
         if ($ENV{ASBRU_TEST_VERBOSE} || $ENV{ASBRU_SKIP_SOCKETS}) {
             _out("$msg\n");
+        }
+        # M1/B8: under GETCMD open_socket() intentionally leaves $SOCKET
+        # undef, so every ctrl() message - above all the CLOSE: failure
+        # reasons - was swallowed and the editor could only show its generic
+        # "Could not get the command line". Duplicate it to STDERR: run_cmd()
+        # captures it and PACEdit logs it there (the user dialog stays
+        # generic - the reason may carry connection details). STDOUT remains
+        # reserved for the command line itself.
+        if ($GETCMD) {
+            print STDERR "$msg\n";
         }
         return 1;
     }
