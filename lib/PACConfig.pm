@@ -36,7 +36,7 @@ use strict;
 use warnings;
 
 use FindBin qw ($RealBin $Bin $Script);
-use PACConfigData qw(load_yaml_config save_yaml_config clone_data validate_config_structure);
+use PACConfigData qw(load_yaml_config save_yaml_config validate_config_structure);
 use YAML::XS;  # Modern YAML processor
 use Storable qw(dclone);
 # use Glib::IO; # GSettings - commented out as not available on all systems
