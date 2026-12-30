@@ -922,21 +922,91 @@ sub _execScript {
     return 1;
 }
 
+# Shell-quote $s for POSIX sh: wrap in single quotes, escaping embedded '
+# with the '\'' idiom (same construction as the cmd-file wrapper below).
+sub _shquote_single {
+    my ($s) = @_;
+    $s = '' unless defined $s;
+    $s =~ s/'/'\\''/g;
+    return "'$s'";
+}
+
+# One token inside an ssh ProxyCommand value. ssh expands %-specifiers in
+# ProxyCommand BEFORE handing the value to sh -c (verified on OpenSSH
+# 9.6p1: an unknown %x aborts ssh before the command runs; %% yields a
+# literal %), so literal % in e.g. a proxy password must be doubled here;
+# the token is then shell-quoted for the inner sh.
+sub _proxy_cmd_token {
+    my ($s) = @_;
+    return "'" . _proxy_cmd_token_body($s) . "'";
+}
+
+# The unquoted rendering of one ProxyCommand token: % doubled for ssh's
+# expansion, then ' escaped for the inner sh - the same two steps
+# _proxy_cmd_token applies.  Shared with _mask_proxy_secrets so the masking
+# knows every form a password can take inside a rendered command (B10
+# review: raw-only masking leaked the %-doubled/'-escaped form).
+sub _proxy_cmd_token_body {
+    my ($s) = @_;
+    $s = '' unless defined $s;
+    $s =~ s/%/%%/g;
+    $s =~ s/'/'\\''/g;
+    return $s;
+}
+
+# Replace the proxy password with a fixed marker before a string reaches
+# logs or status messages - same <<hidden_password>> convention as the RDP
+# /p: masking. No-op while no proxy password is set.
+# The password can appear in two forms: raw (<<proxy_pass>> substitution,
+# ncat --proxy-auth argv) and the ProxyCommand token body
+# (_proxy_cmd_token_body).  Mask the longer form first so a shorter one
+# cannot leave a partial residue of the password inside the longer one.
+sub _mask_proxy_secrets {
+    my ($text) = @_;
+    return $text unless defined $proxy_pass && $proxy_pass ne '';
+    my %seen;
+    for my $secret (sort { length($b) <=> length($a) }
+                      grep { defined && length && !$seen{$_}++ }
+                      (_proxy_cmd_token_body($proxy_pass), $proxy_pass)) {
+        $text =~ s/\Q$secret\E/<<hidden_password>>/g;
+    }
+    return $text;
+}
+
 sub _getProxyCmd {
     my ($proxy_type, $proxy_ip, $proxy_port, $proxy_user, $proxy_pass) = @_;
-    # Return argv in list context, and a display string in scalar context
+    # List context: raw argv for direct exec (IPC::Open3 in _openSocksTunnel).
+    # Scalar context: a ready-to-embed ssh ProxyCommand value - every token
+    # shell-quoted for the inner sh, % doubled for ssh's ProxyCommand
+    # expansion, plus the %h %p tail that carries the destination through.
     my @argv;
     if (defined($proxy_user) && $proxy_user ne '') {
+        # OpenBSD nc cannot authenticate to the proxy; only ncat can.
         if (PACUtils::which_cached('ncat')) {
             @argv = ('ncat','--proxy',"$proxy_ip:$proxy_port",'--proxy-type',$proxy_type,'--proxy-auth',"$proxy_user:$proxy_pass");
         } else {
-            print("$COLOR{'err'}ERROR$COLOR{'norm'}: ncat is required if using proxy user/password.\nncat is part of the nmap project (https://nmap.org/ncat/).\n");
-            die();
+            # B6 abort idiom; the message must never contain $proxy_pass.
+            PACLogger::log_error("Proxy authentication is enabled, but ncat is not installed");
+            ctrl("CLOSE:Proxy authentication requires ncat (nmap package); netcat does not support proxy authentication. Install ncat and retry.");
+            _hardClose($EXP, $UUID);
+            exit 1; # B10: abort for real - printing + die() left the session half-dead
         }
+    } elsif (PACUtils::which_cached('ncat')) {
+        @argv = ('ncat','--proxy',"$proxy_ip:$proxy_port",'--proxy-type',$proxy_type);
+    } elsif (PACUtils::which_cached('nc')) {
+        # OpenBSD nc: -X selects the proxy protocol; map explicitly instead
+        # of relying on the SOCKS5 default so socks4/http do not use 5.
+        my %nc_proto = (socks5 => '5', socks4 => '4', http => 'connect');
+        my $proto = $nc_proto{$proxy_type // 'socks5'} // '5';
+        @argv = ('nc','-X',$proto,'-x',"$proxy_ip:$proxy_port");
     } else {
-        @argv = ('nc','-x',"$proxy_ip:$proxy_port");
+        # B6 abort idiom; the message must never contain $proxy_pass.
+        PACLogger::log_error("Proxy is enabled, but no proxy helper is installed (looked for ncat and nc)");
+        ctrl("CLOSE:Proxy is enabled but no proxy helper is installed. Install ncat (nmap) or netcat and retry.");
+        _hardClose($EXP, $UUID);
+        exit 1; # B10: abort for real - the old nc -x fallback died with "nc: not found" at spawn
     }
-    return wantarray ? @argv : join(' ', @argv);
+    return wantarray ? @argv : join(' ', map { _proxy_cmd_token($_) } @argv) . " '%h' '%p'";
 }
 sub _setProxy {
     my ($method) = @_;
@@ -972,7 +1042,9 @@ sub _setProxy {
         }
         $proxy_cmd  = _getProxyCmd($proxy_type, $proxy_ip, $proxy_port, $proxy_user, $proxy_pass);
     if ($method =~ /ssh/i) {
-            $CONNECT_OPTS .= " -o ProxyCommand='$proxy_cmd %h %p'";
+            # B10: the scalar contract is already inner-sh quoted (%% for
+            # ssh's ProxyCommand expansion); wrap it as one shell token.
+            $CONNECT_OPTS .= " -o ProxyCommand=" . _shquote_single($proxy_cmd);
         } else {
             _openSocksTunnel();
         }
@@ -1083,7 +1155,8 @@ sub _setProxy {
             }
             $proxy_cmd  = _getProxyCmd($proxy_type, $proxy_ip, $proxy_port, $proxy_user, $proxy_pass);
             if ($method =~ /ssh/i) {
-                $CONNECT_OPTS .= " -o ProxyCommand='$proxy_cmd  %h %p'";
+                # B10: same wrapping as the profile-proxy branch above
+                $CONNECT_OPTS .= " -o ProxyCommand=" . _shquote_single($proxy_cmd);
             } else {
                 _openSocksTunnel();
             }
@@ -1533,7 +1606,7 @@ if (defined $METHOD) {
         if ($ENV{ASBRU_DEBUG}) {
             my $xid_status = defined $$CFG{'tmp'}{'xid'} ? "defined='$$CFG{'tmp'}{'xid'}'" : "undefined";
             PACLogger::log_debug("XID status: $xid_status");
-            PACLogger::log_debug("CONNECT_OPTS raw: '$CONNECT_OPTS'");
+            PACLogger::log_debug("CONNECT_OPTS raw: '" . _mask_proxy_secrets($CONNECT_OPTS) . "'");
             PACLogger::log_debug("METHOD: '$METHOD'");
         }
         
@@ -1555,7 +1628,7 @@ if (defined $METHOD) {
         }
         
         if ($ENV{ASBRU_DEBUG}) {
-            PACLogger::log_debug("CONNECT_OPTS filtered: '$CONNECT_OPTS'");
+            PACLogger::log_debug("CONNECT_OPTS filtered: '" . _mask_proxy_secrets($CONNECT_OPTS) . "'");
         }
         
         # Only auto-switch to xfreerdp on pure Wayland (not when using Xwayland/X11 backend)
@@ -1583,7 +1656,7 @@ if (defined $METHOD) {
             # Skip performance options like -P, -z, -x
             
             $CONNECT_OPTS = $xfreerdp_opts;
-            PACLogger::log_debug("🔧 Converted options: '$CONNECT_OPTS'") if $ENV{ASBRU_DEBUG};
+            PACLogger::log_debug("🔧 Converted options: '" . _mask_proxy_secrets($CONNECT_OPTS) . "'") if $ENV{ASBRU_DEBUG};
         } else {
             # Using X11 backend or user preference - keep original RDP client choice
             if ($is_wayland && (($ENV{GDK_BACKEND} // '') eq 'x11')) {
@@ -1738,7 +1811,7 @@ if (defined $METHOD) {
         }
     # Debug the actual command being executed
     if ($ENV{ASBRU_DEBUG}) {
-    PACLogger::log_debug("Final RDP command: $connection_txt");
+    PACLogger::log_debug("Final RDP command: " . _mask_proxy_secrets($connection_txt));
     }
     ctrl("RDP_METHOD:$METHOD");
     ctrl("RDP_CMD:$connection_txt");
@@ -1859,11 +1932,20 @@ if ($$CFG{'environments'}{$UUID}{'terminal options'}{'use personal settings'}) {
 
 $connection_cmd = subst($connection_cmd);
 if ($GETCMD) {
+    # B10 review: 'Get Command line' output is display-only - the proxy
+    # password must not reach it, in any rendered form.
     _out("<b>Command line:</b>\n");
-    _out(Glib::Markup::escape_text($connection_cmd));
+    _out(Glib::Markup::escape_text(_mask_proxy_secrets($connection_cmd)));
     if ($proxy_user ne '') {
         if (PACUtils::which_cached('ncat')) {
-            return "ncat --proxy $proxy_ip:$proxy_port --proxy-type $proxy_type --proxy-auth $proxy_user:\\\"$proxy_pass\\\"";
+            # This sat as a bare 'return' upstream, but it is the top level
+            # of the script: a return there is fatal ("Can't return outside
+            # a subroutine") and the value was never consumed - so the whole
+            # 'Get Command line' flow died (exit 255) for proxy connections
+            # whenever ncat was present.  Emit the masked hint as the extra
+            # line it was meant to be.
+            _out("\n" . Glib::Markup::escape_text(
+                "ncat --proxy $proxy_ip:$proxy_port --proxy-type $proxy_type --proxy-auth $proxy_user:\\\"" . _mask_proxy_secrets($proxy_pass) . "\\\""));
         }
     }
     exit 0;
@@ -1915,7 +1997,7 @@ if ($METHOD ne 'PACShell') {
 }
 
 # Spawn the session
-ctrl("SPAWNING:$connection_txt");
+ctrl("SPAWNING:" . _mask_proxy_secrets($connection_txt));
 my $external_dir = $ENV{'ASBRU_SUB_CWD'} // '.';
 
 # Special handling for RDP clients on Wayland - ensure proper DISPLAY
@@ -1932,7 +2014,7 @@ if (($METHOD eq 'rdesktop' || $METHOD =~ /freerdp/) && $is_wayland) {
 # Preflight: if any placeholder remains, log a clear diagnostic and stop
 if ($do_connection_cmd =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/ || $do_connection_cmd =~ /<<(?:proxy|jump)_(?:host|port|user|pass)>>/) {
     my $diag = $do_connection_cmd; $diag =~ s/\R/ /g;
-    PACLogger::log_error("Unresolved placeholders in command, aborting: $diag");
+    PACLogger::log_error("Unresolved placeholders in command, aborting: " . _mask_proxy_secrets($diag));
     ctrl("CLOSE:Unresolved placeholders remain in command. Check Global/Local variables and templates.");
     _hardClose($EXP, $UUID);
     exit 1; # B1: abort for real - without this the script fell through to spawn() on a dead handle
@@ -1968,7 +2050,7 @@ if ($METHOD =~ /^(?:ssh|autossh)$/i) {
     $dest_probe =~ s/\s+\z//;
     my $_dest_ok = ($dest_probe =~ /(?:-J\s+\S+\s+server|\b\w+@[^\s]+|\sserver\b|\s[^-][^\s]+)$/);
     if (!$_dest_ok) {
-        PACLogger::log_error("SSH command missing destination: $connection_cmd");
+        PACLogger::log_error("SSH command missing destination: " . _mask_proxy_secrets($connection_cmd));
         ctrl("CLOSE:SSH command missing destination host. Check IP/Host and User.");
         _hardClose($EXP, $UUID);
         exit 1; # B1: actually abort - falling through reached spawn() on a dead handle
@@ -1990,9 +2072,9 @@ if ($METHOD =~ /^(?:ssh|autossh)$/i) {
     } else {
         delete $ENV{NO_AT_BRIDGE};
     }
-    $EXP->spawn("$do_connection_cmd 2>&1") or die "Cannot spawn '$connection_cmd: $!\n";
+    $EXP->spawn("$do_connection_cmd 2>&1") or die "Cannot spawn '" . _mask_proxy_secrets($connection_cmd) . ": $!\n";
 }
-ctrl("SPAWNED:'$connection_txt' (PID:$$)");
+ctrl("SPAWNED:'" . _mask_proxy_secrets($connection_txt) . "' (PID:$$)");
 
 $EXP->exp_internal($DEBUG); # EXPECT DEBUG!!
 
