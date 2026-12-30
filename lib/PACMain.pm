@@ -3954,6 +3954,37 @@ sub _treeConnections_menu {
         });
     }
 
+    # F4: two-panel SFTP file transfer window for a single SSH connection.
+    # The gate is advisory at menu-build time; PACFileTransferUI->open_for()
+    # re-checks it on click.  PACFileTransferUI is required lazily inside
+    # code so the GTK module is not loaded until the item is actually used.
+    if (scalar(@sel) == 1) {
+        require PACFileTransfer;
+        my $ft_uuid = $sel[0];
+        my $ft_gate = PACFileTransfer::evaluate_gate($$self{_CFG}, $ft_uuid);
+        if ($ft_gate->{applicable}) {
+            my $ft_suffix = $ft_gate->{ok} ? ''
+                : $ft_gate->{reason} eq 'proxy' ? _t(' (unavailable for proxy connections)')
+                : _t(' (unavailable for manual authentication)');
+            push(@tree_menu_items, {
+                label        => _t('Transfer files...') . $ft_suffix,
+                logical_icon => 'sftp', stockicon => 'folder-remote',
+                tooltip      => _t('Open the two-panel SFTP file transfer window for this connection'),
+                sensitive    => $ft_gate->{ok} ? 1 : 0,
+                code         => sub {
+                    eval { require PACFileTransferUI; 1 } or do {
+                        _wMessage($$self{_GUI}{main},
+                            __(sprintf(_t('Could not open the file transfer window: %s'), $@)),
+                            1, 1, 'w-error');
+                        return 1;
+                    };
+                    PACFileTransferUI->open_for($self, $ft_uuid);
+                    return 1;
+                },
+            });
+        }
+    }
+
     push(@tree_menu_items, { separator => 1 });
     # Execute clustered
     push(@tree_menu_items, {
@@ -4461,6 +4492,15 @@ sub _quitProgram {
 
                     $RUNNING{$tmp_uuid}{terminal}->stop(1, 0);
                 }
+            }
+
+            # F4: tear down any open file-transfer windows without dialogs
+            # (the module is only loaded if a transfer window was ever opened;
+            # %PACFileTransferUI::WINDOWS stays empty otherwise).  The pragma
+            # silences the "used only once" hint for the lazy module's symbol.
+            {
+                no warnings 'once';
+                eval { PACFileTransferUI->shutdown_all() if keys %PACFileTransferUI::WINDOWS; };
             }
 
             Gtk3::main_iteration() while Gtk3::events_pending();   # Update GUI

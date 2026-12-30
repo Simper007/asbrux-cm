@@ -68,6 +68,8 @@ Requires:   vte291
 Requires:   adwaita-icon-theme
 Requires:   librsvg2
 Requires:   bash
+# F4: sftp client for the file-transfer window
+Requires:   openssh-clients
 Requires:   perl-IO-Tty
 Requires:   perl-IO-Stty
 %if 0%{?suse_version}

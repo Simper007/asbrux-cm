@@ -1,0 +1,265 @@
+#!/usr/bin/perl
+#
+# Source-inspection guards for the F4 file-transfer window wiring:
+#   - lib/PACFileTransferUI.pm: the GTK layer - module shape (Gtk3 WITHOUT
+#     -init), the B9 dialog rules (no own ->run(), no Gtk3::MessageDialog, no
+#     events_pending busy loops), the Glib::Timeout pump, all 12 manager
+#     event branches, the event_text mapper (literal msgids + placeholder
+#     arity), secret safety, the prepare_auth chain and the remote browser;
+#   - PACMain: ONE 'Transfer files...' tree menu item gated by
+#     PACFileTransfer::evaluate_gate (lazy require of the UI module inside
+#     code) and the _quitProgram shutdown_all hook after the terminal loop;
+#   - dist/rpm/asbru.spec: openssh-clients dependency for the sftp client.
+#
+# PACFileTransferUI/PACMain pull Gtk3 at compile time and a functional test
+# would need a display plus a live configuration; these guards inspect the
+# source text only - same pattern as test_f7_import_wizard_wiring.pl.  The
+# headless behaviour (event_text / local_list / plan_requests / prepare_auth)
+# is covered by test_file_transfer_ui_logic.pl.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin qw($Bin);
+use File::Spec;
+use Test::More;
+
+my $root = File::Spec->catdir($Bin, '..', '..');
+my $lib  = File::Spec->catdir($root, 'lib');
+
+sub slurp {
+    my ($path, $label) = @_;
+    ok(-f $path, "$label source found") or BAIL_OUT("missing $path");
+    open my $fh, '<', $path or BAIL_OUT("cannot read $path: $!");
+    my $src = do { local $/; <$fh> };
+    close $fh;
+    return $src;
+}
+
+# The closing brace of a sub sits in column 0 (nested blocks are indented),
+# same extraction as test_f7_import_wizard_wiring.pl.
+sub extract_sub {
+    my ($src, $name) = @_;
+    my ($body) = $src =~ /sub \Q$name\E\s*\{(.*?)\n\}/s;
+    return $body;
+}
+
+my $ui   = slurp(File::Spec->catfile($lib, 'PACFileTransferUI.pm'), 'PACFileTransferUI.pm');
+my $main = slurp(File::Spec->catfile($lib, 'PACMain.pm'), 'PACMain.pm');
+my $rpm  = slurp(File::Spec->catfile($root, 'dist', 'rpm', 'asbru.spec'), 'dist/rpm/asbru.spec');
+my $alt  = slurp(File::Spec->catfile($root, 'dist', 'alt', 'asbru.spec'), 'dist/alt/asbru.spec');
+
+# --- 1. module shape -----------------------------------------------------------
+like($ui, qr/^package PACFileTransferUI;/m, 'the module declares its package');
+like($ui, qr/use strict;\s*use warnings;\s*use utf8;/, 'the module uses strict/warnings/utf8');
+# Gtk3 is loaded WITHOUT -init: PACUtils/PACMain already ran gtk_init (same
+# pattern as PACImportWizard.pm), so no widget is created at load time.
+like($ui, qr/^use Gtk3;/m, 'the module loads Gtk3 (no -init)');
+unlike($ui, qr/use Gtk3 '-init'/, 'the module never re-initializes Gtk3');
+like($ui, qr/^use PACUtils;/m, 'the module uses PACUtils');
+like($ui, qr/^use PACFileTransfer;/m, 'the module uses the headless core');
+
+# --- 2. B9 dialog rules ---------------------------------------------------------
+unlike($ui, qr/Gtk3::MessageDialog->new/, 'the module never builds its own MessageDialog');
+unlike($ui, qr/\{window\}\s*->\s*run\b/, 'the window never calls ->run() on itself');
+unlike($ui, qr/^\s*while \(Gtk3::events_pending/m, 'no events_pending busy loop');
+like($ui, qr/_wMessage\(/, 'feedback goes through _wMessage');
+like($ui, qr/_wConfirm\(/, 'confirmation goes through _wConfirm');
+
+# --- 3. the pump ----------------------------------------------------------------
+like($ui, qr/Glib::Timeout->add\(50,/, 'the pump is a 50 ms Glib timeout');
+my $tick = extract_sub($ui, '_tick');
+ok(defined $tick, '_tick body extracted');
+like($tick, qr/->pump\(\)/, '_tick drives the core pump');
+like($tick, qr/->drain_events\(\)/, '_tick drains the event queue');
+like($tick, qr/Glib::Source->remove/, 'a failed pump removes its timeout source');
+like($tick, qr/return 1 if \$self->\{paused\};/, '_tick honours the paused flag');
+like($tick, qr/return 1 if \$self->\{closing\};/, '_tick honours the closing flag');
+like($tick, qr/eval \{ \$m->pump\(\); 1 \}/, 'pump() runs inside eval (never dies outward)');
+
+# --- 4. every manager event has a branch ----------------------------------------
+my $apply = extract_sub($ui, '_apply_event');
+ok(defined $apply, '_apply_event body extracted');
+for my $type (qw(phase request_start request_done request_failed progress
+                 warning error fatal cancelled queue_dropped ls_done ls_failed)) {
+    like($apply, qr/\$type eq '\Q$type\E'/, "event branch: $type");
+}
+
+# --- 5. the event_text mapper ----------------------------------------------------
+# code => [min_args, max_args, msgid] from plan 1.1.10.
+my %mapper = (
+    malformed_line     => [1, 1, 'Unrecognized line in the remote listing: %s'],
+    bad_local_path     => [1, 1, 'Invalid local path: %s'],
+    path_not_found     => [1, 1, 'Path not found: %s'],
+    broken_symlink     => [1, 1, 'Broken symbolic link skipped: %s'],
+    special_file       => [1, 1, 'Special file skipped: %s'],
+    unreadable_dir     => [1, 1, 'Directory could not be read: %s'],
+    depth_cap          => [2, 2, 'Too deeply nested, skipped: %s (limit %s)'],
+    dir_loop           => [1, 1, 'Directory loop detected, skipped: %s'],
+    symlink_loop       => [1, 1, 'Symbolic link loop detected, skipped: %s'],
+    remote_ls_failed   => [2, 2, 'Could not list remote directory %s: %s'],
+    remote_not_a_dir   => [2, 2, 'Remote path %s is not a directory (%s), skipped'],
+    bad_local_target   => [1, 1, 'Local target is not a directory: %s'],
+    bad_entries        => [0, 0, 'Internal error: the transfer plan has no entries'],
+    remote_base_missing => [1, 1, 'Remote directory does not exist: %s'],
+    bad_remote_base    => [1, 1, 'Invalid remote path: %s'],
+    bad_direction      => [1, 1, 'Invalid transfer direction: %s'],
+    bad_ls_cb          => [0, 0, 'Internal error: no directory listing callback'],
+    unquotable_path    => [1, 1, 'The path cannot be quoted for SFTP: %s'],
+    mkdir_local_failed => [2, 2, 'Could not create the local directory %s: %s'],
+    mkdir_failed       => [1, 1, 'Could not create the remote directory: %s'],
+    transfer_failed    => [1, 1, 'Transfer failed: %s'],
+    browse_busy        => [0, 0, 'The connection is busy, try again later'],
+    manager_shutdown   => [0, 0, 'The transfer session is already closed'],
+    not_found          => [0, 0, 'Directory not found'],
+    error              => [0, 1, 'Could not read the directory: %s'],
+    cancelled          => [0, 0, 'Listing cancelled'],
+    hostkey_changed    => [1, 1, 'The host key has changed (%s) - connection refused. known_hosts was not modified.'],
+    hostkey_refused    => [1, 1, 'The host key was refused: %s'],
+    conn_lost          => [1, 1, 'Connection lost: %s'],
+    dns_error          => [1, 1, 'Could not resolve the host name: %s'],
+    auth_denied        => [1, 1, 'Authentication failed: %s'],
+    no_passphrase      => [1, 1, 'The private key needs a passphrase: %s'],
+    spawn_failed       => [0, 1, 'Could not start sftp: %s'],
+    connect_timeout    => [1, 1, 'Connection timed out (the connect limit was exceeded by %s seconds)'],
+    session_error      => [1, 1, 'Session error: %s'],
+    session_eof        => [0, 0, 'The sftp session ended unexpectedly'],
+    session_exit       => [1, 1, 'The sftp client exited: %s'],
+    bad_auth_type      => [0, 1, 'Unsupported authentication type: %s'],
+    bad_host           => [0, 0, 'The connection has no valid host name'],
+    bad_user           => [0, 0, 'The user name contains invalid characters'],
+    bad_port           => [1, 1, 'Invalid port: %s'],
+    no_password        => [0, 0, 'No password is saved for this connection'],
+    bad_key            => [0, 0, 'The private key path contains invalid characters'],
+    bad_pass           => [0, 0, 'The password contains invalid characters'],
+    bad_passphrase     => [0, 0, 'The passphrase contains invalid characters'],
+    invalid_dest       => [0, 0, 'Invalid destination for sftp'],
+    decrypt_failed     => [0, 0, 'Could not decrypt the saved credentials for this connection'],
+    keepass_failed     => [0, 0, 'Could not read the password from KeePassXC'],
+    no_connection      => [0, 0, 'The connection no longer exists'],
+);
+my $event_src = extract_sub($ui, 'event_text');
+ok(defined $event_src, 'event_text body extracted');
+for my $code (sort keys %mapper) {
+    my ($min, $max, $msgid) = @{ $mapper{$code} };
+    like($event_src, qr/\$code eq '\Q$code\E'\)\s*\{\s*\$text = _t\('\Q$msgid\E'\); \}/,
+        "event_text has a literal branch for $code");
+    my $n = () = $msgid =~ /%s/g;
+    ok($n >= $min && $n <= $max,
+        "$code msgid carries $n placeholder(s), allowed $min..$max");
+}
+like($event_src, qr/sprintf\(_t\('Unrecognized transfer message: %s'\), \$code\)/,
+    'unknown codes fall back to a message naming the code');
+# ls_failed-specific texts (plan 2 p.3): pinned exactly.
+like($event_src, qr/\$code eq 'not_found'\)\s*\{\s*\$text = _t\('Directory not found'\); \}/,
+    'ls_failed not_found text is the panel label, not a dialog');
+like($event_src, qr/\$code eq 'cancelled'\)\s*\{\s*\$text = _t\('Listing cancelled'\); \}/,
+    'ls_failed cancelled text is the panel label');
+
+# --- 6. secret safety -------------------------------------------------------------
+unlike($ui, qr/(?:_wMessage|_show_message)\([^;]*\{pass(?:word|phrase)\}/s,
+    'no dialog interpolates a password/passphrase');
+unlike($ui, qr/_log\([^;]*\{pass(?:word|phrase)\}/s,
+    'the log never interpolates a password/passphrase');
+unlike($ui, qr/print\s+STDERR[^\n]*\{auth\}/,
+    'no STDERR dump of the auth hash');
+unlike($ui, qr/\$ENV\{PASS/,
+    'the module never writes password environment variables');
+my $destroy = extract_sub($ui, '_destroy');
+ok(defined $destroy, '_destroy body extracted');
+like($destroy, qr/\{password\}\s*=\s*''/, 'the password is wiped on destroy');
+like($destroy, qr/\{passphrase\}\s*=\s*''/, 'the passphrase is wiped on destroy');
+like($destroy, qr/delete \$m->\{auth\}/, 'the auth hash is dropped on destroy');
+
+# --- 7. the authorization chain ---------------------------------------------------
+my $prep = extract_sub($ui, 'prepare_auth');
+ok(defined $prep, 'prepare_auth body extracted');
+like($prep, qr/dclone\(\$env_live\)/, 'prepare_auth works on a dclone of the live env');
+like($prep, qr/PACCryptStore::decrypt_env\(/, 'the copy is decrypted, never the live cfg');
+like($prep, qr/PACCryptStore::has_markers\(/, 'a surviving _crypt marker fails closed');
+like($prep, qr/PACCryptStore::decrypt_defaults\(/, 'defaults decryption is idempotent and live-safe');
+like($prep, qr/hasKeePassField\(/, 'the KeePass field check reads the live cfg');
+like($prep, qr/setMasterPassword\(/, 'a saved master password is applied');
+like($prep, qr/getMasterPassword\(/, 'the modal prompt exists for the no-password case');
+like($prep, qr/_subst\([^;]*,\s*1,\s*\$kpxc\)/,
+    '_subst runs with asbru_conn=1 and the KeePass object');
+like($prep, qr/PACFileTransfer::resolve_auth\(/, 'resolve_auth validates the substituted env');
+like($prep, qr/decrypt_failed/, 'the decrypt failure code is returned');
+like($prep, qr/keepass_failed/, 'the KeePass failure code is returned');
+like($ui, qr/eval \{ \$self->_build_auth\(\); 1 \}/,
+    'open_for wraps the auth build so a dying chain cannot leave a broken window registered');
+
+# --- 8. the remote browser ----------------------------------------------------------
+like($ui, qr/->browse_ls\(/, 'the browser drives browse_ls');
+like($ui, qr/\$self->_maybe_browse\(1\)/,
+    'Refresh forces a re-listing (the recovery path after a fatal)');
+my ($busy_seg) = $apply =~ /(browse_busy.*?)(?=\} elsif|\z)/s;
+ok(defined $busy_seg, 'the browse_busy branch was isolated');
+unlike($busy_seg // '', qr/_show_message|_wMessage/,
+    'browse_busy is silent for the user (plan 2 p.2)');
+like($ui, qr/sub remote_child \{/, 'remote_child exists');
+like($ui, qr/sub remote_parent \{/, 'remote_parent exists');
+like($ui, qr/sub remote_norm \{/, 'remote_norm exists');
+my @rowact = $ui =~ /signal_connect\('row-activated'/g;
+is(scalar(@rowact), 2, 'row-activated is connected on both panels');
+like($ui, qr/set_mode\('multiple'\)/, 'both panels use multiple selection');
+
+# --- 9. the PACMain menu item and the quit hook ---------------------------------------
+like($main, qr/label\s*=>\s*_t\('Transfer files\.\.\.'\)/, 'the tree menu offers the transfer item');
+like($main, qr/PACFileTransfer::evaluate_gate\(/, 'the item is gated by evaluate_gate');
+like($main, qr/_t\(' \(unavailable for proxy connections\)'\)/, 'the proxy suffix is translatable');
+like($main, qr/_t\(' \(unavailable for manual authentication\)'\)/, 'the manual-auth suffix is translatable');
+like($main, qr/sensitive\s*=>\s*\$ft_gate->\{ok\}/, 'sensitivity follows the gate');
+like($main, qr/code\s*=>\s*sub \{\s*\n\s*eval \{ require PACFileTransferUI;/,
+    'the UI module is required lazily INSIDE the menu code');
+like($main, qr/PACFileTransferUI->open_for\(\$self, \$ft_uuid\)/,
+    'the item opens the window for the captured uuid');
+unlike($main, qr/^use PACFileTransferUI;/m, 'PACMain has no static use of the UI module');
+# Ordering: after the Start block of the connections menu, before the
+# 'Execute in New Cluster...' separator group.
+my $i_tf    = index($main, "_t('Transfer files...')");
+my $i_start = rindex($main, "stockicon => 'gtk-execute'", $i_tf);
+# The same label also lives in the favourites menu; compare against the NEXT
+# occurrence (the separator group of the connections menu itself).
+my $i_exec  = index($main, "_t('Execute in New Cluster...')", $i_tf);
+ok($i_tf >= 0 && $i_start >= 0 && $i_tf > $i_start,
+    'the transfer item sits after the Start block');
+ok($i_tf >= 0 && $i_exec >= 0 && $i_tf < $i_exec,
+    'the transfer item sits before Execute in New Cluster');
+my $quit = extract_sub($main, '_quitProgram');
+ok(defined $quit, '_quitProgram body extracted');
+like($quit, qr/eval \{ PACFileTransferUI->shutdown_all\(\) if keys %PACFileTransferUI::WINDOWS; \};/,
+    'the quit hook shuts every transfer window down without dialogs');
+ok(index($quit, 'shutdown_all') > index($quit, '->stop(1, 0)'),
+    'the hook runs after the terminal stop loop');
+
+# --- 10. the RPM spec -----------------------------------------------------------------
+like($rpm, qr/^Requires:\s+openssh-clients\s*$/m, 'the RPM requires openssh-clients');
+like($rpm, qr/^# F4: sftp client for the file-transfer window$/m, 'the dependency carries the F4 comment');
+my $i_bash = index($rpm, "Requires:   bash");
+my $i_sftp = index($rpm, "Requires:   openssh-clients");
+my $i_tty  = index($rpm, "Requires:   perl-IO-Tty");
+ok($i_bash >= 0 && $i_sftp > $i_bash && $i_tty > $i_sftp,
+    'the dependency sits between bash and perl-IO-Tty');
+my $n_alt = () = $alt =~ /openssh-clients/g;
+is($n_alt, 1, 'the ALT spec still carries exactly one openssh-clients (untouched)');
+
+# --- 11. Appendix A.6 guards ---------------------------------------------------------
+like($ui, qr/sub plan_requests \{/, 'the module defines plan_requests');
+my @plan_calls = $ui =~ /\bplan_requests\(/g;
+ok(scalar(@plan_calls) >= 3,
+    'plan_requests is called from both enqueue paths and the control update');
+my $plan = extract_sub($ui, 'plan_requests');
+ok(defined $plan, 'plan_requests body extracted');
+like($plan, qr/direction\s*=> 'download'/, 'plan_requests forms download jobs');
+like($plan, qr/if \(\(\(\$e->\{type\}\) \/\/ ''\) eq 'dir'\) \{\s*push \@jobs, \{\s*direction\s*=> 'download'/,
+    'download jobs are formed only for type eq dir (folders only)');
+my $upd = extract_sub($ui, '_update_controls');
+ok(defined $upd, '_update_controls body extracted');
+like($upd, qr/\{btn_download\}/, '_update_controls drives btn_download');
+like($upd, qr/Only folders can be downloaded/,
+    '_update_controls swaps in the folder-only tooltip');
+like($ui, qr/my \$chk = Gtk3::CheckButton->new_with_label\(_t\('Overwrite existing files'\)\);\s*\n\s*\$chk->set_active\(0\);/,
+    'the overwrite checkbox starts unchecked (destinations skipped by default)');
+
+done_testing();
