@@ -75,6 +75,12 @@ my $HAVE_VTE = $PACVte::HAVE_VTE;
 my $APPNAME = $PACUtils::APPNAME;
 my $APPVERSION = $PACUtils::APPVERSION;
 my $APPICON = "$RealBin/res/asbru-logo-64.png";
+# Process-wide lazily loaded cache of the window icon pixbuf (C23): the
+# non-tabbed branch of _setTabColour runs on every focus/cursor event, and
+# set_icon_from_file() re-read and re-decoded the PNG from disk on each
+# call.  Stays undef until the first successful load, so a failure is
+# retried on the next call instead of being cached.
+my $APPICON_PIXBUF;
 my $CFG_DIR = $ENV{"ASBRU_CFG"};
 
 my $PAC_CONN = "$RealBin/lib/asbru_conn";
@@ -2961,6 +2967,20 @@ sub _vteMenu {
     return 1;
 }
 
+# Load (once) and return the window icon pixbuf.  The caller caches the
+# result in $APPICON_PIXBUF via //=, so the bundled PNG is read and decoded
+# at most once per process; on failure undef is returned and the next call
+# retries the load (C23).
+sub _windowIconPixbuf {
+    return undef unless defined $APPICON && -f $APPICON;
+    my $pixbuf = eval { Gtk3::Gdk::Pixbuf->new_from_file($APPICON) };
+    if ($@ || !defined $pixbuf) {
+        print STDERR "WARN: Could not load window icon $APPICON\n";
+        return undef;
+    }
+    return $pixbuf;
+}
+
 sub _setTabColour {
     my $self = shift;
     my $i = shift // 1;
@@ -3023,7 +3043,12 @@ sub _setTabColour {
         # Window identity: always the high-contrast app logo.  The old
         # low-contrast asbru_terminal* artwork is retired for window icons;
         # connection state stays visible via the status bar icon/text.
-        defined $$self{_WINDOWTERMINAL} and $$self{_WINDOWTERMINAL}->set_icon_from_file($APPICON);
+        # The pixbuf is loaded once process-wide (C23) instead of re-reading
+        # and re-decoding the PNG on every focus/cursor event.
+        if (defined $$self{_WINDOWTERMINAL}) {
+            $APPICON_PIXBUF //= _windowIconPixbuf();
+            $$self{_WINDOWTERMINAL}->set_icon($APPICON_PIXBUF) if defined $APPICON_PIXBUF;
+        }
     }
 
     # Set correct icon for hide/show button bar button
@@ -6364,6 +6389,10 @@ Validate the socket connection is from AsbruX application and not some other pro
 =head2 sub _vteMenu
 
 Display the popup Terminal menu on [shift] - right click
+
+=head2 sub _windowIconPixbuf
+
+Load the window icon pixbuf once for the //= cache used by _setTabColour (C23)
 
 =head2 sub _setTabColour
 
