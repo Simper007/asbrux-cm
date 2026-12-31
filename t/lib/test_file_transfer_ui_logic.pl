@@ -601,8 +601,9 @@ subtest 'prepare_auth: the live cfg stays lazy' => sub {
 };
 
 subtest '_maybe_browse: dedup, forced re-list and deferral' => sub {
-    # A stub window: _maybe_browse touches nothing but the manager and the
-    # (destroyed-guarded) log, so no widget and no session is needed.
+    # A stub window: _maybe_browse touches nothing but the manager, the
+    # (destroyed-guarded) log and - on a throw only - the remote error
+    # label, so no widget tree and no session is needed.
     # (The default manager is built outside the hash literal: a nested
     # 'bless {...}' next to a %over expansion trips the Perl 5.40 parser.)
     my $mk_obj = sub {
@@ -612,7 +613,7 @@ subtest '_maybe_browse: dedup, forced re-list and deferral' => sub {
         # gives the class name, not 'HASH'.
         $mgr = bless { calls => [], rc => 1 }, 'FakeMgr' unless defined $mgr;
         my %obj = (
-            gui             => {},
+            gui             => { lbl_remote_error => FakeLabel->new() },
             log             => [],
             destroyed       => 0,
             closing         => 0,
@@ -689,6 +690,14 @@ subtest '_maybe_browse: dedup, forced re-list and deferral' => sub {
     # so the next tick neither re-issues the call nor re-logs the error.
     ok(!defined $o->{remote_desired}, 'a thrown browse_ls drops the pending target');
     is($o->{remote_blocked}, 1, 'a thrown browse_ls blocks AUTO retries');
+    # C20 (MINOR-5): the throw must be VISIBLE, not just an ERROR line in
+    # the collapsed log expander - the remote error label carries the same
+    # message shape the ls_failed 'error' path uses.
+    is($o->{gui}{lbl_remote_error}{text},
+        'Could not read remote directory /b: stub browse_ls failure',
+        'the thrown error surfaces on the remote error label');
+    is($o->{gui}{lbl_remote_error}{shown}, 1,
+        'the remote error label is shown for the throw');
     my ($calls_before, $log_before) =
         (scalar @{ $o->{manager}{calls} }, scalar @{ $o->{log} });
     PACFileTransferUI::_maybe_browse($o);
@@ -850,6 +859,403 @@ subtest '_log: the TextView buffer is capped with the journal' => sub {
     like($buf->{text}, qr/b200\n\z/, 'and ends with the newest line');
 };
 
+subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => sub {
+    # The nav buttons are the only visible busy indicator for the two
+    # silent cases C20 closes: a listing in flight (Refresh click would be
+    # a no-op the core never sees) and an Up target deferred by a running
+    # transfer (OQ-3).  _selected_rows is stubbed to an empty list so the
+    # planner leaves the transfer buttons alone; every widget the control
+    # pass touches is a FakeCtl that records its sensitivity.
+    my $mk_ui = sub {
+        my (%over) = @_;
+        my $mgr = exists $over{manager} ? delete $over{manager}
+                : bless { calls => [], phase => 'ready' }, 'FakeMgr';
+        my %obj = (
+            gui => {
+                btn_local_up       => FakeCtl->new(),
+                btn_local_refresh  => FakeCtl->new(),
+                tree_local         => FakeCtl->new(),
+                btn_remote_up      => FakeCtl->new(),
+                btn_remote_refresh => FakeCtl->new(),
+                tree_remote        => FakeCtl->new(),
+                btn_upload         => FakeCtl->new(),
+                btn_download       => FakeCtl->new(),
+                btn_cancel         => FakeCtl->new(),
+                btn_close          => FakeCtl->new(),
+                chk_overwrite      => FakeCtl->new(),
+            },
+            manager         => $mgr,
+            destroyed       => 0,
+            closing         => 0,
+            local_cwd       => '/l',
+            remote_path     => '/r',
+            remote_desired  => '/r',
+            remote_inflight => 0,
+            remote_blocked  => 0,
+            active          => 0,
+            queued          => 0,
+            %over,
+        );
+        return bless \%obj, 'PACFileTransferUI';
+    };
+    local *PACFileTransferUI::_selected_rows = sub { return []; };
+
+    # Idle, mid-directory: both nav buttons live.
+    my $o = $mk_ui->();
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 1,
+        'Up is live mid-directory when idle');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 1,
+        'Refresh is live when idle');
+
+    # A listing in flight (MINOR-4): both grey out instead of dying
+    # silently - the click would never reach the core.
+    $o = $mk_ui->(remote_inflight => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0,
+        'a listing in flight disables Up');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 0,
+        'a listing in flight disables Refresh');
+
+    # A running transfer holds both: the queue may keep a nav target
+    # pending (OQ-3 deferral) and the session is not free anyway.
+    $o = $mk_ui->(active => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0, 'a transfer disables Up');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 0,
+        'a transfer disables Refresh');
+    $o = $mk_ui->(queued => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0, 'a queued job disables Up');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 0,
+        'a queued job disables Refresh');
+
+    # A deferred target that differs from the displayed listing (MINOR-4):
+    # Up waits for the target to land, Refresh stays live - clicking it
+    # abandons the pending target and re-lists the current directory.
+    $o = $mk_ui->(remote_desired => '/r/sub');
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0,
+        'a pending nav target disables Up until it lands');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 1,
+        'Refresh stays the escape hatch while a target is pending');
+    # The pending comparison normalises: a trailing slash is the same dir.
+    $o = $mk_ui->(remote_desired => '/r/');
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 1,
+        'a trailing slash does not count as a pending target');
+
+    # After a fatal the block takes over (MINOR-5): Up dies, Refresh is
+    # the manual recovery path (plan 2 p.9/p.15).
+    $o = $mk_ui->(remote_blocked => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0,
+        'the post-fatal block disables Up');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 1,
+        'Refresh remains the post-fatal recovery path');
+
+    # Root has nothing above; Refresh stays live.
+    $o = $mk_ui->(remote_path => '/', remote_desired => '/');
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0, 'Up is dead at the root');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 1,
+        'Refresh is live at the root');
+
+    # No manager yet (the pre-auth window): both nav buttons dead.
+    $o = $mk_ui->(manager => undef);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0,
+        'Up is dead before the session exists');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 0,
+        'Refresh is dead before the session exists');
+
+    # Idle: the overwrite checkbox is live (its value is snapshotted per
+    # Upload/Download click, OQ-2).
+    $o = $mk_ui->();
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{chk_overwrite}{sensitive}, 1,
+        'the overwrite checkbox is live when idle');
+
+    # Closing greys the whole control surface, Close itself included
+    # (MINOR-1: the checkbox used to stay live inside the grey surface).
+    $o = $mk_ui->(closing => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_remote_up}{sensitive}, 0, 'closing disables Up');
+    is($o->{gui}{btn_remote_refresh}{sensitive}, 0,
+        'closing disables Refresh');
+    is($o->{gui}{btn_close}{sensitive}, 0, 'closing disables Close itself');
+    is($o->{gui}{tree_remote}{sensitive}, 0, 'closing disables the remote tree');
+    is($o->{gui}{chk_overwrite}{sensitive}, 0,
+        'closing disables the overwrite checkbox too');
+};
+
+subtest '_tick: the control refresh is gated on ui_dirty (MINOR-8)' => sub {
+    # The 20 Hz pump used to recompute sensitivity/tooltips every tick.
+    # The dirty flag keeps that work to the ticks that actually changed
+    # something; the localized helpers isolate the gate from the browse
+    # and dialog machinery.
+    my @refreshed;
+    local *PACFileTransferUI::_update_controls = sub { push @refreshed, 1 };
+    local *PACFileTransferUI::_maybe_browse    = sub { };
+    local *PACFileTransferUI::_flush_dialogs   = sub { };
+    my $mk = sub {
+        my (%over) = @_;
+        return bless {
+            gui       => {},
+            log       => [],
+            destroyed => 0,
+            paused    => 0,
+            closing   => 0,
+            ui_dirty  => 0,
+            manager   => bless({ calls => [], events => [] }, 'FakeMgr'),
+            %over,
+        }, 'PACFileTransferUI';
+    };
+
+    # Clean tick: no events, nothing dirty -> no control refresh.
+    my $o = $mk->();
+    is(PACFileTransferUI::_tick($o), 1, 'a clean tick returns 1');
+    is(scalar @refreshed, 0,
+        'a tick with nothing dirty does not refresh the controls');
+    is($o->{ui_dirty}, 0, 'the clean tick leaves the flag down');
+
+    # Dirty tick: exactly one refresh, flag cleared.
+    $o = $mk->(ui_dirty => 1);
+    PACFileTransferUI::_tick($o);
+    is(scalar @refreshed, 1, 'a dirty tick refreshes the controls once');
+    is($o->{ui_dirty}, 0, 'the refresh clears the dirty flag');
+
+    # closing stops the tick before any refresh (the window is on its way
+    # out; the deferred teardown must not be disturbed).
+    $o = $mk->(ui_dirty => 1, closing => 1);
+    PACFileTransferUI::_tick($o);
+    is(scalar @refreshed, 1, 'a closing tick does not refresh the controls');
+    is($o->{ui_dirty}, 1, 'a closing tick leaves the flag untouched');
+};
+
+subtest '_apply_event marks the controls dirty (MINOR-8)' => sub {
+    # Every applied event can change control-relevant state (active,
+    # queued, remote_inflight, remote_blocked, ...), so the batch end
+    # raises the flag once - the gated refresh in _tick repaints.
+    my $o = bless {
+        gui             => { lbl_status => FakeLabel->new() },
+        log             => [],
+        destroyed       => 0,
+        manager         => bless({ calls => [] }, 'FakeMgr'),
+        active          => 1,
+        queued          => 1,
+        job_mirror      => [],
+        remote_blocked  => 0,
+        remote_inflight => 1,
+        ui_dirty        => 0,
+    }, 'PACFileTransferUI';
+    my @dialogs;
+    PACFileTransferUI::_apply_event($o,
+        { type => 'phase', phase => 'failed' }, \@dialogs);
+    is($o->{ui_dirty}, 1, 'an applied event raises the dirty flag');
+};
+
+subtest '_build_auth: the pre-auth state is painted before the chain (MINOR-6)' => sub {
+    # prepare_auth can block on an interactive KeePass prompt; the window
+    # must already show 'Connecting...' and its no-manager sensitivity
+    # when the chain runs, not look empty-and-active while it freezes the
+    # GUI thread.  The order is pinned with recording stubs.
+    my @order;
+    my $o = bless {
+        gui       => {},
+        log       => [],
+        destroyed => 0,
+        cfg       => {},
+        uuid      => 'u1',
+        name      => 'test',
+        manager   => undef,
+    }, 'PACFileTransferUI';
+    {
+        local *PACFileTransferUI::_set_status =
+            sub { push @order, 'status:' . ($_[1] // '') };
+        local *PACFileTransferUI::_update_controls = sub { push @order, 'controls' };
+        local *PACFileTransferUI::_show_message    = sub { };
+        local *PACFileTransferUI::prepare_auth = sub {
+            push @order, 'prepare_auth';
+            return (undef, [{ code => 'no_connection', args => [] }]);
+        };
+        PACFileTransferUI::_build_auth($o);
+    }
+    is_deeply([@order[0 .. 2]],
+        ['status:Connecting...', 'controls', 'prepare_auth'],
+        'Connecting... and the control pass run BEFORE prepare_auth');
+    ok((grep { $_ eq 'status:Failed' } @order),
+        'the failure path still reports Failed afterwards');
+    is(scalar @{ $o->{log} }, 1, 'the auth failure is logged');
+    is($o->{manager}, undef, 'a failed chain builds no manager');
+
+    # The window closed while the chain ran: bail out before touching
+    # anything else (the guard predates C20, pinned while we are here).
+    my $o2 = bless {
+        gui => {}, log => [], destroyed => 0, uuid => 'u1',
+    }, 'PACFileTransferUI';
+    {
+        local *PACFileTransferUI::_set_status      = sub { };
+        local *PACFileTransferUI::_update_controls = sub { };
+        local *PACFileTransferUI::prepare_auth = sub {
+            $o2->{destroyed} = 1;    # the WM closed the window mid-chain
+            return ({ user => 'u', host => 'h' }, []);
+        };
+        PACFileTransferUI::_build_auth($o2);
+    }
+    is($o2->{manager}, undef,
+        'a window closed during the chain stops _build_auth');
+};
+
+subtest '_on_close: Closing... first, teardown deferred (MINOR-6)' => sub {
+    # The teardown can block for seconds (shutdown waits for the child),
+    # so _on_close paints 'Closing...' and greys the controls
+    # synchronously, then defers cancel/shutdown/destroy into a Glib idle
+    # callback - GTK gets a main-loop iteration to paint the frame first.
+    my (@msgs, @idle, @destroyed);
+    my $answer = 0;
+    local *PACFileTransferUI::_show_confirm = sub {
+        my ($self, $msg) = @_;
+        push @msgs, $msg;
+        return $answer;
+    };
+    local *PACFileTransferUI::_update_controls = sub { };
+    local *PACFileTransferUI::_destroy = sub {
+        my ($self) = @_;
+        $self->{destroyed} = 1;
+        push @destroyed, 1;
+    };
+    local *Glib::Idle::add = sub { push @idle, $_[1]; return 1; };
+    my $mk = sub {
+        my (%over) = @_;
+        return bless {
+            gui             => { lbl_status => FakeLabel->new() },
+            log             => [],
+            destroyed       => 0,
+            closing         => 0,
+            paused          => 0,
+            active          => 0,
+            queued          => 0,
+            remote_inflight => 0,
+            manager         => bless({ calls => [], phase => 'ready' },
+                                     'FakeMgr'),
+            %over,
+        }, 'PACFileTransferUI';
+    };
+
+    # Nothing running: no dialog, Closing... painted, teardown deferred.
+    my $o = $mk->();
+    is(PACFileTransferUI::_on_close($o), 1, 'close always returns 1');
+    is($o->{closing}, 1, 'the closing flag is raised synchronously');
+    is($o->{gui}{lbl_status}{text}, 'Closing...',
+        'the status acknowledges the close before the teardown');
+    is(scalar @msgs, 0, 'an idle window needs no confirmation');
+    is_deeply($o->{manager}{calls}, [],
+        'shutdown is NOT called synchronously - it would freeze the paint');
+    is(scalar @idle, 1, 'the teardown waits for a Glib idle callback');
+    my $rc = $idle[0]->();
+    is($rc, 0, 'the idle callback disarms itself (one-shot)');
+    is_deeply($o->{manager}{calls}, ['shutdown'],
+        'the deferred teardown shuts the manager down');
+    is(scalar @destroyed, 1, 'the deferred teardown destroys the window');
+    is($o->{destroyed}, 1, 'the window ends up destroyed');
+
+    # A running transfer: confirm first, then cancel-before-shutdown.
+    @msgs = (); @idle = (); @destroyed = ();
+    $answer = 1;
+    my $o2 = $mk->(active => 1);
+    PACFileTransferUI::_on_close($o2);
+    is(scalar @msgs, 1, 'a busy window asks for confirmation');
+    like($msgs[0], qr/Cancel it and close/,
+        'the confirmation mentions cancelling the transfer');
+    is_deeply($o2->{manager}{calls}, [],
+        'nothing is torn down before the idle callback runs');
+    is($o2->{gui}{lbl_status}{text}, 'Closing...',
+        'the busy path paints Closing... too');
+    $idle[0]->();
+    is_deeply($o2->{manager}{calls}, ['cancel', 'shutdown'],
+        'the deferred teardown cancels before shutting down');
+
+    # Refusing the confirmation changes nothing at all.
+    @msgs = (); @idle = (); @destroyed = ();
+    $answer = 0;
+    my $o3 = $mk->(active => 1);
+    is(PACFileTransferUI::_on_close($o3), 1, 'a refused close still returns 1');
+    is($o3->{closing}, 0, 'a refused close leaves the window open');
+    is(scalar @idle, 0, 'a refused close defers nothing');
+    is_deeply($o3->{manager}{calls}, [], 'a refused close tears nothing down');
+    is($o3->{gui}{lbl_status}{text}, '',
+        'a refused close changes no status');
+
+    # A listing accepted while the session settles: the connection
+    # wording, and no cancel (nothing is transferring).
+    @msgs = (); @idle = (); @destroyed = ();
+    $answer = 1;
+    my $o4 = $mk->(remote_inflight => 1,
+                   manager => bless { calls => [], phase => 'connecting' },
+                              'FakeMgr');
+    PACFileTransferUI::_on_close($o4);
+    is(scalar @msgs, 1, 'an inflight listing asks for confirmation');
+    like($msgs[0], qr/A connection is being established/,
+        'the settling wording is used while the session connects');
+    $idle[0]->();
+    is_deeply($o4->{manager}{calls}, ['shutdown'],
+        'the listing path cancels nothing, only shuts down');
+
+    # The same listing after the session settled: the listing wording.
+    @msgs = (); @idle = (); @destroyed = ();
+    my $o4b = $mk->(remote_inflight => 1);
+    PACFileTransferUI::_on_close($o4b);
+    like($msgs[0], qr/A directory listing is in progress/,
+        'the listing wording is used once the session is up');
+
+    # A second close while closing is a no-op (the pump stops on the same
+    # flag; the deferred callback stays the only teardown path).
+    @msgs = (); @idle = (); @destroyed = ();
+    my $o5 = $mk->();
+    PACFileTransferUI::_on_close($o5);
+    my $idle_after_first = scalar @idle;
+    is(PACFileTransferUI::_on_close($o5), 1, 'a second close still returns 1');
+    is(scalar @idle, $idle_after_first, 'a second close defers nothing');
+    is(scalar @msgs, 0, 'a second close asks nothing');
+};
+
+subtest 'shutdown_all wins the race: the deferred teardown no-ops (MINOR-6)' => sub {
+    # The deferral must be safe against an external teardown (WM destroy,
+    # shutdown_all): _destroy is idempotent and nulls the manager, so the
+    # idle callback finds nothing to shut down and simply disarms.  The
+    # REAL _destroy runs here - the stub would hide the idempotency.
+    my @idle;
+    local *PACFileTransferUI::_update_controls = sub { };
+    local *Glib::Idle::add = sub { push @idle, $_[1]; return 1; };
+    my $o = bless {
+        gui             => { lbl_status => FakeLabel->new() },
+        log             => [],
+        destroyed       => 0,
+        closing         => 0,
+        paused          => 0,
+        active          => 0,
+        queued          => 0,
+        remote_inflight => 0,
+        uuid            => 'race-1',
+        manager         => bless({ calls => [], phase => 'ready' },
+                                 'FakeMgr'),
+    }, 'PACFileTransferUI';
+    my $mgr = $o->{manager};
+    PACFileTransferUI::_on_close($o);
+    my $cb = $idle[0];
+    ok($cb, 'the close deferred its teardown');
+    # shutdown_all (or an external WM destroy) tears the window down first.
+    PACFileTransferUI::_destroy($o);
+    is($o->{destroyed}, 1, 'the real teardown destroys the window');
+    is_deeply($mgr->{calls}, ['shutdown'],
+        'the real teardown shuts the manager down exactly once');
+    is($o->{manager}, undef, 'the real teardown nulls the manager');
+    is($cb->(), 0, 'the racing idle callback still disarms');
+    is_deeply($mgr->{calls}, ['shutdown'],
+        'the racing callback does NOT shut the manager down a second time');
+};
+
 done_testing();
 
 # ---------------------------------------------------------------------------
@@ -885,9 +1291,10 @@ sub applyMask {
 }
 
 # ---------------------------------------------------------------------------
-# Minimal transfer-manager stand-in for the _maybe_browse tests: records the
-# browse_ls calls, never touches a session.  rc => 0 simulates a rejection,
-# die => 1 a thrown exception.
+# Minimal transfer-manager stand-in for the _maybe_browse/_tick/_on_close
+# tests: records the browse_ls calls and the lifecycle calls, never touches
+# a session.  rc => 0 simulates a rejection, die => 1 a thrown exception;
+# events/pump_rc/phase feed the pump-shaped tests.
 # ---------------------------------------------------------------------------
 package FakeMgr;
 
@@ -897,6 +1304,11 @@ sub browse_ls {
     die "stub browse_ls failure\n" if $self->{die};
     return $self->{rc} // 1;
 }
+sub cancel       { push @{ $_[0]{calls} }, 'cancel'; }
+sub shutdown     { push @{ $_[0]{calls} }, 'shutdown'; }
+sub phase        { return $_[0]{phase} // ''; }
+sub pump         { return $_[0]{pump_rc} // 1; }
+sub drain_events { return $_[0]{events} // []; }
 
 # ---------------------------------------------------------------------------
 # Minimal label stand-in for the _apply_event/_local_goto stub windows:
@@ -932,3 +1344,15 @@ sub set_text {
     $self->{text}  = $text;
     $self->{lines} = () = $text =~ /\n/g;
 }
+
+# ---------------------------------------------------------------------------
+# Minimal control stand-in for the _update_controls tests: records the last
+# sensitivity and tooltip.  Stands in for every GtkButton/GtkTreeView/
+# GtkCheckButton the control pass touches.  sensitive => -1 is the
+# "never touched" sentinel, so a pin of 0/1 means set_sensitive really ran.
+# ---------------------------------------------------------------------------
+package FakeCtl;
+
+sub new { my ($class) = @_; return bless { sensitive => -1, tooltip => '' }, $class; }
+sub set_sensitive    { $_[0]{sensitive} = $_[1]; }
+sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }

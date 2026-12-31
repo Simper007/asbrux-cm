@@ -1106,6 +1106,14 @@ msgstr "Chiudi"
 msgid "Not connected"
 msgstr "Non connesso"
 
+#: lib/PACFileTransferUI.pm:589
+msgid "Connecting..."
+msgstr "Connessione..."
+
+#: lib/PACFileTransferUI.pm:1742
+msgid "Closing..."
+msgstr "Chiusura..."
+
 #: lib/PACFileTransferUI.pm:740
 msgid "Log"
 msgstr "Registro"
@@ -1189,7 +1197,7 @@ msgstr "Richieste in coda eliminate: %d"
 msgid "Directory not found: %s"
 msgstr "Cartella non trovata: %s"
 
-#: lib/PACFileTransferUI.pm:1170 lib/PACFileTransferUI.pm:1172
+#: lib/PACFileTransferUI.pm:1264 lib/PACFileTransferUI.pm:1266 lib/PACFileTransferUI.pm:1325
 #, perl-format
 msgid "Could not read remote directory %s: %s"
 msgstr "Impossibile leggere la cartella remota %s: %s"

@@ -532,6 +532,7 @@ sub open_for {
         paused          => 0,               # a modal dialog is on screen
         closing         => 0,
         destroyed       => 0,
+        ui_dirty        => 1,               # controls need a repaint (MINOR-8)
         local_cwd       => undef,
         remote_path     => undef,           # last successful listing (normalized)
         remote_desired  => undef,           # where the user wants to go
@@ -579,6 +580,14 @@ sub open_for {
 # (plan 1.1.2 step 5 / A.3 note).
 sub _build_auth {
     my ($self) = @_;
+
+    # MINOR-6 (cheap part): paint the pre-auth state BEFORE prepare_auth,
+    # which can block on an interactive KeePass prompt: the status reads
+    # 'Connecting...' and the controls are already in their no-manager
+    # sensitivity, instead of the window looking empty-and-active while the
+    # credential chain (or a hung keepassxc-cli) freezes the GUI thread.
+    $self->_set_status(_t('Connecting...'));
+    $self->_update_controls();
 
     my ($auth, $errors) = PACFileTransferUI::prepare_auth(
         $self->{cfg}, $self->{uuid}, $PACMain::FUNCS{_KEEPASS}, $self->{window});
@@ -941,7 +950,13 @@ sub _setupCallbacks {
     $g->{btn_remote_up}->signal_connect('clicked' => sub {
         # Remember the target only: while a transfer runs (ui_busy)
         # _maybe_browse defers it until the session frees up (OQ-3).
+        # MINOR-5 (race window): a throw in _maybe_browse raises
+        # remote_blocked AFTER the last control refresh, so the button can
+        # still be live for one tick - the handler clears the block like
+        # Refresh does instead of dying silently.
+        $self->{remote_blocked} = 0;
         $self->{remote_desired} = remote_parent($self->{remote_path} // '/');
+        $self->{ui_dirty} = 1;
         $self->_maybe_browse();
         1;
     });
@@ -949,6 +964,7 @@ sub _setupCallbacks {
         return 1 if $self->{remote_inflight};
         $self->{remote_blocked} = 0;
         $self->{remote_desired} = $self->{remote_path} // '/';
+        $self->{ui_dirty} = 1;
         # Forced: re-list the current directory even though desired == path -
         # this is the manual recovery path after a fatal (plan 2 p.9/p.15).
         $self->_maybe_browse(1);
@@ -966,6 +982,7 @@ sub _setupCallbacks {
         if (defined($type) && $type eq 'dir') {
             my $name = $model->get_value($it, 1);
             $self->{remote_desired} = remote_child($self->{remote_path} // '/', $name);
+            $self->{ui_dirty} = 1;
             $self->_maybe_browse();
         }
         1;
@@ -1027,7 +1044,15 @@ sub _tick {
     for my $ev (@$events) {
         $self->_apply_event($ev, \@dialogs);
     }
-    $self->_update_controls();
+    # MINOR-8: the control refresh is gated on a dirty flag - the 20 Hz pump
+    # no longer recomputes sensitivity/tooltips every tick while idle (deep
+    # sleep friendliness).  Mutators either call _update_controls directly
+    # (user-driven paths: selection, enqueue, local navigation) or raise
+    # ui_dirty (event batch below, navigation handlers, _maybe_browse).
+    if ($self->{ui_dirty}) {
+        $self->_update_controls();
+        $self->{ui_dirty} = 0;
+    }
     $self->_maybe_browse();
     $self->_flush_dialogs(\@dialogs);
     return 1;
@@ -1254,6 +1279,10 @@ sub _apply_event {
         }
         # The previous listing stays on screen: remote_entries is NOT cleared.
     }
+    # MINOR-8: any applied event can change control-relevant state (active,
+    # queued, remote_inflight, remote_blocked, ...); the gated refresh in
+    # _tick repaints once per batch.
+    $self->{ui_dirty} = 1;
 }
 
 # Issue the pending remote listing when the session is free (plan 1.1.5).
@@ -1285,7 +1314,15 @@ sub _maybe_browse {
         # Rejections (browse_busy, bad path, shutdown) arrive as events and
         # are handled there; a thrown exception must not kill the tick.
         if ($@) {
-            $self->_log(sprintf(_t('ERROR: %s'), $@));
+            my $why = $@;
+            $why =~ s/\s+\z//;
+            $self->_log(sprintf(_t('ERROR: %s'), $why));
+            # The throw must be VISIBLE, not just an ERROR line in the
+            # collapsed log expander (C19 review reviewer-1/ui-2): the remote
+            # error label carries the same message the ls_failed 'error' path
+            # uses, so Up/Refresh dead-silence becomes a named failure.
+            $self->_set_remote_error(sprintf(
+                _t('Could not read remote directory %s: %s'), $want, $why));
             # A throw is not a coded rejection: with the target still set the
             # next tick would re-issue the same call and add another ERROR
             # line every tick (F4 ui review MINOR-9).  Drop the pending
@@ -1293,10 +1330,12 @@ sub _maybe_browse {
             # re-issues the listing.
             $self->{remote_desired} = undef;
             $self->{remote_blocked} = 1;
+            $self->{ui_dirty} = 1;
         }
         return;
     }
     $self->{remote_inflight} = 1;
+    $self->{ui_dirty} = 1;
 }
 
 # Show at most ONE window per tick (plan 1.1.5): a fatal event's text wins,
@@ -1566,9 +1605,26 @@ sub _update_controls {
         (defined($self->{local_cwd}) && $self->{local_cwd} ne '/' && !$closing) ? 1 : 0);
     $g->{btn_local_refresh}->set_sensitive($closing ? 0 : 1);
     $g->{tree_local}->set_sensitive($closing ? 0 : 1);
+    # MINOR-4/MINOR-5: the remote navigation controls show the busy state
+    # instead of dying silently.  nav_busy covers a listing in flight or a
+    # transfer that keeps a navigation target pending (OQ-3 deferral);
+    # nav_pending is a queued target that differs from the displayed listing.
+    # While either holds, Refresh greys out (its click would be a no-op the
+    # core never sees) and Up stays disabled until the target lands.  After a
+    # fatal remote_blocked takes over: Up dies, Refresh is the manual
+    # recovery path (plan 2 p.9/p.15).
+    my $nav_busy = ($self->{active} || $self->{queued} > 0
+        || $self->{remote_inflight}) ? 1 : 0;
+    my $nav_pending = (defined($self->{remote_desired})
+        && (!defined($self->{remote_path})
+            || remote_norm($self->{remote_desired}) ne $self->{remote_path})) ? 1 : 0;
+
     $g->{btn_remote_up}->set_sensitive(
-        ($m && defined($self->{remote_path}) && $self->{remote_path} ne '/' && !$closing) ? 1 : 0);
-    $g->{btn_remote_refresh}->set_sensitive(($m && !$closing) ? 1 : 0);
+        ($m && defined($self->{remote_path}) && $self->{remote_path} ne '/'
+            && !$closing && !$self->{remote_blocked}
+            && !$nav_busy && !$nav_pending) ? 1 : 0);
+    $g->{btn_remote_refresh}->set_sensitive(
+        ($m && !$closing && !$nav_busy) ? 1 : 0);
     $g->{tree_remote}->set_sensitive($closing ? 0 : 1);
     $g->{btn_upload}->set_sensitive(
         ($m && defined($self->{remote_path}) && !$closing && @$local_sel) ? 1 : 0);
@@ -1580,7 +1636,11 @@ sub _update_controls {
             && ($self->{active} || $self->{queued} > 0 || $self->{remote_inflight}
                 || $phase eq 'connecting' || $phase eq 'transferring')) ? 1 : 0);
     $g->{btn_close}->set_sensitive($closing ? 0 : 1);
-    $g->{chk_overwrite}->set_sensitive(1);
+    # MINOR-1 (C20 ui review): with the synchronous 'Closing...' grey
+    # surface the checkbox was the only control left live; grey it too so
+    # the whole control surface agrees (its value is only read on an
+    # Upload/Download click, which closing already blocks).
+    $g->{chk_overwrite}->set_sensitive($closing ? 0 : 1);
 
     # One base tooltip (TODO MAJOR-1/C11): folders AND files are both
     # plannable now, so the old folder-only hint is gone.
@@ -1665,24 +1725,32 @@ sub _on_close {
         my $yes = $self->_show_confirm(
             _t('A transfer is in progress. Cancel it and close the window?'));
         return 1 unless $yes;
-        $self->{closing} = 1;
-        eval { $self->{manager}->cancel() }   if $self->{manager};
-        eval { $self->{manager}->shutdown() } if $self->{manager};
-        $self->_destroy();
     } elsif ($listing) {
         my $yes = $self->_show_confirm(
             $settling
             ? _t('A connection is being established. Close the window anyway?')
             : _t('A directory listing is in progress. Close the window anyway?'));
         return 1 unless $yes;
-        $self->{closing} = 1;
-        eval { $self->{manager}->shutdown() } if $self->{manager};
-        $self->_destroy();
-    } else {
-        $self->{closing} = 1;
-        eval { $self->{manager}->shutdown() } if $self->{manager};
-        $self->_destroy();
     }
+
+    # MINOR-6 (cheap part): acknowledge the close on the status bar BEFORE
+    # the teardown, which can block for seconds (shutdown waits for the
+    # child).  The teardown itself runs from an idle callback so GTK gets a
+    # main-loop iteration to paint the 'Closing...' status and the greyed
+    # controls first - a synchronous shutdown would freeze the window before
+    # a single frame was drawn.  The deferral is safe against re-entry:
+    # _on_close stops on the closing flag, the pump tick stops on it too,
+    # and _destroy is idempotent (an external WM destroy just wins the race;
+    # shutdown_all likewise).
+    $self->{closing} = 1;
+    $self->_set_status(_t('Closing...'));
+    $self->_update_controls();
+    Glib::Idle->add(sub {
+        eval { $self->{manager}->cancel() }   if $busy && $self->{manager};
+        eval { $self->{manager}->shutdown() } if $self->{manager};
+        $self->_destroy();
+        return 0;
+    });
     return 1;
 }
 

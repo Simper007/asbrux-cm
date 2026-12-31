@@ -1003,6 +1003,14 @@ msgstr ""
 msgid "Not connected"
 msgstr ""
 
+#: lib/PACFileTransferUI.pm:589
+msgid "Connecting..."
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1742
+msgid "Closing..."
+msgstr ""
+
 #: lib/PACFileTransferUI.pm:740
 msgid "Log"
 msgstr ""
@@ -1086,7 +1094,7 @@ msgstr ""
 msgid "Directory not found: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1170 lib/PACFileTransferUI.pm:1172
+#: lib/PACFileTransferUI.pm:1264 lib/PACFileTransferUI.pm:1266 lib/PACFileTransferUI.pm:1325
 #, perl-format
 msgid "Could not read remote directory %s: %s"
 msgstr ""
