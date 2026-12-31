@@ -1159,7 +1159,7 @@ sub _setProxy {
                 # Validate only when explicit values are provided
                 if (!defined($proxy_port) || $proxy_port !~ /^\d+$/) {
                     PACLogger::log_error("Global Proxy is enabled, but 'proxy port' is invalid: '$proxy_port'");
-                    ctrl("CLOSE:Global Proxy is enabled but 'Proxy Port' is invalid. Fix it in Preferences or leave it empty to use system proxy.");
+                    ctrl("CLOSE:Global Proxy is enabled but 'Proxy Port' is invalid. Enter a numeric port, or clear the Proxy IP in Preferences to use the system proxy.");
                     _hardClose($EXP, $UUID);
                     exit 1; # B6: abort for real - without this the script fell through to spawn with a broken proxy config
                 }
