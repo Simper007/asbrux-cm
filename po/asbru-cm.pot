@@ -1192,6 +1192,30 @@ msgstr ""
 msgid "Choose folder..."
 msgstr ""
 
+#: lib/PACImportWizard.pm:207
+msgid "_Back"
+msgstr ""
+
+#: lib/PACImportWizard.pm:208
+msgid "_Next"
+msgstr ""
+
+#: lib/PACImportWizard.pm:209
+msgid "_Import"
+msgstr ""
+
+#: lib/PACImportWizard.pm:210
+msgid "_Close"
+msgstr ""
+
+#: lib/PACImportWizard.pm:468
+msgid "Choose _file..."
+msgstr ""
+
+#: lib/PACImportWizard.pm:468
+msgid "Choose _folder..."
+msgstr ""
+
 #: lib/PACImportWizard.pm:354
 msgid "Choose an AsbruX YAML export or backup file."
 msgstr ""
@@ -4251,7 +4275,7 @@ msgstr ""
 msgid "_Ok"
 msgstr ""
 
-#: lib/PACTerminal.pm:4210
+#: lib/PACTerminal.pm:4210 lib/PACImportWizard.pm:206
 msgid "_Cancel"
 msgstr ""
 
