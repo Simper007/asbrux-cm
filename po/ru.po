@@ -156,9 +156,13 @@ msgstr ""
 "conn.*\\d{1,3}$\n"
 "или любое другое регулярное выражение Perl"
 
-#: lib/PACCluster.pm:566 lib/PACMain.pm:1120
+#: lib/PACCluster.pm:566 lib/PACMain.pm:1120 lib/PACFileTransferUI.pm:839
 msgid "Name"
 msgstr "Имя"
+
+#: lib/PACFileTransferUI.pm:851
+msgid "Size"
+msgstr "Размер"
 
 #: lib/PACCluster.pm:570
 msgid "Title"
@@ -1016,6 +1020,13 @@ msgstr "Передача файлов недоступна для подключ
 msgid "File transfer is not available when the authentication type is manual"
 msgstr "Передача файлов недоступна при ручной аутентификации"
 
+#: lib/PACFileTransferUI.pm:998 lib/PACFileTransferUI.pm:1013
+#: lib/PACFileTransferUI.pm:1263 lib/PACFileTransferUI.pm:1300
+#: lib/PACFileTransferUI.pm:1587
+#, perl-format
+msgid "ERROR: %s"
+msgstr "ОШИБКА: %s"
+
 #: lib/PACFileTransferUI.pm:550 lib/PACFileTransferUI.pm:966
 #, perl-format
 msgid "Internal error: %s"
@@ -1126,6 +1137,11 @@ msgstr "Скачивание начато: %s -> %s"
 msgid "Starting..."
 msgstr "Запуск..."
 
+#: lib/PACFileTransferUI.pm:1095
+#, perl-format
+msgid "%d of %d: %s"
+msgstr "%d из %d: %s"
+
 #: lib/PACFileTransferUI.pm:1049
 #, perl-format
 msgid "%d of %d: %s (%s)"
@@ -1193,6 +1209,10 @@ msgstr "Скачивать можно только папки: выберите 
 #: lib/PACFileTransferUI.pm:1555
 msgid "A transfer is in progress. Cancel it and close the window?"
 msgstr "Выполняется передача. Отменить её и закрыть окно?"
+
+#: lib/PACFileTransferUI.pm:1618
+msgid "A connection is being established. Close the window anyway?"
+msgstr "Устанавливается соединение. Всё равно закрыть окно?"
 
 #: lib/PACFileTransferUI.pm:1563
 msgid "A directory listing is in progress. Close the window anyway?"
@@ -2419,6 +2439,10 @@ msgstr "Переименовать группу"
 #: lib/PACMain.pm:3863
 msgid "Delete..."
 msgstr "Удалить..."
+
+#: lib/PACMain.pm:3975
+msgid " (unavailable)"
+msgstr " (недоступно)"
 
 #: lib/PACMain.pm:3967
 msgid " (unavailable for proxy connections)"

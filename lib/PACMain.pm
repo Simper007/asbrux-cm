@@ -3957,13 +3957,22 @@ sub _treeConnections_menu {
     # re-checks it on click.  PACFileTransferUI is required lazily inside
     # code so the GTK module is not loaded until the item is actually used.
     if (scalar(@sel) == 1) {
-        require PACFileTransfer;
+        # Lazy require under eval: a broken/missing core module must not abort
+        # the whole context-menu build - the item is simply skipped (ui review
+        # nit).  evaluate_gate itself is pure and cannot die.
+        my $ft_have = eval { require PACFileTransfer; 1 };
         my $ft_uuid = $sel[0];
-        my $ft_gate = PACFileTransfer::evaluate_gate($$self{_CFG}, $ft_uuid);
-        if ($ft_gate->{applicable}) {
+        my $ft_gate = $ft_have ? PACFileTransfer::evaluate_gate($$self{_CFG}, $ft_uuid)
+                               : undef;
+        if (ref $ft_gate eq 'HASH' && $ft_gate->{applicable}) {
+            # Only 'proxy' and 'manual_auth' fail an applicable gate
+            # (evaluate_gate); an unknown reason gets a generic suffix instead
+            # of silently claiming "manual authentication" (ui review nit).
+            my $ft_reason = $ft_gate->{reason} // '';
             my $ft_suffix = $ft_gate->{ok} ? ''
-                : $ft_gate->{reason} eq 'proxy' ? _t(' (unavailable for proxy connections)')
-                : _t(' (unavailable for manual authentication)');
+                : $ft_reason eq 'proxy'       ? _t(' (unavailable for proxy connections)')
+                : $ft_reason eq 'manual_auth' ? _t(' (unavailable for manual authentication)')
+                : _t(' (unavailable)');
             push(@tree_menu_items, {
                 label        => _t('Transfer files...') . $ft_suffix,
                 logical_icon => 'sftp', stockicon => 'folder-remote',
@@ -3976,7 +3985,18 @@ sub _treeConnections_menu {
                             1, 1, 'w-error');
                         return 1;
                     };
-                    PACFileTransferUI->open_for($self, $ft_uuid);
+                    # open_for() may die (GTK/config race) - surface it like
+                    # the require failure above.  An undef return is a refusal
+                    # or a state race: the known reasons (proxy, manual auth)
+                    # are messaged inside open_for(); the remaining silent
+                    # paths (gate no longer applicable, unknown reason) are a
+                    # recorded TODO.md follow-up, so nothing extra here.
+                    my $ft_opened = eval { PACFileTransferUI->open_for($self, $ft_uuid); 1 };
+                    if (!$ft_opened) {
+                        _wMessage($$self{_GUI}{main},
+                            __(sprintf(_t('Could not open the file transfer window: %s'), $@)),
+                            1, 1, 'w-error');
+                    }
                     return 1;
                 },
             });

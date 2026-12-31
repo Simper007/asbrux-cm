@@ -143,8 +143,12 @@ msgid ""
 "or any other Perl RegExp"
 msgstr ""
 
-#: lib/PACCluster.pm:566 lib/PACMain.pm:1120
+#: lib/PACCluster.pm:566 lib/PACMain.pm:1120 lib/PACFileTransferUI.pm:839
 msgid "Name"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:851
+msgid "Size"
 msgstr ""
 
 #: lib/PACCluster.pm:570
@@ -932,6 +936,13 @@ msgstr ""
 msgid "File transfer is not available when the authentication type is manual"
 msgstr ""
 
+#: lib/PACFileTransferUI.pm:998 lib/PACFileTransferUI.pm:1013
+#: lib/PACFileTransferUI.pm:1263 lib/PACFileTransferUI.pm:1300
+#: lib/PACFileTransferUI.pm:1587
+#, perl-format
+msgid "ERROR: %s"
+msgstr ""
+
 #: lib/PACFileTransferUI.pm:550 lib/PACFileTransferUI.pm:966
 #, perl-format
 msgid "Internal error: %s"
@@ -1041,6 +1052,11 @@ msgstr ""
 msgid "Starting..."
 msgstr ""
 
+#: lib/PACFileTransferUI.pm:1095
+#, perl-format
+msgid "%d of %d: %s"
+msgstr ""
+
 #: lib/PACFileTransferUI.pm:1049
 #, perl-format
 msgid "%d of %d: %s (%s)"
@@ -1107,6 +1123,10 @@ msgstr ""
 
 #: lib/PACFileTransferUI.pm:1555
 msgid "A transfer is in progress. Cancel it and close the window?"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:1618
+msgid "A connection is being established. Close the window anyway?"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:1563
@@ -2256,6 +2276,10 @@ msgstr ""
 
 #: lib/PACMain.pm:3863
 msgid "Delete..."
+msgstr ""
+
+#: lib/PACMain.pm:3975
+msgid " (unavailable)"
 msgstr ""
 
 #: lib/PACMain.pm:3967

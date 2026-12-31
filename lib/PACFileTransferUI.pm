@@ -564,6 +564,10 @@ sub open_for {
         $self->_destroy();
         return undef;
     }
+    # The window may have been destroyed while _build_auth ran its modal
+    # auth prompt (the _build_auth guard returns early, but eval still
+    # yields 1): honour the 'live window or undef' contract (review).
+    return undef if $self->{destroyed};
     return $self;
 }
 
@@ -576,6 +580,10 @@ sub _build_auth {
 
     my ($auth, $errors) = PACFileTransferUI::prepare_auth(
         $self->{cfg}, $self->{uuid}, $PACMain::FUNCS{_KEEPASS}, $self->{window});
+
+    # prepare_auth can block on an interactive prompt (KeePass): the window
+    # may have been closed while it ran; bail out before touching widgets.
+    return if $self->{destroyed};
 
     if (!$auth) {
         my @list = (ref $errors eq 'ARRAY' && @$errors) ? @$errors
@@ -594,12 +602,17 @@ sub _build_auth {
     # 50 ms pump: one core expect() per tick keeps the UI responsive.
     $self->{pump_source} = Glib::Timeout->add(50, sub { $self->_tick; 1 });
 
-    # Connection header: name + user@host:port (never secrets).
-    my $dest = (defined $auth->{user} && defined $auth->{host})
-        ? $auth->{user} . '@' . $auth->{host} . ':' . ($auth->{port} // '')
-        : '';
-    $self->{gui}{lbl_connection}->set_text(
-        sprintf(_t('Connection: %s %s'), $self->{name}, $dest));
+    # Connection header: name + user@host:port (never secrets).  An
+    # undefined port is omitted entirely (no dangling colon); the full
+    # string doubles as the tooltip so the ellipsized label stays readable.
+    my $dest = '';
+    if (defined $auth->{user} && defined $auth->{host}) {
+        $dest = $auth->{user} . '@' . $auth->{host};
+        $dest .= ':' . $auth->{port} if defined $auth->{port};
+    }
+    my $conn = sprintf(_t('Connection: %s %s'), $self->{name}, $dest);
+    $self->{gui}{lbl_connection}->set_text($conn);
+    $self->{gui}{lbl_connection}->set_tooltip_text($conn);
 
     # Starting local directory (A.2): HOME, else the passwd home, else cwd,
     # else '/'.  Cwd is loaded via PACUtils; require keeps it explicit.
@@ -664,7 +677,9 @@ sub _initGUI {
     # 2. Two-panel browser.
     my $paned = Gtk3::Paned->new('horizontal');
     $paned->set_position(480);
-    $paned->set_wide_handle(0);
+    # Wide handle: the default thin separator is hard to hit with a mouse
+    # (F4 ui review nit).
+    $paned->set_wide_handle(1);
     $root->pack_start($paned, 1, 1, 0);
 
     my $local  = $self->_build_panel(_t('Local'));
@@ -673,6 +688,7 @@ sub _initGUI {
     $paned->pack2($remote->{box}, 1, 1);
 
     $g->{tree_local}         = $local->{tree};
+    $g->{sw_local}           = $local->{sw};
     $g->{store_local}        = $local->{store};
     $g->{btn_local_up}       = $local->{btn_up};
     $g->{btn_local_refresh}  = $local->{btn_refresh};
@@ -681,6 +697,7 @@ sub _initGUI {
     $g->{lbl_local_error}    = $local->{lbl_error};
 
     $g->{tree_remote}         = $remote->{tree};
+    $g->{sw_remote}           = $remote->{sw};
     $g->{store_remote}        = $remote->{store};
     $g->{btn_remote_up}       = $remote->{btn_up};
     $g->{btn_remote_refresh}  = $remote->{btn_refresh};
@@ -688,9 +705,10 @@ sub _initGUI {
     $g->{lbl_remote_empty}    = $remote->{lbl_empty};
     $g->{lbl_remote_error}    = $remote->{lbl_error};
 
-    # 3. Action row (order fixed by A.3: Upload, Download, [Overwrite],
-    # Cancel, Close).  The checkbox is NEVER signal-connected: its value is
-    # snapshotted per Upload/Download click (owner decision OQ-2).
+    # 3. Action row (A.3: Upload, Download, [Overwrite] on the left; Cancel
+    # and Close packed to the RIGHT end - GTK convention, ui review nit -
+    # Cancel left of Close).  The checkbox is NEVER signal-connected: its
+    # value is snapshotted per Upload/Download click (owner decision OQ-2).
     my $actions = Gtk3::HBox->new(0, 0);
     $actions->set_spacing(8);
     $root->pack_start($actions, 0, 0, 0);
@@ -724,14 +742,17 @@ sub _initGUI {
     $btn_cancel->set_image(PACIcons::icon_image('cancel', 'gtk-cancel'));
     $btn_cancel->set_always_show_image(1);
     $btn_cancel->set_label(_t('Cancel'));
-    $actions->pack_start($btn_cancel, 0, 0, 0);
-    $g->{btn_cancel} = $btn_cancel;
 
     my $btn_close = Gtk3::Button->new();
     $btn_close->set_image(PACIcons::icon_image('close', 'window-close'));
     $btn_close->set_always_show_image(1);
     $btn_close->set_label(_t('Close'));
-    $actions->pack_start($btn_close, 0, 0, 0);
+
+    # pack_end packs right-to-left in call order: Close first to end up
+    # rightmost, Cancel to its left.
+    $actions->pack_end($btn_close, 0, 0, 0);
+    $actions->pack_end($btn_cancel, 0, 0, 0);
+    $g->{btn_cancel} = $btn_cancel;
     $g->{btn_close} = $btn_close;
 
     # 4. Status line (plain text, never markup).
@@ -816,9 +837,10 @@ sub _build_panel {
         'Glib::String', 'Glib::String', 'Glib::String',
         'Glib::String', 'Glib::String');
     my $tree = Gtk3::TreeView->new($store);
-    $tree->set_headers_visible(0);
+    $tree->set_headers_visible(1);
 
     my $col = Gtk3::TreeViewColumn->new();
+    $col->set_title(_t('Name'));
     my $pix = Gtk3::CellRendererPixbuf->new();
     my $name_rd = Gtk3::CellRendererText->new();
     $col->pack_start($pix, 0);
@@ -830,6 +852,10 @@ sub _build_panel {
     $tree->append_column($col);
 
     my $col_size = Gtk3::TreeViewColumn->new();
+    $col_size->set_title(_t('Size'));
+    # Right-align the header with the right-aligned size cells (ui review:
+    # the default 0.0 left alignment desynced 'Size' from its numbers).
+    $col_size->set_alignment(1.0);
     my $size_rd = Gtk3::CellRendererText->new();
     $col_size->pack_start($size_rd, 1);
     $col_size->add_attribute($size_rd, 'text', 2);
@@ -845,7 +871,12 @@ sub _build_panel {
 
     my $lbl_empty = Gtk3::Label->new(_t('Empty directory'));
     $lbl_empty->set_xalign(0.5);
-    $box->pack_start($lbl_empty, 0, 0, 0);
+    # Centered in the panel body: the fill functions hide the tree's
+    # scrolled window while the store is empty, so this label gets the
+    # whole area (ui review nit: it used to hug the bottom edge).  Gtk3
+    # valign is a GtkAlign enum, not the old Gtk2 0..1 float.
+    $lbl_empty->set_valign('center');
+    $box->pack_start($lbl_empty, 1, 1, 0);
 
     my $lbl_error = Gtk3::Label->new('');
     $lbl_error->set_xalign(0);
@@ -855,6 +886,7 @@ sub _build_panel {
     return {
         box         => $box,
         tree        => $tree,
+        sw          => $sw,
         store       => $store,
         btn_up      => $btn_up,
         btn_refresh => $btn_refresh,
@@ -971,7 +1003,7 @@ sub _tick {
     if (!$ok) {
         my $err = $@;
         $err =~ s/\s+\z//;
-        $self->_log('ERROR: ' . $err);
+        $self->_log(sprintf(_t('ERROR: %s'), $err));
         if (defined $self->{pump_source}) {
             eval { Glib::Source->remove($self->{pump_source}) };
             $self->{pump_source} = undef;
@@ -986,7 +1018,7 @@ sub _tick {
         # tick retries; a failed drain leaves the manager state unchanged).
         my $err = $@;
         $err =~ s/\s+\z//;
-        $self->_log('ERROR: ' . $err);
+        $self->_log(sprintf(_t('ERROR: %s'), $err));
         $events = [];
     }
     my @dialogs;
@@ -1058,9 +1090,17 @@ sub _apply_event {
     } elsif ($type eq 'progress') {
         my $n = $ev->{n} // 0;
         my $mm = $ev->{m} // 0;
-        $self->{gui}{progress}->set_fraction($mm > 0 ? $n / $mm : 0);
-        $self->{gui}{progress}->set_text(sprintf(_t('%d of %d: %s (%s)'),
-            $n, $mm, $ev->{name} // '', format_size($ev->{size})));
+        # Per-file text (ui review nits): an undefined size adds no empty
+        # "()" pair, and a single file carries no meaningful N-of-M counter
+        # - fraction 1/1 from the first tick looked frozen at "finished",
+        # so for m <= 1 show just the name and keep the bar empty until
+        # request_done fills it.
+        my $sz = format_size($ev->{size});
+        my $name = $ev->{name} // '';
+        my $detail = $sz eq '' ? $name : "$name ($sz)";
+        $self->{gui}{progress}->set_fraction($mm > 1 ? $n / $mm : 0);
+        $self->{gui}{progress}->set_text(
+            $mm > 1 ? sprintf(_t('%d of %d: %s'), $n, $mm, $detail) : $detail);
         # Per-file lines are NOT logged (plan 1.1.7): the progress bar carries
         # the detail; only the final 'request_done' line reaches the log.
 
@@ -1228,7 +1268,7 @@ sub _maybe_browse {
     if (!$rc) {
         # Rejections (browse_busy, bad path, shutdown) arrive as events and
         # are handled there; a thrown exception must not kill the tick.
-        $self->_log('ERROR: ' . ($@ // '')) if $@;
+        $self->_log(sprintf(_t('ERROR: %s'), $@)) if $@;
         return;
     }
     $self->{remote_inflight} = 1;
@@ -1265,7 +1305,7 @@ sub _show_message {
     my $saved = $self->{paused};
     $self->{paused} = 1;
     eval { _wMessage($self->{window}, $msg, 1, 1, $class // 'w-error') };
-    if ($@) { $self->_log('ERROR: ' . $@); }
+    if ($@) { $self->_log(sprintf(_t('ERROR: %s'), $@)); }
     $self->{paused} = $saved;
 }
 
@@ -1310,10 +1350,12 @@ sub _fill_store {
         my $is_dir = $remote_dir_only
             ? (($type eq 'dir') ? '1' : '0')
             : (($e->{is_dir}) ? '1' : '0');
+        # Directories show no size: st_size of a directory entry is inode
+        # metadata (a few KiB), meaningless to the user (ui review nit).
         $store->set($it,
             0 => _icon_for_type($type),
             1 => (defined($e->{name}) ? $e->{name} : ''),
-            2 => format_size($e->{size}),
+            2 => ($is_dir eq '1' ? '' : format_size($e->{size})),
             3 => $type,
             4 => $is_dir);
     }
@@ -1323,15 +1365,19 @@ sub _fill_store {
 sub _fill_local_store {
     my ($self, $entries) = @_;
     my $n = $self->_fill_store($self->{gui}{store_local}, $entries, 0);
-    if ($n > 0) { $self->{gui}{lbl_local_empty}->hide(); }
-    else        { $self->{gui}{lbl_local_empty}->show(); }
+    # Empty store: swap the tree for the centered "Empty directory" label so
+    # the label owns the whole panel body (ui review nit: it used to hug the
+    # bottom edge under an empty tree).
+    if ($n > 0) { $self->{gui}{sw_local}->show(); $self->{gui}{lbl_local_empty}->hide(); }
+    else        { $self->{gui}{sw_local}->hide(); $self->{gui}{lbl_local_empty}->show(); }
 }
 
 sub _fill_remote_store {
     my ($self, $entries) = @_;
     my $n = $self->_fill_store($self->{gui}{store_remote}, $entries, 1);
-    if ($n > 0) { $self->{gui}{lbl_remote_empty}->hide(); }
-    else        { $self->{gui}{lbl_remote_empty}->show(); }
+    # Same tree/label swap as the local panel (see _fill_local_store).
+    if ($n > 0) { $self->{gui}{sw_remote}->show(); $self->{gui}{lbl_remote_empty}->hide(); }
+    else        { $self->{gui}{sw_remote}->hide(); $self->{gui}{lbl_remote_empty}->show(); }
 }
 
 # Translate a local_list error code into its msgid (A.4).
@@ -1546,7 +1592,7 @@ sub _show_confirm {
     $self->{paused} = 1;
     my $yes = 0;
     eval { $yes = _wConfirm($self->{window}, __($msg), 'no') ? 1 : 0 };
-    if ($@) { $self->_log('ERROR: ' . $@); $yes = 0; }
+    if ($@) { $self->_log(sprintf(_t('ERROR: %s'), $@)); $yes = 0; }
     $self->{paused} = $saved;
     return $yes;
 }
@@ -1559,6 +1605,12 @@ sub _on_close {
 
     my $busy    = $self->{active} || $self->{queued} > 0;
     my $listing = $self->{remote_inflight};
+    # A listing accepted while the session is still connecting/opening (the
+    # open flow primes remote_desired='/' and the first tick connects on
+    # demand) is not "a directory listing in progress" from the user's point
+    # of view - the connection itself is what is pending (ui review nit).
+    my $phase    = (defined $self->{manager}) ? ($self->{manager}->phase() // '') : '';
+    my $settling = ($phase eq 'init' || $phase eq 'connecting');
 
     if ($busy) {
         my $yes = $self->_show_confirm(
@@ -1570,7 +1622,9 @@ sub _on_close {
         $self->_destroy();
     } elsif ($listing) {
         my $yes = $self->_show_confirm(
-            _t('A directory listing is in progress. Close the window anyway?'));
+            $settling
+            ? _t('A connection is being established. Close the window anyway?')
+            : _t('A directory listing is in progress. Close the window anyway?'));
         return 1 unless $yes;
         $self->{closing} = 1;
         eval { $self->{manager}->shutdown() } if $self->{manager};

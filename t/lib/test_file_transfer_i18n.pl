@@ -1,9 +1,9 @@
 #!/usr/bin/perl
 #
 # Catalog regression tests for the F4 file-transfer window translations:
-#   - the 101 user-visible msgids of the two-panel SFTP file-transfer
-#     window (the 96 unique _t() literals of PACFileTransferUI.pm plus
-#     the 5 PACMain menu/tooltip/dialog msgids) must stay byte-identical
+#   - the 107 user-visible msgids of the two-panel SFTP file-transfer
+#     window (the 101 unique _t() literals of PACFileTransferUI.pm plus
+#     the 6 PACMain menu/tooltip/dialog msgids) must stay byte-identical
 #     between the code and the catalogs (po/asbru-cm.pot, po/ru.po,
 #     po/it.po): gettext matches msgids exactly, so any drift silently
 #     reverts the window to English;
@@ -138,8 +138,8 @@ my @lits = $ui =~ /_t\('([^']*)'\)/g;
 my %seen;
 $seen{$_}++ for @lits;
 my @ui_msgids = sort keys %seen;
-is(scalar @ui_msgids, 97,
-   'PACFileTransferUI.pm carries 97 unique _t() msgids');
+is(scalar @ui_msgids, 101,
+   'PACFileTransferUI.pm carries 101 unique _t() msgids');
 
 # No dynamic _t() call in the UI module: xgettext cannot see a variable
 # argument, so one would silently escape the catalogs.  Full-line
@@ -152,7 +152,7 @@ my $n_all = () = $ui_code =~ /_t\(/g;
 my $n_lit = () = $ui_code =~ /_t\('[^']*'\)/g;
 is($n_all, $n_lit, 'PACFileTransferUI.pm has no non-literal _t() call');
 
-# PACMain.pm: the 5 F4 msgids (tree-menu label + gate suffixes,
+# PACMain.pm: the 6 F4 msgids (tree-menu label + gate suffixes,
 # tooltip, error dialog) are pinned explicitly - PACMain carries many
 # other _t() calls outside F4.
 my $pacmain = do {
@@ -164,6 +164,7 @@ my @pacmain_msgids = (
     'Transfer files...',
     ' (unavailable for proxy connections)',
     ' (unavailable for manual authentication)',
+    ' (unavailable)',
     'Open the two-panel SFTP file transfer window for this connection',
     'Could not open the file transfer window: %s',
 );
@@ -174,7 +175,7 @@ for my $msgid (@pacmain_msgids) {
 
 my %all = map { $_ => 1 } (@ui_msgids, @pacmain_msgids);
 my @MSGIDS = sort keys %all;
-is(scalar @MSGIDS, 102, '102 unique F4 msgids under test (97 UI + 5 PACMain)');
+is(scalar @MSGIDS, 107, '107 unique F4 msgids under test (101 UI + 6 PACMain)');
 
 ###################################################################
 # 2. Every catalog carries each msgid exactly once
@@ -215,11 +216,13 @@ my @TOKENS = ('known_hosts', 'KeePassXC', 'SFTP', 'sftp', '->');
 my $DIR = qr/%(?!%)[-+#0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]/;
 
 # Phrase checks per msgid (a representative subset per language: the
-# generic guards above cover all 100).  They pin the window
+# generic guards above cover every msgid).  They pin the window
 # terminology the panel headings, the buttons and the transfer log
 # rely on.
 my %lang_checks = (
     'po/ru.po' => {
+        'Name'             => ['Имя'],
+        'Size'             => ['Размер'],
         'Local'            => ['Локально'],
         'Remote'           => ['Удалённо'],
         'Upload'           => ['Загрузить'],
@@ -233,6 +236,8 @@ my %lang_checks = (
                                 => ['known_hosts'],
     },
     'po/it.po' => {
+        'Name'             => ['Nome'],
+        'Size'             => ['Dimensione'],
         'Local'            => ['Locale'],
         'Remote'           => ['Remoto'],
         'Upload'           => ['Carica'],
@@ -263,8 +268,8 @@ for my $cat ('po/ru.po', 'po/it.po') {
             isnt($msgstr, $msgid,
                  "$cat: '$msgid' translation differs from the msgid");
         }
-        # The two PACMain menu suffixes begin with a space (they are
-        # appended to the menu label); the translation must keep it.
+        # The PACMain menu suffixes begin with a space (they are appended
+        # to the menu label); the translation must keep it.
         if ($msgid =~ /^ /) {
             like($msgstr, qr/^ /,
                  "$cat: '$msgid' translation keeps the leading space");

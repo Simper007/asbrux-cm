@@ -161,9 +161,13 @@ msgstr ""
 "conn.*\\d{1,3}$\n"
 "o qualsiasi altra RegExp Perl"
 
-#: lib/PACCluster.pm:566 lib/PACMain.pm:1120
+#: lib/PACCluster.pm:566 lib/PACMain.pm:1120 lib/PACFileTransferUI.pm:839
 msgid "Name"
 msgstr "Nome"
+
+#: lib/PACFileTransferUI.pm:851
+msgid "Size"
+msgstr "Dimensione"
 
 #: lib/PACCluster.pm:570
 msgid "Title"
@@ -1034,6 +1038,13 @@ msgstr ""
 "Il trasferimento di file non è disponibile quando il tipo di autenticazione "
 "è manuale"
 
+#: lib/PACFileTransferUI.pm:998 lib/PACFileTransferUI.pm:1013
+#: lib/PACFileTransferUI.pm:1263 lib/PACFileTransferUI.pm:1300
+#: lib/PACFileTransferUI.pm:1587
+#, perl-format
+msgid "ERROR: %s"
+msgstr "ERRORE: %s"
+
 #: lib/PACFileTransferUI.pm:550 lib/PACFileTransferUI.pm:966
 #, perl-format
 msgid "Internal error: %s"
@@ -1144,6 +1155,11 @@ msgstr "Scaricamento avviato: %s -> %s"
 msgid "Starting..."
 msgstr "Avvio..."
 
+#: lib/PACFileTransferUI.pm:1095
+#, perl-format
+msgid "%d of %d: %s"
+msgstr "%d di %d: %s"
+
 #: lib/PACFileTransferUI.pm:1049
 #, perl-format
 msgid "%d of %d: %s (%s)"
@@ -1213,6 +1229,10 @@ msgstr ""
 #: lib/PACFileTransferUI.pm:1555
 msgid "A transfer is in progress. Cancel it and close the window?"
 msgstr "È in corso un trasferimento. Annullarlo e chiudere la finestra?"
+
+#: lib/PACFileTransferUI.pm:1618
+msgid "A connection is being established. Close the window anyway?"
+msgstr "Connessione in corso. Chiudere comunque la finestra?"
 
 #: lib/PACFileTransferUI.pm:1563
 msgid "A directory listing is in progress. Close the window anyway?"
@@ -2455,6 +2475,10 @@ msgstr "Rinomina gruppo"
 #: lib/PACMain.pm:3863
 msgid "Delete..."
 msgstr "Elimina..."
+
+#: lib/PACMain.pm:3975
+msgid " (unavailable)"
+msgstr " (non disponibile)"
 
 #: lib/PACMain.pm:3967
 msgid " (unavailable for proxy connections)"
