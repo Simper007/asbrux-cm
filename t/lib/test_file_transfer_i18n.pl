@@ -205,9 +205,14 @@ my %IDENTITY_ALLOWED = ('%s: %s' => 1);
 my @TOKENS = ('known_hosts', 'KeePassXC', 'SFTP', 'sftp', '->');
 
 # printf directives: optional flags/width/precision then a conversion
-# letter; '%%' is deliberately not matched (no F4 string carries an
-# escaped percent, so a stray one must fail the check below).
-my $DIR = qr/%(?!%)[-+ #0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]/;
+# letter.  '%%' is deliberately not matched (no F4 string carries an
+# escaped percent, so a stray one must fail the check below).  The space
+# flag is deliberately excluded too (review of bc8d042): with it, a
+# translation carrying a literal percent ("100% success") would scan as
+# a space-flagged "% s" directive and misreport as a sequence mismatch;
+# without it, such a literal fails loudly via the no-stray-% check.  No
+# current string uses the space flag.
+my $DIR = qr/%(?!%)[-+#0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]/;
 
 # Phrase checks per msgid (a representative subset per language: the
 # generic guards above cover all 100).  They pin the window
