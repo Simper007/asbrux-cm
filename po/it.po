@@ -832,6 +832,15 @@ msgstr "La destinazione locale non è una cartella: %s"
 msgid "Internal error: the transfer plan has no entries"
 msgstr "Errore interno: il piano di trasferimento non contiene voci"
 
+#: lib/PACFileTransferUI.pm:314
+msgid "Internal error: the file selection is malformed"
+msgstr "Errore interno: la selezione dei file non è valida"
+
+#: lib/PACFileTransferUI.pm:315
+#, perl-format
+msgid "Not a file, skipped: %s"
+msgstr "Non è un file, ignorato: %s"
+
 #: lib/PACFileTransferUI.pm:303
 #, perl-format
 msgid "Remote directory does not exist: %s"
@@ -1065,9 +1074,9 @@ msgstr "Carica gli elementi locali selezionati nella cartella remota corrente"
 msgid "Download"
 msgstr "Scarica"
 
-#: lib/PACFileTransferUI.pm:699 lib/PACFileTransferUI.pm:1503
-msgid "Download the selected remote folder(s) to the current local directory"
-msgstr "Scarica le cartelle remote selezionate nella cartella locale corrente"
+#: lib/PACFileTransferUI.pm:712 lib/PACFileTransferUI.pm:1513
+msgid "Download the selected remote item(s) to the current local directory"
+msgstr "Scarica gli elementi remoti selezionati nella cartella locale corrente"
 
 #: lib/PACFileTransferUI.pm:703
 msgid "Overwrite existing files"

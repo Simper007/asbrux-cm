@@ -102,6 +102,8 @@ my %mapper = (
     remote_not_a_dir   => [2, 2, 'Remote path %s is not a directory (%s), skipped'],
     bad_local_target   => [1, 1, 'Local target is not a directory: %s'],
     bad_entries        => [0, 0, 'Internal error: the transfer plan has no entries'],
+    bad_files          => [0, 0, 'Internal error: the file selection is malformed'],
+    not_a_file         => [1, 1, 'Not a file, skipped: %s'],
     remote_base_missing => [1, 1, 'Remote directory does not exist: %s'],
     bad_remote_base    => [1, 1, 'Invalid remote path: %s'],
     bad_direction      => [1, 1, 'Invalid transfer direction: %s'],
@@ -254,12 +256,14 @@ my $plan = extract_sub($ui, 'plan_requests');
 ok(defined $plan, 'plan_requests body extracted');
 like($plan, qr/direction\s*=> 'download'/, 'plan_requests forms download jobs');
 like($plan, qr/if \(\(\(\$e->\{type\}\) \/\/ ''\) eq 'dir'\) \{\s*push \@jobs, \{\s*direction\s*=> 'download'/,
-    'download jobs are formed only for type eq dir (folders only)');
+    'download jobs are formed per selected folder');
+like($plan, qr/files\s*=> \\\@files,/,
+    'the non-dir selection is grouped into one explicit-file job (TODO MAJOR-1/C11)');
 my $upd = extract_sub($ui, '_update_controls');
 ok(defined $upd, '_update_controls body extracted');
 like($upd, qr/\{btn_download\}/, '_update_controls drives btn_download');
-like($upd, qr/Only folders can be downloaded/,
-    '_update_controls swaps in the folder-only tooltip');
+like($upd, qr/Download the selected remote item\(s\) to the current local directory/,
+    '_update_controls keeps the single folder+file tooltip (C11)');
 like($ui, qr/my \$chk = Gtk3::CheckButton->new_with_label\(_t\('Overwrite existing files'\)\);\s*\n\s*\$chk->set_active\(0\);/,
     'the overwrite checkbox starts unchecked (destinations skipped by default)');
 

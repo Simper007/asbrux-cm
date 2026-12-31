@@ -75,6 +75,8 @@ my %mapper = (
     remote_not_a_dir   => [2, 2, 'Remote path %s is not a directory (%s), skipped'],
     bad_local_target   => [1, 1, 'Local target is not a directory: %s'],
     bad_entries        => [0, 0, 'Internal error: the transfer plan has no entries'],
+    bad_files          => [0, 0, 'Internal error: the file selection is malformed'],
+    not_a_file         => [1, 1, 'Not a file, skipped: %s'],
     remote_base_missing => [1, 1, 'Remote directory does not exist: %s'],
     bad_remote_base    => [1, 1, 'Invalid remote path: %s'],
     bad_direction      => [1, 1, 'Invalid transfer direction: %s'],
@@ -322,8 +324,9 @@ subtest 'plan_requests' => sub {
               'upload: the overwrite flag is snapshotted per job');
     ok(!(grep { $_->{direction} ne 'upload' } @$jobs), 'upload: direction stamped');
 
-    # Download: folders only - the core's download plan takes a directory as
-    # remote_base, so files and symlinks are rejected instead of guessed at.
+    # Download (TODO MAJOR-1/C11): per row - folders become one job each;
+    # files and symlinks are grouped into ONE explicit-file job rooted at the
+    # current remote directory (the core plans it with directory semantics).
     my $dl = [
         { name => 'one',   type => 'dir' },
         { name => 'two',   type => 'file' },
@@ -332,13 +335,25 @@ subtest 'plan_requests' => sub {
     ];
     ($jobs, $rejected) =
         PACFileTransferUI::plan_requests('download', 0, '/remote', '/local', $dl);
-    is(scalar(@$jobs), 2, 'download: only the two folders become jobs');
-    is_deeply([ map { $_->{remote_base} } @$jobs ], [ '/remote/one', '/remote/four' ],
-              'download: remote_base = remote_child(remote_path, name)');
-    is_deeply([ map { $_->{local_target} } @$jobs ], [ '/local', '/local' ],
+    is(scalar(@$jobs), 3, 'download: two folder jobs + one grouped file job');
+    is_deeply([ map { $_->{remote_base} } @$jobs ],
+              [ '/remote/one', '/remote/four', '/remote' ],
+              'download: folder jobs per selection, file job at the current dir');
+    is_deeply([ map { $_->{local_target} } @$jobs ], [ '/local', '/local', '/local' ],
               'download: local_target is the local cwd');
-    is_deeply($rejected, [ 'two', 'three' ],
-              'download: files and symlinks are rejected, in selection order');
+    is_deeply($rejected, [], 'download: nothing is rejected any more');
+    is_deeply($jobs->[2]{files}, [ 'two', 'three' ],
+              'download: the file job carries the non-dir names in selection order');
+    ok(!(grep { exists $_->{files} } @$jobs[ 0, 1 ] ),
+       'download: folder jobs carry no files field');
+
+    # Files-only selection: exactly one grouped job.
+    ($jobs, $rejected) =
+        PACFileTransferUI::plan_requests('download', 1, '/remote', '/local',
+            [ { name => 'a', type => 'file' }, { name => 'b', type => 'symlink' } ]);
+    is(scalar(@$jobs), 1, 'download files-only: one job');
+    is_deeply($jobs->[0]{files}, [ 'a', 'b' ], 'download files-only: names grouped');
+    is($jobs->[0]{overwrite}, 1, 'download files-only: overwrite snapshotted');
 
     # A missing base or target rejects the whole selection instead of guessing.
     ($jobs, $rejected) =

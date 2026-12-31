@@ -738,6 +738,15 @@ msgstr ""
 msgid "Internal error: the transfer plan has no entries"
 msgstr ""
 
+#: lib/PACFileTransferUI.pm:314
+msgid "Internal error: the file selection is malformed"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:315
+#, perl-format
+msgid "Not a file, skipped: %s"
+msgstr ""
+
 #: lib/PACFileTransferUI.pm:303
 #, perl-format
 msgid "Remote directory does not exist: %s"
@@ -963,8 +972,8 @@ msgstr ""
 msgid "Download"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:699 lib/PACFileTransferUI.pm:1503
-msgid "Download the selected remote folder(s) to the current local directory"
+#: lib/PACFileTransferUI.pm:712 lib/PACFileTransferUI.pm:1513
+msgid "Download the selected remote item(s) to the current local directory"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:703

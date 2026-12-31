@@ -204,10 +204,12 @@ sub local_list {
 
 # Build the enqueue job list for one Upload/Download click.  Returns
 # (\@jobs, \@rejected).  Upload: one job per selected item (the core's local
-# walk accepts a file OR a folder root).  Download: one job per selected
-# FOLDER only - the core's download plan takes a directory as remote_base, so
-# any non-folder selection is rejected (single-file download is a follow-up
-# core change).  A missing remote_base/local_target rejects everything.
+# walk accepts a file OR a folder root).  Download (TODO MAJOR-1/C11): per
+# row - every selected FOLDER becomes one job; the selected files (and
+# symlinks) of the current directory are grouped into ONE explicit-file job
+# (remote_base = current dir, files = names) that the core plans with
+# directory-scan semantics.  A missing remote_base/local_target rejects
+# everything.
 sub plan_requests {
     my ($direction, $overwrite, $remote_path, $local_cwd, $selected) = @_;
     $direction = $direction // '';
@@ -235,7 +237,7 @@ sub plan_requests {
         if (!$has_base || !$has_target) {
             return ([], [ map { ($_->{name}) // '' } @$selected ]);
         }
-        my (@jobs, @rejected);
+        my (@jobs, @files);
         for my $e (@$selected) {
             if ((($e->{type}) // '') eq 'dir') {
                 push @jobs, {
@@ -245,10 +247,19 @@ sub plan_requests {
                     overwrite    => $ow,
                 };
             } else {
-                push @rejected, ($e->{name}) // '';
+                # Files and symlinks: rows all live in the current remote
+                # directory, so one grouped explicit-file job covers them.
+                push @files, ($e->{name}) // '';
             }
         }
-        return (\@jobs, \@rejected);
+        push @jobs, {
+            direction    => 'download',
+            remote_base  => $remote_path,
+            local_target => $local_cwd,
+            overwrite    => $ow,
+            files        => \@files,
+        } if @files;
+        return (\@jobs, []);
     }
 
     # Unknown direction: reject everything rather than guess.
@@ -300,6 +311,8 @@ sub event_text {
     elsif ($code eq 'remote_not_a_dir') { $text = _t('Remote path %s is not a directory (%s), skipped'); }
     elsif ($code eq 'bad_local_target') { $text = _t('Local target is not a directory: %s'); }
     elsif ($code eq 'bad_entries')      { $text = _t('Internal error: the transfer plan has no entries'); }
+    elsif ($code eq 'bad_files')        { $text = _t('Internal error: the file selection is malformed'); }
+    elsif ($code eq 'not_a_file')       { $text = _t('Not a file, skipped: %s'); }
     elsif ($code eq 'remote_base_missing') { $text = _t('Remote directory does not exist: %s'); }
     elsif ($code eq 'bad_remote_base')  { $text = _t('Invalid remote path: %s'); }
     elsif ($code eq 'bad_direction')    { $text = _t('Invalid transfer direction: %s'); }
@@ -696,7 +709,7 @@ sub _initGUI {
     $btn_download->set_always_show_image(1);
     $btn_download->set_label(_t('Download'));
     $btn_download->set_tooltip_text(
-        _t('Download the selected remote folder(s) to the current local directory'));
+        _t('Download the selected remote item(s) to the current local directory'));
     $actions->pack_start($btn_download, 0, 0, 0);
     $g->{btn_download} = $btn_download;
 
@@ -1427,10 +1440,9 @@ sub _enqueue_selected_from_local {
     $self->_update_controls();
 }
 
-# One Download click: the planner already filtered out non-folder selections
-# (A.1 - the core's download plan takes a directory as remote_base), so only
-# type 'dir' rows become jobs; a mixed selection leaves the button
-# insensitive instead of partially transferring.
+# One Download click (TODO MAJOR-1/C11): folders become one job each and the
+# selected files/symlinks one grouped explicit-file job; the overwrite flag is
+# snapshotted here, once per click, like the upload path.
 sub _enqueue_selected_from_remote {
     my ($self) = @_;
     my $m = $self->{manager};
@@ -1469,7 +1481,8 @@ sub _update_controls {
     my $local_sel  = $self->_selected_rows($g->{tree_local});
     my $remote_sel = $self->_selected_rows($g->{tree_remote});
 
-    # Download sensitivity reuses the planner: all-folder selection only.
+    # Download sensitivity reuses the planner: any non-empty selection of
+    # folders and/or files is plannable (TODO MAJOR-1/C11).
     my ($dl_jobs, $dl_rejected) = plan_requests(
         'download', 1, $self->{remote_path}, $self->{local_cwd}, $remote_sel);
     my $remote_sel_ok = (@$dl_jobs > 0 && @$dl_rejected == 0) ? 1 : 0;
@@ -1494,13 +1507,10 @@ sub _update_controls {
     $g->{btn_close}->set_sensitive($closing ? 0 : 1);
     $g->{chk_overwrite}->set_sensitive(1);
 
-    # Tooltip swap (A.3): non-folder rows in the selection get the folder-only
-    # hint; everything else keeps the base tooltip.
-    my $has_nondir = grep { (($_->{type}) // '') ne 'dir' } @$remote_sel;
+    # One base tooltip (TODO MAJOR-1/C11): folders AND files are both
+    # plannable now, so the old folder-only hint is gone.
     $g->{btn_download}->set_tooltip_text(
-        (@$remote_sel && $has_nondir)
-            ? _t('Only folders can be downloaded: select the folder that contains the file')
-            : _t('Download the selected remote folder(s) to the current local directory'));
+        _t('Download the selected remote item(s) to the current local directory'));
 }
 
 # ---------------------------------------------------------------------------

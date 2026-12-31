@@ -820,6 +820,15 @@ msgstr "Локальная цель не является каталогом: %s
 msgid "Internal error: the transfer plan has no entries"
 msgstr "Внутренняя ошибка: в плане передачи нет записей"
 
+#: lib/PACFileTransferUI.pm:314
+msgid "Internal error: the file selection is malformed"
+msgstr "Внутренняя ошибка: выборка файлов повреждена"
+
+#: lib/PACFileTransferUI.pm:315
+#, perl-format
+msgid "Not a file, skipped: %s"
+msgstr "Не файл, пропущено: %s"
+
 #: lib/PACFileTransferUI.pm:303
 #, perl-format
 msgid "Remote directory does not exist: %s"
@@ -1047,9 +1056,9 @@ msgstr "Загрузить выбранные локальные объекты 
 msgid "Download"
 msgstr "Скачать"
 
-#: lib/PACFileTransferUI.pm:699 lib/PACFileTransferUI.pm:1503
-msgid "Download the selected remote folder(s) to the current local directory"
-msgstr "Скачать выбранные удалённые папки в текущий локальный каталог"
+#: lib/PACFileTransferUI.pm:712 lib/PACFileTransferUI.pm:1513
+msgid "Download the selected remote item(s) to the current local directory"
+msgstr "Скачать выбранные объекты с удалённого сервера в текущий локальный каталог"
 
 #: lib/PACFileTransferUI.pm:703
 msgid "Overwrite existing files"
