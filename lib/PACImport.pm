@@ -101,6 +101,7 @@ our @EXPORT_OK = qw(
     parse_superputty_xml
     parse_remmina
     resolve_group_name
+    place_import
     classify_asbru_export
     plan_import_source
     trim_warnings
@@ -510,6 +511,172 @@ sub resolve_group_name {
     my $n = 1;
     while ($taken{ "$base_name ($n)" }) { $n++; }
     return "$base_name ($n)";
+}
+
+=head2 place_import($cfg, $sessions, $parent_uuid, $base_name, %opts)
+
+Applies a parsed session list to the configuration: creates the container
+group (sibling-unique name from C<$base_name>), one group per folder-path
+level below it, and one connection record per session - all written
+directly into C<$cfg>.  Gtk-free and headless-testable (C14): no tree
+update, no icons, no sanity pass, no dialogs - the caller owns the widget
+side and the batch normalization.
+
+Placement rules (behaviour pinned by t/lib/test_import_placement.pl):
+  - folder chains are cached by joined prefix (root..level), so records
+    sharing a folder land in the SAME group at the right level and each
+    folder level is created exactly once (shared folders are the norm in
+    SuperPutty/Remmina exports);
+  - group and connection names are sibling-unique through
+    resolve_group_name (records added so far in this batch count as taken);
+  - record key layout matches the hand-made ones (groupAddBtn/connAddBtn +
+    the _cfgSanityCheck defaults): groups carry _is_group/name/uuid/
+    description/parent/screenshots/children, connections carry
+    _is_group=0/name/title/parent/description/method/ip/port/user/pass=''
+    /screenshots plus the flat proxy keys (PuTTY) or use proxy=0;
+  - secrets are never imported: pass stays empty; a proxy password stays
+    plaintext like a hand-typed one (OQ-5), never logged.
+
+C<%opts> (all optional):
+  uuid_gen        object with create_str() (default: lazily required
+                  Data::UUID - headless callers can inject a stub)
+  group_text      coderef C<< $name -> string >> building the group
+                  description (default: untranslated "Connection group
+                  '<name>'" - PACConfig passes the _t() literal so
+                  xgettext still extracts it)
+  connection_text coderef C<< $name -> string >> building the connection
+                  description (default: untranslated "Connection with
+                  '<name>'")
+
+Returns C<< { container_uuid, container_name, added, nodes } >>:
+C<added> counts the connection records; C<nodes> is the creation-ordered
+placement list C<< { uuid, parent, kind, name, method } >> (kind is
+'group' or 'connection', the container is the first node) for the caller
+to add to the tree - groups with the group icon, connections with their
+method icon.  Every node's parent was created before it, so adding the
+nodes in list order never references a missing tree node.
+
+=cut
+
+sub place_import {
+    my ($cfg, $sessions, $parent_uuid, $base_name, %opts) = @_;
+    die 'place_import: a cfg hashref is required'
+        unless (reftype($cfg) // '') eq 'HASH';
+    die 'place_import: sessions must be an arrayref'
+        unless (reftype($sessions) // '') eq 'ARRAY';
+    $parent_uuid = '__PAC__ROOT__' unless defined $parent_uuid && length $parent_uuid;
+    $base_name = '' unless defined $base_name;
+
+    my $uuid_gen = $opts{'uuid_gen'};
+    if (!defined $uuid_gen) {
+        require Data::UUID;    # lazy: keeps the module loadable without it
+        $uuid_gen = Data::UUID->new();
+    }
+    my $group_text = $opts{'group_text'};
+    $group_text = sub { sprintf("Connection group '%s'", $_[0]) } unless defined $group_text;
+    my $connection_text = $opts{'connection_text'};
+    $connection_text = sub { sprintf("Connection with '%s'", $_[0]) } unless defined $connection_text;
+
+    my $envs = $cfg->{'environments'};
+    $envs = $cfg->{'environments'} = {} unless (reftype($envs) // '') eq 'HASH';
+
+    my @nodes;
+    my $added = 0;
+
+    # One place writes every group record (container and folder levels):
+    # the same keys _addImportGroup used to write, minus the tree side.
+    my $new_group = sub {
+        my ($uuid, $parent, $name) = @_;
+        $envs->{$uuid}{'_is_group'} = 1;
+        $envs->{$uuid}{'name'} = $name;
+        $envs->{$uuid}{'uuid'} = $uuid;
+        $envs->{$uuid}{'description'} = $group_text->($name);
+        $envs->{$uuid}{'parent'} = $parent;
+        $envs->{$uuid}{'screenshots'} = [];
+        $envs->{$uuid}{'children'} = {};
+        # Parent's child list (same shape as groupAddBtn/connAddBtn); at the
+        # root this autovivifies environments{__PAC__ROOT__}{children} exactly
+        # like the pre-C14 code did.
+        $envs->{$parent}{'children'}{$uuid} = 1;
+        push @nodes, { uuid => $uuid, parent => $parent, kind => 'group', name => $name };
+    };
+
+    # --- container group ------------------------------------------------------
+    my $container_name = resolve_group_name($cfg, $parent_uuid, $base_name);
+    my $container_uuid = lc($uuid_gen->create_str());
+    $new_group->($container_uuid, $parent_uuid, $container_name);
+
+    # --- sessions -------------------------------------------------------------
+    my %folder_groups;   # joined folder path (root..level) -> group uuid
+    for my $rec (@$sessions) {
+        my $parent = $container_uuid;
+
+        # Folder chain: one group per level, created on demand and reused.
+        # Keys are added incrementally (root..level), so a cache hit implies
+        # every shorter prefix is cached too - re-parent from the cache, or
+        # records sharing a folder chain would land at the wrong level.
+        my @folders = @{ $rec->{'folder_path'} // [] };
+        for (my $i = 0; $i < @folders; ++$i) {
+            my $key = join("\x{0}", @folders[0 .. $i]);
+            if (defined $folder_groups{$key}) {
+                $parent = $folder_groups{$key};
+                next;
+            }
+            my $fname = resolve_group_name($cfg, $parent, $folders[$i]);
+            my $fuuid = lc($uuid_gen->create_str());
+            $new_group->($fuuid, $parent, $fname);
+            $folder_groups{$key} = $fuuid;
+            $parent = $fuuid;
+        }
+
+        # Connection: name unique among the final parent's children
+        # (resolve_group_name sees the records added so far in this batch too).
+        my $cname = resolve_group_name($cfg, $parent, $rec->{'name'});
+        my $cuuid = lc($uuid_gen->create_str());
+        my $method = $rec->{'method'};
+
+        # Same key layout as connAddBtn + the _cfgSanityCheck defaults.
+        $envs->{$cuuid}{'_is_group'} = 0;
+        $envs->{$cuuid}{'name'} = $cname;
+        $envs->{$cuuid}{'title'} = $cname;   # F2: name == title
+        $envs->{$cuuid}{'parent'} = $parent;
+        $envs->{$cuuid}{'description'} = $connection_text->($cname);
+        $envs->{$cuuid}{'method'} = $method;
+        $envs->{$cuuid}{'ip'} = $rec->{'host'} // '';
+        $envs->{$cuuid}{'port'} = $rec->{'port'};
+        $envs->{$cuuid}{'user'} = $rec->{'user'} // '';
+        $envs->{$cuuid}{'pass'} = '';          # secrets are never imported
+        $envs->{$cuuid}{'screenshots'} = [];
+
+        # Proxy (PuTTY only): flat keys as consumed by asbru_conn.  Note:
+        # 'proxy pass' is NOT in the PACCryptStore secret inventory - an
+        # imported proxy password stays plaintext like any other hand-typed
+        # one until the save-time cipher pass (accepted, OQ-5).
+        my $proxy = $rec->{'proxy'};
+        if ((reftype($proxy) // '') eq 'HASH') {
+            $envs->{$cuuid}{'use proxy'} = 1;
+            $envs->{$cuuid}{'proxy ip'} = $proxy->{'ip'} // '';
+            $envs->{$cuuid}{'proxy port'} = $proxy->{'port'} // '';
+            $envs->{$cuuid}{'proxy user'} = $proxy->{'user'} // '';
+            $envs->{$cuuid}{'proxy pass'} = $proxy->{'pass'} // '';
+        } else {
+            $envs->{$cuuid}{'use proxy'} = 0;
+        }
+
+        $envs->{$parent}{'children'}{$cuuid} = 1;
+        push @nodes, {
+            uuid => $cuuid, parent => $parent, kind => 'connection',
+            name => $cname, method => $method,
+        };
+        $added++;
+    }
+
+    return {
+        container_uuid => $container_uuid,
+        container_name => $container_name,
+        added          => $added,
+        nodes          => \@nodes,
+    };
 }
 
 =head2 classify_asbru_export($path)

@@ -3,10 +3,10 @@
 # Source-inspection guards for the F6 external-import wiring:
 #   - the Glade footer button btnImportExternal (config footer, stock open);
 #   - the PACConfig import pipeline (_importWizard -> PACImportWizard ->
-#     _doImport): target validation, the parse dispatch, container+folder
-#     groups via resolve_group_name, flat proxy keys, lazy-crypt mark_all
-#     (never hand-encrypted), tree/tray/changed refresh, and the F7 result
-#     contract (a result hash, no dialog in the apply path);
+#     _doImport): target validation, the parse dispatch, delegation to the
+#     Gtk-free PACImport::place_import (C14), lazy-crypt mark_all (never
+#     hand-encrypted), tree/tray/changed refresh, and the F7 result contract
+#     (a result hash, no dialog in the apply path);
 #   - the legacy YAML import (__importNodes) branches stay untouched.
 #
 # F7 NOTE: the wizard UI itself (PACImportWizard.pm), the unified tree menu
@@ -15,7 +15,8 @@
 # PACConfig/PACMain pull Gtk3 '-init' at compile time and a functional test
 # would need a display plus a live configuration; these guards inspect the
 # source text only - same pattern as test_lazy_crypt_wiring.pl.  The parser
-# behaviour is covered by test_import_parsers.pl.
+# behaviour is covered by test_import_parsers.pl and the Gtk-free record
+# placement (C14) by test_import_placement.pl.
 
 use strict;
 use warnings;
@@ -47,6 +48,7 @@ sub extract_sub {
 my $glade    = slurp(File::Spec->catfile($root, 'res', 'asbru.glade'), 'asbru.glade');
 my $config   = slurp(File::Spec->catfile($lib, 'PACConfig.pm'), 'PACConfig.pm');
 my $main     = slurp(File::Spec->catfile($lib, 'PACMain.pm'), 'PACMain.pm');
+my $import   = slurp(File::Spec->catfile($lib, 'PACImport.pm'), 'PACImport.pm');
 
 # --- Glade: the footer button ------------------------------------------------
 like($glade, qr/id="btnImportExternal"/, 'glade defines btnImportExternal');
@@ -109,45 +111,51 @@ like($basename, qr/_t\('Imported from Putty'\)/, 'the PuTTY container name is a 
 like($basename, qr/_t\('Imported from SuperPutty'\)/, 'the SuperPutty container name is a translatable literal');
 like($basename, qr/_t\('Imported from Remmina'\)/, 'the Remmina container name is a translatable literal');
 like($basename, qr/_t\('Imported sessions'\)/, 'the fallback container name is a translatable literal');
-like($doimport, qr/PACImport::resolve_group_name\(\$\$self\{_CFG\}, \$parent_uuid, \$base_name\)/,
-    'the container group name is sibling-unique');
-like($doimport, qr/PACImport::resolve_group_name\(\$\$self\{_CFG\}, \$parent, \$folders\[\$i\]\)/,
-    'folder group names are sibling-unique too');
-# Regression (review finding, F6 commit 2): a cache hit on the folder chain
-# must re-parent the record from the cache, otherwise sessions sharing a
-# folder (the SuperPutty/Remmina norm) land at the container level instead
-# of inside their folder.  NOTE: source inspection cannot verify placement -
-# PACConfig pulls Gtk3 '-init' so a behavioural test needs a Gtk-free helper
-# (two records with one folder_path -> same parent uuid, folder built once);
-# that refactor is deliberately out of scope here, the pattern pin guards the
-# fix.
-like($doimport, qr/if \(defined \$folder_groups\{\$key\}\) \{\s*\n\s*\$parent = \$folder_groups\{\$key\};\s*\n\s*next;/,
+# C14: the record-placement data side (container group, folder chain cache,
+# connection records) moved to the Gtk-free PACImport::place_import helper;
+# its behaviour is verified functionally in t/lib/test_import_placement.pl
+# (shared folder -> same parent uuid, folder created once, record key layout,
+# sibling-unique names, nodes order).  These guards pin the wiring: _doImport
+# delegates placement, keeps the translatable description literals here for
+# xgettext, and owns the widget/state side.  The shared-folder regression
+# guard (review finding, F6 commit 2) now pins the helper's cache-hit
+# re-parenting.
+like($doimport, qr/PACImport::place_import\(\$\$self\{_CFG\}, \\\@sessions, \$parent_uuid, \$base_name,/,
+    'record placement is delegated to the Gtk-free helper');
+like($import, qr/sub place_import \{/, 'the placement helper exists in PACImport');
+like($import, qr/if \(defined \$folder_groups\{\$key\}\) \{\s*\n\s*\$parent = \$folder_groups\{\$key\};\s*\n\s*next;/,
     'a cached folder level re-parents the record (shared-folder regression)');
-like($doimport, qr/PACImport::resolve_group_name\(\$\$self\{_CFG\}, \$parent, \$rec->\{'name'\}\)/,
+like($import, qr/resolve_group_name\(\$cfg, \$parent_uuid, \$base_name\)/,
+    'the container group name is sibling-unique');
+like($import, qr/resolve_group_name\(\$cfg, \$parent, \$folders\[\$i\]\)/,
+    'folder group names are sibling-unique too');
+like($import, qr/resolve_group_name\(\$cfg, \$parent, \$rec->\{'name'\}\)/,
     'connection names are sibling-unique within their parent');
-# Group records: same shape as groupAddBtn.
-like($doimport, qr/_addImportGroup\(\$self, \$container_uuid, \$parent_uuid, \$container_name, \$group_icon\)/,
-    'the container group is created through the shared helper');
-my $addgroup = extract_sub($config, '_addImportGroup');
-ok(defined $addgroup, '_addImportGroup body extracted');
-like($addgroup, qr/'_is_group'\} = 1/, 'imported groups are marked _is_group');
-like($addgroup, qr/'children' => \{\}|'children'\} = \{\}/, 'imported groups get an empty children hash');
-like($addgroup, qr/sprintf\(_t\("Connection group '%s'"\)/, 'group description is the localized auto text');
-like($addgroup, qr/'children'\}\{\$uuid\} = 1/, 'the parent child list is updated');
-like($addgroup, qr/__treeBuildNodeName\(\$uuid\)/, 'the tree node name goes through the escaping builder');
-# Connection records: F2 name==title, no password, flat proxy keys.
-like($doimport, qr/'title'\} = \$cname;/, 'F2: the imported title equals the name');
-like($doimport, qr/'pass'\} = '';/, 'imported connections never carry a password');
-like($doimport, qr/'use proxy'\} = 1;/, 'a proxy record enables use proxy');
-like($doimport, qr/'proxy ip'\} = \$proxy->\{'ip'\}/, 'the proxy ip is mapped to the flat key');
-like($doimport, qr/'proxy port'\} = \$proxy->\{'port'\}/, 'the proxy port is mapped to the flat key');
-like($doimport, qr/'proxy user'\} = \$proxy->\{'user'\}/, 'the proxy user is mapped to the flat key');
-like($doimport, qr/'proxy pass'\} = \$proxy->\{'pass'\}/, 'the proxy pass is mapped to the flat key');
-like($doimport, qr/'use proxy'\} = 0;/, 'non-proxy connections keep use proxy off');
-# Tree + state refresh.
-like($doimport, qr/\$tree->_addNode\(\$parent, \$cuuid, \$main->__treeBuildNodeName\(\$cuuid\), \$conn_icon\)/,
-    'connections are added to the tree with their method icon');
-like($doimport, qr/\$main->\{_METHODS\}\{\$method\}\{'icon'\}/, 'the method icon comes from _METHODS');
+# The description literals stay in PACConfig so xgettext extracts them; the
+# helper stays gettext-free (OQ-6) and receives them via callbacks.
+like($doimport, qr/sprintf\(_t\("Connection group '%s'"\)/,
+    'the group description literal stays extractable in PACConfig');
+like($doimport, qr/sprintf\(_t\("Connection with '%s'"\)/,
+    'the connection description literal stays extractable in PACConfig');
+# Group records (helper): same shape as groupAddBtn.
+like($import, qr/'_is_group'\} = 1/, 'imported groups are marked _is_group');
+like($import, qr/'children'\} = \{\}/, 'imported groups get an empty children hash');
+like($import, qr/'children'\}\{\$uuid\} = 1/, 'the parent child list is updated');
+# Connection records (helper): F2 name==title, no password, flat proxy keys.
+like($import, qr/'title'\} = \$cname;/, 'F2: the imported title equals the name');
+like($import, qr/'pass'\} = '';/, 'imported connections never carry a password');
+like($import, qr/'use proxy'\} = 1;/, 'a proxy record enables use proxy');
+like($import, qr/'proxy ip'\} = \$proxy->\{'ip'\}/, 'the proxy ip is mapped to the flat key');
+like($import, qr/'proxy port'\} = \$proxy->\{'port'\}/, 'the proxy port is mapped to the flat key');
+like($import, qr/'proxy user'\} = \$proxy->\{'user'\}/, 'the proxy user is mapped to the flat key');
+like($import, qr/'proxy pass'\} = \$proxy->\{'pass'\}/, 'the proxy pass is mapped to the flat key');
+like($import, qr/'use proxy'\} = 0;/, 'non-proxy connections keep use proxy off');
+# Tree + state refresh (_doImport's widget side): nodes in creation order,
+# every parent precedes its child, so no _addNode can miss its tree parent.
+like($doimport, qr/\$tree->_addNode\(\$node->\{'parent'\}, \$node->\{'uuid'\}, \$main->__treeBuildNodeName\(\$node->\{'uuid'\}\), \$icon\)/,
+    'placed nodes are added to the tree in creation order');
+like($doimport, qr/\$main->\{_METHODS\}\{ \$node->\{'method'\} \}\{'icon'\}/,
+    'connection nodes get their method icon');
 like($doimport, qr/_cfgSanityCheck\(\$\$self\{_CFG\}\);/, 'the batch is normalized by _cfgSanityCheck');
 like($doimport, qr/PACCryptStore::mark_all\(\$\$self\{_CFG\}\);/,
     'imported secrets are marked for the save-time cipher (lazy-crypt)');

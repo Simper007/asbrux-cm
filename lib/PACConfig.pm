@@ -999,28 +999,11 @@ sub _parseImportFile {
 # Create one imported group record + tree node.  $name is raw (translation
 # already applied by the caller); the tree markup escaping happens inside
 # PACMain::__treeBuildNodeName.
-sub _addImportGroup {
-    my ($self, $uuid, $parent_uuid, $name, $icon) = @_;
-
-    $$self{_CFG}{'environments'}{$uuid}{'_is_group'} = 1;
-    $$self{_CFG}{'environments'}{$uuid}{'name'} = $name;
-    $$self{_CFG}{'environments'}{$uuid}{'uuid'} = $uuid;
-    $$self{_CFG}{'environments'}{$uuid}{'description'} = sprintf(_t("Connection group '%s'"), $name);
-    $$self{_CFG}{'environments'}{$uuid}{'parent'} = $parent_uuid;
-    $$self{_CFG}{'environments'}{$uuid}{'screenshots'} = [];
-    $$self{_CFG}{'environments'}{$uuid}{'children'} = {};
-
-    # Parent's child list (same shape as groupAddBtn/connAddBtn).
-    $$self{_CFG}{'environments'}{$parent_uuid}{'children'}{$uuid} = 1;
-
-    my $main = $PACMain::FUNCS{_MAIN};
-    $main->{_GUI}{treeConnections}->_addNode($parent_uuid, $uuid, $main->__treeBuildNodeName($uuid), $icon);
-    return 1;
-}
-
-# Apply the import: re-parse the source and turn every raw session into an
-# environment record inside a dedicated container group (the folder structure
-# from folder_path is recreated below it).
+# Apply the import: re-parse the source and hand every raw session to the
+# Gtk-free placement helper (PACImport::place_import), which writes the
+# container group, the folder groups and the connection records into the
+# configuration; this method owns the widget/state side (tree nodes, focus,
+# tray, changed flag).
 # F7 result contract: the wizard renders the outcome, this code never shows a
 # dialog.  Success: { ok => 1, added, container_name, skipped,
 # secrets_skipped, warnings, error => undef }.  Failures:
@@ -1048,80 +1031,30 @@ sub _doImport {
     # from PACConfig's theme dir (as _initGUI does for the banner icon).
     my $group_icon = _pixBufFromFile("$THEME_DIR/asbru_group_open_16x16.svg");
 
-    my $uuid_gen = Data::UUID->new();
-
-    # --- container group ------------------------------------------------------
+    # --- placement: the Gtk-free data side (C14).  The description literals
+    # stay in this file so xgettext extracts them; the helper stays
+    # gettext-free (OQ-6 headless rule). ---------------------------------------
     my $base_name = _importGroupBaseName($format);
-    my $container_name = PACImport::resolve_group_name($$self{_CFG}, $parent_uuid, $base_name);
-    my $container_uuid = lc($uuid_gen->create_str());
-    _addImportGroup($self, $container_uuid, $parent_uuid, $container_name, $group_icon);
+    my $placement = PACImport::place_import($$self{_CFG}, \@sessions, $parent_uuid, $base_name,
+        uuid_gen        => Data::UUID->new(),
+        group_text      => sub { sprintf(_t("Connection group '%s'"), $_[0]) },
+        connection_text => sub { sprintf(_t("Connection with '%s'"), $_[0]) },
+    );
+    my $container_uuid = $placement->{'container_uuid'};
+    my $container_name = $placement->{'container_name'};
+    my $added = $placement->{'added'};
 
-    # --- sessions -------------------------------------------------------------
-    my %folder_groups;   # joined folder path (root..level) -> group uuid
-    my $added = 0;
-    for my $rec (@sessions) {
-        my $parent = $container_uuid;
-
-        # Folder chain: one group per level, created on demand and reused.
-        # Keys are added incrementally (root..level), so a cache hit implies
-        # every shorter prefix is cached too - re-parent from the cache, or
-        # records sharing a folder chain would land at the wrong level
-        # (shared folders are the norm in SuperPutty/Remmina exports).
-        my @folders = @{ $rec->{'folder_path'} // [] };
-        for (my $i = 0; $i < @folders; ++$i) {
-            my $key = join("\x{0}", @folders[0 .. $i]);
-            if (defined $folder_groups{$key}) {
-                $parent = $folder_groups{$key};
-                next;
-            }
-            my $fname = PACImport::resolve_group_name($$self{_CFG}, $parent, $folders[$i]);
-            my $fuuid = lc($uuid_gen->create_str());
-            _addImportGroup($self, $fuuid, $parent, $fname, $group_icon);
-            $folder_groups{$key} = $fuuid;
-            $parent = $fuuid;
+    # --- tree side: nodes in creation order (container first), groups with the
+    # group icon, connections with their method icon (name escaping happens
+    # inside __treeBuildNodeName).  Every node's parent precedes it in the
+    # list, so no _addNode can reference a missing tree node.
+    for my $node (@{ $placement->{'nodes'} }) {
+        my $icon = $group_icon;
+        if (($node->{'kind'} // '') eq 'connection') {
+            my $method_icon = $main->{_METHODS}{ $node->{'method'} }{'icon'};
+            $icon = $method_icon if defined $method_icon;
         }
-
-        # Connection: name unique among the final parent's children
-        # (resolve_group_name sees the records added so far in this batch too).
-        my $cname = PACImport::resolve_group_name($$self{_CFG}, $parent, $rec->{'name'});
-        my $cuuid = lc($uuid_gen->create_str());
-        my $method = $rec->{'method'};
-
-        # Same key layout as connAddBtn + the _cfgSanityCheck defaults.
-        $$self{_CFG}{'environments'}{$cuuid}{'_is_group'} = 0;
-        $$self{_CFG}{'environments'}{$cuuid}{'name'} = $cname;
-        $$self{_CFG}{'environments'}{$cuuid}{'title'} = $cname;   # F2: name == title
-        $$self{_CFG}{'environments'}{$cuuid}{'parent'} = $parent;
-        $$self{_CFG}{'environments'}{$cuuid}{'description'} = sprintf(_t("Connection with '%s'"), $cname);
-        $$self{_CFG}{'environments'}{$cuuid}{'method'} = $method;
-        $$self{_CFG}{'environments'}{$cuuid}{'ip'} = $rec->{'host'} // '';
-        $$self{_CFG}{'environments'}{$cuuid}{'port'} = $rec->{'port'};
-        $$self{_CFG}{'environments'}{$cuuid}{'user'} = $rec->{'user'} // '';
-        $$self{_CFG}{'environments'}{$cuuid}{'pass'} = '';          # secrets are never imported
-        $$self{_CFG}{'environments'}{$cuuid}{'screenshots'} = [];
-
-        # Proxy (PuTTY only): flat keys as consumed by asbru_conn.  Note:
-        # 'proxy pass' is NOT in the PACCryptStore secret inventory - an
-        # imported proxy password stays plaintext like any other hand-typed
-        # one until the save-time cipher pass (accepted, OQ-5).
-        my $proxy = $rec->{'proxy'};
-        if ((ref $proxy // '') eq 'HASH') {
-            $$self{_CFG}{'environments'}{$cuuid}{'use proxy'} = 1;
-            $$self{_CFG}{'environments'}{$cuuid}{'proxy ip'} = $proxy->{'ip'} // '';
-            $$self{_CFG}{'environments'}{$cuuid}{'proxy port'} = $proxy->{'port'} // '';
-            $$self{_CFG}{'environments'}{$cuuid}{'proxy user'} = $proxy->{'user'} // '';
-            $$self{_CFG}{'environments'}{$cuuid}{'proxy pass'} = $proxy->{'pass'} // '';
-        } else {
-            $$self{_CFG}{'environments'}{$cuuid}{'use proxy'} = 0;
-        }
-
-        # Tree node (the name escaping happens inside __treeBuildNodeName).
-        my $conn_icon = $main->{_METHODS}{$method}{'icon'};
-        $conn_icon = $group_icon unless defined $conn_icon;
-        $tree->_addNode($parent, $cuuid, $main->__treeBuildNodeName($cuuid), $conn_icon);
-
-        $$self{_CFG}{'environments'}{$parent}{'children'}{$cuuid} = 1;
-        $added++;
+        $tree->_addNode($node->{'parent'}, $node->{'uuid'}, $main->__treeBuildNodeName($node->{'uuid'}), $icon);
     }
 
     # Fill every remaining default key once for the whole batch (the same call
