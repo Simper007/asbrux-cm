@@ -698,8 +698,9 @@ sub _rel_under {
 #   { ok => 0, code => 'error', message => $line }     any other ls failure
 #
 # Scanner fields (read by the callers, never written externally):
-#   mode, overwrite, base, entries, target, listings, self_created, blocked,
-#   ops, warnings, skipped, queue, visited, idx, need_ls, done, error
+#   mode, overwrite, base, entries, target, files, file_names, listings,
+#   self_created, blocked, ops, warnings, skipped, queue, visited, idx,
+#   need_ls, done, error
 ###############################################################################
 
 # Join a remote base path with a rel path.  rel never starts with '/';
@@ -795,6 +796,30 @@ sub _scan_new {
         $s->{done}  = 1;
         $s->{error} = $base_err;
         return $s;
+    }
+    # Optional explicit file list (download only, TODO MAJOR-1/C10): plain
+    # names inside base, no paths.  Invalid shapes fail here so the manager
+    # surfaces them as request_failed without a session round-trip.
+    if (defined $spec{files}) {
+        my $files = $spec{files};
+        if ($s->{mode} ne 'download' || ref $files ne 'ARRAY' || !@$files) {
+            $s->{done}  = 1;
+            $s->{error} = { code => 'bad_files', args => [] };
+            return $s;
+        }
+        my (%seen, @names);
+        for my $n (@$files) {
+            if (!defined $n || ref $n || !length $n
+                || $n eq '.' || $n eq '..' || index($n, '/') >= 0) {
+                $s->{done}  = 1;
+                $s->{error} = { code => 'bad_files', args => [] };
+                return $s;
+            }
+            next if $seen{$n}++;
+            push @names, $n;
+        }
+        $s->{files}       = { map { $_ => 1 } @names };
+        $s->{file_names}  = \@names;    # requested order, for deterministic warnings
     }
     if ($s->{mode} eq 'upload') {
         if (ref $s->{entries} ne 'ARRAY') {
@@ -1027,8 +1052,24 @@ sub _scan_download_after_ls {
     # The remote dir maps to a local dir; create it before its files land.
     push @{ $s->{ops} }, { op => 'mkdir_local', path => _local_for_remote($s, $path) };
 
+    # Explicit-file mode (TODO MAJOR-1/C10): only base is observed and only
+    # the requested names are planned; child dirs are never queued.
+    my $files = $s->{files};
+    my $filtering = $files && $path eq $s->{base};
+    my %found;
+
     for my $e (@{ $listing->{entries} }) {
         my $child = _join_path($path, $e->{name});
+        if ($filtering) {
+            next unless $files->{ $e->{name} };
+            $found{ $e->{name} } = 1;
+            if ($e->{type} eq 'dir') {
+                # A requested name that resolved to a dir cannot be fetched;
+                # warn instead of failing the whole request.
+                push @{ $s->{warnings} }, { code => 'not_a_file', args => [$child] };
+                next;
+            }
+        }
         if ($e->{type} eq 'dir') {
             push @{ $s->{queue} }, [ $child, _depth_of($s, $path) + 1 ];
             next;
@@ -1052,6 +1093,16 @@ sub _scan_download_after_ls {
             name   => $e->{name},
             size   => $e->{size},
         };
+    }
+
+    # Requested names that the listing never showed: warn per name, in the
+    # requested order (a missing file must not fail the whole request).
+    if ($filtering) {
+        for my $name (@{ $s->{file_names} }) {
+            next if $found{$name};
+            push @{ $s->{warnings} },
+                { code => 'path_not_found', args => [ _join_path($path, $name) ] };
+        }
     }
     return;
 }
@@ -1163,7 +1214,13 @@ sub build_upload_plan {
 
 Plans a download.  C<%opts>: C<local_target> (existing local dir),
 C<remote_base> (selected remote source dir), C<overwrite> (0/1), C<ls_cb>.
-Returns the same shape as L</build_upload_plan>, with ops
+Optional C<files>: an arrayref of plain file names (no path separators)
+inside C<remote_base> - only those files are planned and C<remote_base> is
+the only directory observed (TODO MAJOR-1/C10); per-file skip mode,
+special files and symlink handling match the whole-directory scan, a
+requested name that resolves to a dir or is missing yields a C<not_a_file>
+/ C<path_not_found> warning instead of failing the plan.  Returns the same
+shape as L</build_upload_plan>, with ops
 C<{ op=>'mkdir_local', path }> / C<{ op=>'get', remote, local, name, size }>.
 
 =cut
@@ -1180,6 +1237,7 @@ sub build_download_plan {
         overwrite => $opts{overwrite},
         base      => $opts{remote_base},
         target    => $opts{local_target},
+        files     => $opts{files},
     );
     return { ok => 0, ops => [], warnings => [], skipped => 0,
              error => $s->{error} } if $s->{done} && $s->{error};
@@ -1264,6 +1322,10 @@ Queues one request (FIFO; one runs at a time, the rest wait).  C<%req>:
 C<direction> ('upload'|'download'), C<remote_base> (the existing remote
 target/source directory), C<local_root> (upload: selected local path),
 C<local_target> (download: existing local directory), C<overwrite> (0/1).
+Download requests may also carry C<files>: an arrayref of plain file names
+inside C<remote_base> to fetch individually instead of the whole directory
+(TODO MAJOR-1/C10); a malformed list is rejected at plan time with a
+C<bad_files> error event, like the other path validations.
 Returns 1 when queued; a request with an unknown direction is rejected
 with an C<error> event and returns 0.  Path validation happens at plan
 time (C<request_failed> event) so a bad path never wedges the queue.
@@ -1295,6 +1357,7 @@ sub enqueue {
         local_root   => $req{local_root},
         local_target => $req{local_target},
         overwrite    => $req{overwrite} ? 1 : 0,
+        files        => $req{files},
     };
     return 1;
 }
@@ -1724,6 +1787,8 @@ sub _start_request {
         $spec{entries} = $walk->{entries};
     } else {
         $spec{target} = $req->{local_target};
+        # Explicit-file download (TODO MAJOR-1/C10); _scan_new validates.
+        $spec{files} = $req->{files} if defined $req->{files};
     }
 
     my $s = _scan_new(%spec);
