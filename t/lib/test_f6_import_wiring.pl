@@ -111,6 +111,17 @@ like($basename, qr/_t\('Imported from Putty'\)/, 'the PuTTY container name is a 
 like($basename, qr/_t\('Imported from SuperPutty'\)/, 'the SuperPutty container name is a translatable literal');
 like($basename, qr/_t\('Imported from Remmina'\)/, 'the Remmina container name is a translatable literal');
 like($basename, qr/_t\('Imported sessions'\)/, 'the fallback container name is a translatable literal');
+# C16 (F6 review commit 3): bind each format to its container name - the
+# literals above could be swapped between branches without notice.  The
+# fallback must stay the unconditional tail return (unknown formats).
+like($basename, qr/return _t\('Imported from Putty'\)\s+if \$format eq 'putty_reg';/,
+    "format 'putty_reg' maps to 'Imported from Putty'");
+like($basename, qr/return _t\('Imported from SuperPutty'\)\s+if \$format eq 'superputty_xml';/,
+    "format 'superputty_xml' maps to 'Imported from SuperPutty'");
+like($basename, qr/return _t\('Imported from Remmina'\)\s+if \$format eq 'remmina_ini';/,
+    "format 'remmina_ini' maps to 'Imported from Remmina'");
+like($basename, qr/return _t\('Imported sessions'\);\s*\z/,
+    'the fallback name is the unconditional tail return');
 # C14: the record-placement data side (container group, folder chain cache,
 # connection records) moved to the Gtk-free PACImport::place_import helper;
 # its behaviour is verified functionally in t/lib/test_import_placement.pl
