@@ -198,9 +198,11 @@ sub run {
 
     # Action buttons: all added once, shown/hidden per page by _syncButtons().
     # B9: integer response ids only - string nicks collapse to 0 / fail.
-    # C12 (NIT-6): leading '_' marks the Alt mnemonic.  Cancel and Choose
-    # share 'C' on page 1 (GTK cycles duplicate mnemonics); Cancel/Close
-    # never appear on the same page.
+    # C12 (NIT-6): leading '_' marks the Alt mnemonic.  Keep the letters
+    # unique among the buttons visible on one page: GTK cycles focus between
+    # duplicate mnemonics but never activates them (C12 ui review: Alt+C was
+    # a dead key while Cancel and Choose both took 'C' - Choose uses 'f').
+    # Translations must preserve this; Cancel/Close never share a page.
     $self->{'btn_cancel'} = $self->_actionButton($dlg, RESP_GTK_CANCEL, _t('_Cancel'));
     $self->{'btn_back'}   = $self->_actionButton($dlg, RESP_BACK,       _t('_Back'));
     $self->{'btn_next'}   = $self->_actionButton($dlg, RESP_NEXT,       _t('_Next'));
@@ -438,8 +440,10 @@ sub _buildSourcePage {
     $vbox->pack_start($self->{'lbl_source_info'}, 0, 0, 0);
 
     # C12 (NIT-6): mnemonic-enabled shell; _updateSourceUi() swaps in the
-    # '_Choose file...'/'_Choose folder...' label via set_label(), which
+    # 'Choose _file...'/'Choose _folder...' label via set_label(), which
     # re-parses the '_' because new_with_mnemonic() set use_underline.
+    # The mnemonic is 'f', not 'c': Cancel owns 'C' on this page and a
+    # duplicate would leave Alt+C a focus-only dead key (C12 ui review).
     $self->{'btn_choose'} = Gtk3::Button->new_with_mnemonic('');
     $self->{'btn_choose'}->signal_connect('clicked' => sub {
         $self->_chooseSource();
@@ -461,7 +465,7 @@ sub _updateSourceUi {
     my ($self) = @_;
     my $format    = $self->{'format'};
     my $is_folder = ($format eq 'remmina_ini');
-    $self->{'btn_choose'}->set_label($is_folder ? _t('_Choose folder...') : _t('_Choose file...'));
+    $self->{'btn_choose'}->set_label($is_folder ? _t('Choose _folder...') : _t('Choose _file...'));
     $self->{'lbl_source_info'}->set_text($self->_sourceHint($format));
     $self->_updatePathLabel();
 }

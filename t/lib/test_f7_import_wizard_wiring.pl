@@ -16,7 +16,9 @@
 #     OQ-5 variant A sensitivity) replacing the two legacy items, and
 #     __importNodes gaining ONLY optional ($file, $parent_override) args -
 #     the chooser stays as backward-compatible fallback (OQ-8 variant A),
-#     the FULL/partial branches stay untouched.
+#     the FULL/partial branches stay untouched;
+#   - C12.1 l10n gate: the wizard's mnemonic-label msgids exist in the POT and
+#     are translated (non-empty, non-fuzzy) in ru/it (C12 ui review MAJOR-2).
 #
 # PACConfig/PACMain/PACImportWizard pull Gtk3 at compile time and a functional
 # test would need a display plus a live configuration; these guards inspect the
@@ -336,7 +338,10 @@ SKIP: {
 # parameters (Gtk3.pm:1136/:1190), unlike B9's gint response ids (NIT-7).
 # The page-1 hint gets a max-width-chars cap so long translations wrap
 # instead of stretching the dialog (TODO: wizard layout).
-like($action // '', qr/new_with_mnemonic/,
+# Review M1: pin the exact constructor call - the _actionButton comment also
+# contains 'new_with_mnemonic', so a bare substring pin stayed green even if
+# the code regressed to new()+set_label().
+like($action // '', qr/Gtk3::Button->new_with_mnemonic\(\$label\)/,
     'C12: action buttons parse mnemonics (NIT-6)');
 for my $pair ([RESP_GTK_CANCEL => '_Cancel'], [RESP_BACK => '_Back'],
               [RESP_NEXT => '_Next'], [RESP_IMPORT => '_Import'],
@@ -353,10 +358,36 @@ like($src_page // '', qr/'lbl_source_info'\}->set_max_width_chars\(60\)/,
     'C12: the page-1 hint natural width is capped (TODO: wizard layout)');
 my $upd_src = extract_sub($wizard_src, '_updateSourceUi');
 ok(defined $upd_src, '_updateSourceUi body extracted');
-like($upd_src // '', qr/set_label\(\$is_folder \? _t\('_Choose folder\.\.\.'\) : _t\('_Choose file\.\.\.'\)\)/,
-    'C12: the dynamic Choose labels carry mnemonics');
+like($upd_src // '', qr/set_label\(\$is_folder \? _t\('Choose _folder\.\.\.'\) : _t\('Choose _file\.\.\.'\)\)/,
+    'C12: the dynamic Choose labels carry an f-mnemonic (Cancel owns C)');
+unlike($upd_src // '', qr/_t\('_Choose (?:file|folder)/,
+    'C12.1: no duplicate-mnemonic _Choose label (Alt+C dead key, ui review)');
 like($run, qr/new_with_buttons\([^;]*'modal'/s,
     'C12: the dialog flags stay the GI nick string (GI rejects integer flags - NIT-7)');
+
+# --- PACImportWizard: C12.1 msgid l10n gate (C12 ui review MAJOR-2) -------------
+# The mnemonic labels are user-visible msgids and must ship with their
+# catalogs: the original C24 deferral left ru/it users an English button row
+# (Back/Next/Import/Close/Choose) between C12 and C24, so the l10n part was
+# pulled forward into the fix commit.  '_Cancel' already existed (PACTerminal;
+# its pot/ru/it refs now list PACImportWizard too).  The ru/it translations
+# keep each page's mnemonic letters unique (GTK never activates duplicates):
+# it «I_ndietro» underlines 'n' because «_Indietro» and «_Importa» would both
+# store 'i' on the summary page (Cancel/Back/Import).
+my $pot = slurp(File::Spec->catfile($root, 'po', 'asbru-cm.pot'), 'po/asbru-cm.pot');
+my $ru  = slurp(File::Spec->catfile($root, 'po', 'ru.po'),        'po/ru.po');
+my $it  = slurp(File::Spec->catfile($root, 'po', 'it.po'),        'po/it.po');
+for my $msgid ('_Cancel', '_Back', '_Next', '_Import', '_Close',
+               'Choose _file...', 'Choose _folder...') {
+    like($pot, qr/^msgid "\Q$msgid\E"$/m, "l10n: '$msgid' is in the POT");
+    for my $lang (['ru', $ru], ['it', $it]) {
+        my ($name, $cat) = @$lang;
+        my ($str) = $cat =~ /^msgid "\Q$msgid\E"\nmsgstr "(.*)"$/m;
+        ok(defined $str && length $str, "l10n: $name translates '$msgid'");
+        unlike($cat, qr/^#, fuzzy\nmsgid "\Q$msgid\E"$/m,
+            "l10n: the $name '$msgid' entry is not fuzzy");
+    }
+}
 
 # --- PACImportWizard: summary pages consume the commit-1 contracts -------------
 like($wizard_src, qr/classify_asbru_export\(\$path\)/, 'the YAML summary uses classify_asbru_export');
