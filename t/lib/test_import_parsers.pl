@@ -522,6 +522,34 @@ subtest 'remmina: invalid and empty ports fall back with coded warnings' => sub 
         [ "$dir/emptyport.remmina", '3389' ], 'args: file and default port');
 };
 
+subtest '_normalize_port: ctx_kind guards the warning-code family (C15)' => sub {
+    # Valid kinds: no die, and a bad port lands in the matching code family.
+    my @w1;
+    my $p1 = eval { PACImport::_normalize_port('abc', 'SSH', 'session', 'srv', \@w1) };
+    ok(defined $p1, "valid ctx_kind 'session' does not die") or diag($@);
+    is($p1, 22, 'session: invalid port falls back to the protocol default');
+    is($w1[0]{code}, 'port_invalid_session', "kind 'session' -> port_*_session");
+
+    my @w2;
+    my $p2 = eval { PACImport::_normalize_port('', 'RDP (xfreerdp)', 'remmina', 'f.remmina', \@w2) };
+    ok(defined $p2, "valid ctx_kind 'remmina' does not die") or diag($@);
+    is($p2, 3389, 'remmina: missing port falls back to the protocol default');
+    is($w2[0]{code}, 'port_missing_remmina', "kind 'remmina' -> port_*_remmina");
+
+    # A typo or undef is a caller bug, not user input: die loudly instead of
+    # silently folding it into the session family (which would report
+    # "session '%s'" for a file context).
+    for my $bad_kind ('sesion', 'Session', 'file', undef) {
+        my $label = defined $bad_kind ? "'$bad_kind'" : 'undef';
+        my @w;
+        ok(!eval { PACImport::_normalize_port('22', 'SSH', $bad_kind, 'x', \@w); 1 },
+            "ctx_kind $label dies instead of guessing a code family");
+        like($@, qr/ctx_kind must be 'session' or 'remmina'/,
+            "ctx_kind $label die message names the contract");
+        is(scalar @w, 0, "ctx_kind $label pushed no warnings");
+    }
+};
+
 subtest 'remmina: unreadable *.remmina entry warned with code' => sub {
     my $dir = tempdir(CLEANUP => 1);
     write_text("$dir/ok.remmina",

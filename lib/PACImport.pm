@@ -1002,6 +1002,14 @@ sub _summary {
 # the code family and $ctx_name the entity being named (session name / file).
 sub _normalize_port {
     my ($raw, $method, $ctx_kind, $ctx_name, $warnings) = @_;
+    # C15 (OQ-6 review): $ctx_kind selects the warning-code family
+    # ('port_*_session' vs 'port_*_remmina').  Anything else is a caller bug,
+    # not user input, so die loudly instead of silently folding a typo into
+    # the session family (which would report "session '%s'" for a file).
+    unless (defined $ctx_kind && ($ctx_kind eq 'session' || $ctx_kind eq 'remmina')) {
+        die "_normalize_port: ctx_kind must be 'session' or 'remmina', got '"
+            . (defined $ctx_kind ? $ctx_kind : 'undef') . "'\n";
+    }
     my $default = $DEFAULT_PORT{$method} // 22;
     if (defined $raw && $raw =~ /\A\d+\z/ && $raw >= 1 && $raw <= 65535) {
         return $raw + 0;
