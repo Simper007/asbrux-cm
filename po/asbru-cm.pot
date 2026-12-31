@@ -863,9 +863,8 @@ msgstr ""
 msgid "The sftp session ended unexpectedly"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:339
-#, perl-format
-msgid "The sftp client exited: %s"
+#: lib/PACFileTransferUI.pm:340
+msgid "The sftp client exited unexpectedly"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:340
@@ -1095,7 +1094,7 @@ msgstr ""
 msgid "Could not read remote directory %s: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1301
+#: lib/PACFileTransferUI.pm:337 lib/PACFileTransferUI.pm:1313
 msgid "Connection failed"
 msgstr ""
 

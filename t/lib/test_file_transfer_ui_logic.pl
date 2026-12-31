@@ -98,9 +98,10 @@ my %mapper = (
     no_passphrase      => [1, 1, 'The private key needs a passphrase: %s'],
     spawn_failed       => [0, 1, 'Could not start sftp: %s'],
     connect_timeout    => [1, 1, 'Connection timed out (the connect limit was exceeded by %s seconds)'],
+    connect_failed     => [0, 0, 'Connection failed'],
     session_error      => [1, 1, 'Session error: %s'],
     session_eof        => [0, 0, 'The sftp session ended unexpectedly'],
-    session_exit       => [1, 1, 'The sftp client exited: %s'],
+    session_exit       => [0, 0, 'The sftp client exited unexpectedly'],
     bad_auth_type      => [0, 1, 'Unsupported authentication type: %s'],
     bad_host           => [0, 0, 'The connection has no valid host name'],
     bad_user           => [0, 0, 'The user name contains invalid characters'],
@@ -186,6 +187,16 @@ subtest 'event_text: mapping, arity and argument handling' => sub {
        'ls_failed cancelled is the panel label');
     is(PACFileTransferUI::event_text('error', ['boom']),
        'Could not read the directory: boom', 'ls_failed error carries the reason');
+    # BUG-3: connect-phase death and session_exit render friendly - the
+    # technical death text (PID/exit status) never reaches the user; the
+    # core still carries it in args (pins keep passing) and in the fatal
+    # event's log-only detail.
+    is(PACFileTransferUI::event_text('connect_failed'),
+       'Connection failed', 'connect_failed is the friendly connect death');
+    is(PACFileTransferUI::event_text('session_exit',
+          ['3:Child PID 4242 exited with status 255']),
+       'The sftp client exited unexpectedly',
+       'session_exit hides the raw PID/status (surplus args ignored)');
 };
 
 subtest 'path helpers' => sub {

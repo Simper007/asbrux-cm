@@ -961,10 +961,9 @@ msgstr "Errore della sessione: %s"
 msgid "The sftp session ended unexpectedly"
 msgstr "La sessione sftp è terminata inaspettatamente"
 
-#: lib/PACFileTransferUI.pm:339
-#, perl-format
-msgid "The sftp client exited: %s"
-msgstr "Il client sftp è terminato: %s"
+#: lib/PACFileTransferUI.pm:340
+msgid "The sftp client exited unexpectedly"
+msgstr "Il client sftp è terminato inaspettatamente"
 
 #: lib/PACFileTransferUI.pm:340
 #, perl-format
@@ -1198,7 +1197,7 @@ msgstr "Cartella non trovata: %s"
 msgid "Could not read remote directory %s: %s"
 msgstr "Impossibile leggere la cartella remota %s: %s"
 
-#: lib/PACFileTransferUI.pm:1301
+#: lib/PACFileTransferUI.pm:337 lib/PACFileTransferUI.pm:1313
 msgid "Connection failed"
 msgstr "Connessione non riuscita"
 

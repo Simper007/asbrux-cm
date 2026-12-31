@@ -162,14 +162,16 @@ sub FakeSession::expect {
             # Real Expect: '2:EOF' + clear_accum, then waitpid '3:...' and
             # Expect ITSELF calls hard_close().  The internal close is modelled
             # by self_closes (kept out of hard_close_calls so the exactly-once
-            # assertions stay meaningful).
+            # assertions stay meaningful).  The optional $step->[1] is the
+            # leftover output Expect returns as $before at death (BUG-3).
             $self->{self_closes}++;
             $self->{accum} = '';
-            return (undef, '2:EOF', undef, undef, undef, undef);
+            return (undef, '2:EOF', undef, $step->[1], undef, undef);
         }
         if ($kind eq 'exit') {
+            # Optional $step->[2]: leftover output returned as $before (BUG-3).
             return (undef, "3:Child PID $self->{pid} exited with status $step->[1]",
-                    undef, undef, undef, undef);
+                    undef, $step->[2], undef, undef);
         }
         if ($kind eq 'error') {
             return (undef, "4:$step->[1]", undef, undef, undef, undef);
@@ -1405,12 +1407,22 @@ subtest 'manager: 1:TIMEOUT ticks are not fatal; the connect deadline is' => sub
 };
 
 subtest 'manager: connect-phase deaths are fatal' => sub {
-    my ($fs, $ev) = connect_fatal_case('EOF', [ 'eof' ], 'session_eof');
+    # BUG-3: a connect-phase death with no leftover output falls back to the
+    # generic connect_failed; the technical Expect text rides as log-only
+    # detail on the fatal event (never in the request_failed args).
+    my ($fs, $ev) = connect_fatal_case('EOF', [ 'eof' ], 'connect_failed');
     is($fs->{self_closes} + 0, 1, 'EOF: the Expect-side close is modelled');
+    my ($f_eof) = grep { $_->{type} eq 'fatal' } @$ev;
+    is($f_eof->{detail}, '2:EOF', 'EOF: technical text rides as detail');
+    is_deeply($f_eof->{args}, [], 'EOF: no args');
 
-    ($fs, $ev) = connect_fatal_case('child exit', [ 'exit', 1 ], 'session_exit');
+    ($fs, $ev) = connect_fatal_case('child exit', [ 'exit', 1 ], 'connect_failed');
     my ($rf) = grep { $_->{type} eq 'request_failed' } @$ev;
-    like($rf->{args}[0], qr/exited with status 1/, 'child exit status carried');
+    ok(!exists $rf->{detail}, 'child exit: request_failed carries no detail');
+    my ($f_exit) = grep { $_->{type} eq 'fatal' } @$ev;
+    is($f_exit->{detail}, '3:Child PID 4242 exited with status 1',
+       'child exit: technical text rides as fatal detail');
+    is_deeply($f_exit->{args}, [], 'child exit: no args');
 
     connect_fatal_case('auth denied',
                        [ 'match', 'Permission denied' ], 'auth_denied');
@@ -1421,6 +1433,80 @@ subtest 'manager: connect-phase deaths are fatal' => sub {
     connect_fatal_case('hostkey refused',
                        [ 'match', 'Host key verification failed' ],
                        'hostkey_refused');
+    # The connect branch classifies by leftover output only - a '4:' expect
+    # error (no leftover) takes the same generic fallback, whatever its
+    # prefix says (review follow-up).
+    connect_fatal_case('expect error', [ 'error', 'synthetic' ],
+                       'connect_failed');
+};
+
+subtest 'manager: connect-phase death derives a friendly reason from leftover output' => sub {
+    # BUG-3: when the child dies during connect, Expect's leftover output is
+    # the only place the reason survives.  The live patterns classify it
+    # (friendly code + matched FRAGMENT only) and the technical death text
+    # rides as log-only detail on the fatal event.
+    my @cases = (
+        [ 'ssh: connect to host 10.0.0.99 port 22: Connection refused',
+          'conn_lost', 'Connection refused' ],
+        [ 'ssh: Could not resolve hostname nosuchhost: Name or service not known',
+          'dns_error', 'Could not resolve hostname' ],
+        [ 'Permission denied (publickey,password).',
+          'auth_denied', 'Permission denied' ],
+        [ 'Host key verification failed.',
+          'hostkey_refused', 'Host key verification failed' ],
+        [ 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!',
+          'hostkey_changed', 'REMOTE HOST IDENTIFICATION HAS CHANGED' ],
+        [ 'ssh: weird thing happened', 'connect_failed', undef ],
+        [ undef, 'connect_failed', undef ],
+    );
+    for my $case (@cases) {
+        my ($text, $want, $frag) = @$case;
+        my $fs = FakeSession->new(
+            model  => {},
+            script => [ [ 'exit', 255, $text ] ],
+        );
+        my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+        $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE);
+        $mgr->pump;    # _start_connect
+        $mgr->pump;    # the scripted death with the leftover $text
+        is($mgr->phase(), 'failed', "$want: phase failed");
+        my @ev = @{ $mgr->drain_events };
+        my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+        ok($fatal && $fatal->{code} eq $want, "$want: fatal code");
+        is($fatal->{detail}, '3:Child PID 4242 exited with status 255',
+            "$want: technical death text in detail");
+        my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+        ok($rf, "$want: the queued request failed with it");
+        ok(!exists $rf->{detail}, "$want: request_failed carries no detail");
+        if (defined $frag) {
+            is(scalar @{ $fatal->{args} }, 1, "$want: exactly one fragment arg");
+            is($fatal->{args}[0], $frag, "$want: only the matched fragment");
+        } else {
+            is_deeply($fatal->{args}, [], "$want: no args");
+        }
+    }
+
+    # SECURITY: the leftover may carry the echoed password - classification
+    # must never surface it (no pattern matches this text).
+    my $fs = FakeSession->new(
+        model  => {},
+        script => [ [ 'exit', 255, "password: SuperSecret42\r\nssh: bye" ] ],
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;
+    $mgr->pump;
+    my @ev = @{ $mgr->drain_events };
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    is($fatal->{code}, 'connect_failed', 'leftover with a secret: connect_failed');
+    my $blob = join("\n", map {
+        join('|', $_->{type}, $_->{code} // '',
+             join(' ', @{ $_->{args} // [] }), $_->{detail} // '')
+    } @ev);
+    ok(index($blob, 'SuperSecret42') < 0,
+       'the echoed password appears in no event');
 };
 
 subtest 'manager: spawn failure is fatal and carries the reason' => sub {
@@ -2147,13 +2233,14 @@ subtest 'manager: cancel ends a browse started from the failed phase' => sub {
     my ($mgr, undef, $argvs) =
         make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
 
-    # The first browse dies with the scripted EOF during connect-on-demand.
+    # The first browse dies with the scripted EOF during connect-on-demand
+    # (BUG-3: connect-phase deaths map to connect_failed, not session_eof).
     ok($mgr->browse_ls('/remote/browse'), 'first browse accepted');
     is(pump_until($mgr, 20, 'failed', 'ready', 'cancelled'), 'failed',
         'the first browse dies with the session');
     my @ev1 = @{ $mgr->drain_events };
     my ($lf1) = grep { $_->{type} eq 'ls_failed' } @ev1;
-    ok($lf1 && $lf1->{code} eq 'session_eof', 'ls_failed session_eof');
+    ok($lf1 && $lf1->{code} eq 'connect_failed', 'ls_failed connect_failed');
     is(scalar @$argvs, 1, 'one spawn so far');
 
     # The second browse is accepted from the failed phase (not busy), and

@@ -947,10 +947,9 @@ msgstr "Ошибка сессии: %s"
 msgid "The sftp session ended unexpectedly"
 msgstr "Сессия sftp неожиданно завершилась"
 
-#: lib/PACFileTransferUI.pm:339
-#, perl-format
-msgid "The sftp client exited: %s"
-msgstr "Клиент sftp завершил работу: %s"
+#: lib/PACFileTransferUI.pm:340
+msgid "The sftp client exited unexpectedly"
+msgstr "Клиент sftp завершил работу неожиданно"
 
 #: lib/PACFileTransferUI.pm:340
 #, perl-format
@@ -1180,9 +1179,9 @@ msgstr "Каталог не найден: %s"
 msgid "Could not read remote directory %s: %s"
 msgstr "Не удалось прочитать удалённый каталог %s: %s"
 
-#: lib/PACFileTransferUI.pm:1301
+#: lib/PACFileTransferUI.pm:337 lib/PACFileTransferUI.pm:1313
 msgid "Connection failed"
-msgstr "Ошибка подключения"
+msgstr "Подключение не удалось"
 
 #: lib/PACFileTransferUI.pm:1328
 msgid "not found"

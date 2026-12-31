@@ -119,6 +119,22 @@ my $RE_CONN_LOST       = qr/Connection (?:closed|reset) by|Connection refused|Co
 my $RE_NAME_RESOLUTION = qr/Name or service not known|Could not resolve hostname|nodename nor servname/i;
 my $RE_AUTH_DENIED     = qr/Permission denied/i;
 
+# BUG-3: connect-phase death classification.  When the child dies while the
+# connect wait is still running, Expect returns its leftover output as
+# $before - the only place the child's error text survives (the session is
+# hard-closed by then).  Scan it with the SAME patterns the live wait uses,
+# in the live order, and report the matched FRAGMENT only: $before may
+# carry an echoed password, so the full leftover text is never returned or
+# rendered.  Anything unrecognised falls back to the generic connect_failed;
+# the technical death text rides along as log-only detail (see _fatal).
+my @CONNECT_DEATH_CHECKS = (
+    [ $RE_HOSTKEY_CHANGED => 'hostkey_changed' ],
+    [ $RE_HOSTKEY_REFUSED => 'hostkey_refused' ],
+    [ $RE_CONN_LOST       => 'conn_lost' ],
+    [ $RE_NAME_RESOLUTION => 'dns_error' ],
+    [ $RE_AUTH_DENIED     => 'auth_denied' ],
+);
+
 # Per-file failures: recorded, the scan/transfer continues.  The raw matched
 # line is carried in the error args (names/paths only, never secrets).  The
 # patterns mirror the exact strings OpenSSH's sftp prints (sftp.c /
@@ -1706,7 +1722,7 @@ sub _pump_connect {
     # No match: '1:TIMEOUT' (or nothing at all) just means "keep waiting" -
     # only the 2:/3:/4: deaths are fatal (TODO.md F4 Expect notes).
     return if !defined $err || $err =~ /\A1:/;
-    $self->_fatal_from_expect($err);
+    $self->_fatal_from_expect($err, $before);
     return;
 }
 
@@ -1732,16 +1748,48 @@ sub _send_line {
 # hard_close, which clears exp_Pid - TODO.md F4 Expect notes), so the
 # follow-up _close_session returns immediately there; the session_closed
 # flag keeps every OTHER terminal path at exactly one hard_close.
+# $before is the leftover output at death (see _pump_connect); it is only
+# consulted in the connecting phase, where it carries the child's reason.
 sub _fatal_from_expect {
-    my ($self, $err) = @_;
+    my ($self, $err, $before) = @_;
+    if ($self->{phase} eq 'connecting') {
+        # BUG-3: a connect-phase death is the owner's «host unreachable»
+        # case - the session never came up and the raw '3:Child PID ...
+        # exited with status 255' means nothing to the user.  The leftover
+        # output is the only place the child's reason survives: classify it
+        # (friendly code + matched fragment) and keep the technical death
+        # text as log-only detail.
+        my ($code, $args) = _connect_death_reason($before);
+        $self->_fatal($code, $args, "$err");
+        return;
+    }
     if ($err =~ /\A2:/) {
         $self->_fatal('session_eof', []);
     } elsif ($err =~ /\A3:/) {
-        $self->_fatal('session_exit', ["$err"]);
+        # Session died after it was up (transfer/browse).  The args keep the
+        # raw death text for the existing pins, but the msgid renders nothing
+        # from them any more (BUG-3) - the text rides along as detail.
+        $self->_fatal('session_exit', ["$err"], "$err");
     } else {
         $self->_fatal('session_error', ["$err"]);
     }
     return;
+}
+
+# Classify a connect-phase death from the leftover output: the first live
+# pattern that matches wins (same order as _pump_connect), and ONLY the
+# matched fragment is returned - the full buffer may echo the password, so
+# it is never handed back.  No leftover, no match => connect_failed.
+sub _connect_death_reason {
+    my ($before) = @_;
+    if (defined $before) {
+        for my $p (@CONNECT_DEATH_CHECKS) {
+            if ($before =~ $p->[0]) {
+                return ($p->[1], [$&]);
+            }
+        }
+    }
+    return ('connect_failed', []);
 }
 
 =head2 _default_spawn(\@argv)
@@ -2200,9 +2248,10 @@ sub _request_failed {
 # with it; a connect-phase fatal (nothing active yet) fails EVERY queued
 # request instead, so each request still ends with a terminal event.  The
 # queue is dropped and the phase becomes 'failed'; a later enqueue
-# reconnects.
+# reconnects.  $detail (optional, BUG-3): technical text for the log pane
+# ONLY - the UI renders it nowhere else (status bar/dialog stay friendly).
 sub _fatal {
-    my ($self, $code, $args) = @_;
+    my ($self, $code, $args, $detail) = @_;
     $args //= [];
     # An in-flight browse never completes: terminate it with a coded
     # ls_failed FIRST (the UI contract is "accepted browse => exactly one
@@ -2232,7 +2281,8 @@ sub _fatal {
     }
     $self->_drop_queue;
     $self->_close_session;
-    $self->_event(fatal => code => $code, args => $args);
+    $self->_event(fatal => code => $code, args => $args,
+                  (defined $detail ? (detail => $detail) : ()));
     $self->_set_phase('failed');
     return;
 }

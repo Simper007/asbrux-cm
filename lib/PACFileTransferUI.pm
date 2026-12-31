@@ -334,9 +334,10 @@ sub event_text {
     elsif ($code eq 'no_passphrase')    { $text = _t('The private key needs a passphrase: %s'); }
     elsif ($code eq 'spawn_failed')     { $text = _t('Could not start sftp: %s'); }
     elsif ($code eq 'connect_timeout')  { $text = _t('Connection timed out (the connect limit was exceeded by %s seconds)'); }
+    elsif ($code eq 'connect_failed')   { $text = _t('Connection failed'); }
     elsif ($code eq 'session_error')    { $text = _t('Session error: %s'); }
     elsif ($code eq 'session_eof')      { $text = _t('The sftp session ended unexpectedly'); }
-    elsif ($code eq 'session_exit')     { $text = _t('The sftp client exited: %s'); }
+    elsif ($code eq 'session_exit')     { $text = _t('The sftp client exited unexpectedly'); }
     elsif ($code eq 'bad_auth_type')    { $text = _t('Unsupported authentication type: %s'); }
     elsif ($code eq 'bad_host')         { $text = _t('The connection has no valid host name'); }
     elsif ($code eq 'bad_user')         { $text = _t('The user name contains invalid characters'); }
@@ -1236,6 +1237,12 @@ sub _apply_event {
         $self->{remote_inflight} = 0;
         my $line = event_text($ev->{code} // '', $ev->{args});
         $self->_log($line);
+        # BUG-3: the technical death text (PID/exit status) goes to the log
+        # pane ONLY - the status bar and the dialog carry the friendly line.
+        # Indented so the raw Expect line reads as a continuation of the
+        # friendly line above it (ui review NIT-1).
+        $self->_log('  ' . $ev->{detail})
+            if defined $ev->{detail} && length $ev->{detail};
         # The status bar carries the concrete reason too (F4 ui review
         # MINOR-7): the modal window is transient and the log pane is
         # collapsed by default.  fatal_reason guards the generic 'Failed'

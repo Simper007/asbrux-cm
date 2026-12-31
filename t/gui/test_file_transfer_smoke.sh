@@ -197,6 +197,7 @@ CHECK_IDS=(
     request_done_reports_failures
     queued_counter_arithmetic
     fatal_blocks_and_keeps_reason
+    fatal_logs_technical_detail
     phase_init_clears_fatal_guard
     refresh_clears_fatal_block
     ls_done_fills_panel

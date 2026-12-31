@@ -501,6 +501,58 @@ sub run_scenario {
         return 'blocked=1, reason kept, Refresh is the way out';
     });
 
+    chk('fatal_logs_technical_detail', sub {
+        # BUG-3: the technical death text (PID/exit status) is log-only;
+        # the status bar and the error dialog carry the friendly line.
+        # The detail is indented and logged right after the friendly line.
+        my @dlg;
+        $w1->_apply_event(
+            { type => 'fatal', code => 'connect_failed', args => [],
+              detail => '3:Child PID 4242 exited with status 65280' },
+            \@dlg);
+        die "status=[" . status_of($w1) . "] want the friendly line"
+            unless status_of($w1) eq 'Connection failed';
+        die 'no w-error dialog with the friendly line'
+            unless @dlg == 1 && ref($dlg[0]) eq 'HASH'
+                && ($dlg[0]{class} // '') eq 'w-error'
+                && ($dlg[0]{msg} // '') eq 'Connection failed';
+        die 'indented technical detail not logged'
+            unless grep { $_ eq '  3:Child PID 4242 exited with status 65280' }
+                @{ $w1->{log} };
+        die 'friendly line not logged'
+            unless grep { $_ eq 'Connection failed' } @{ $w1->{log} };
+        # Order (ui review NIT-2): the friendly line comes first, the
+        # indented detail directly after it.
+        my ($fi, $di) = (-1, -1);
+        for my $i (0 .. $#{ $w1->{log} }) {
+            $fi = $i if $fi < 0 && $w1->{log}[$i] eq 'Connection failed';
+            $di = $i if $di < 0
+                && $w1->{log}[$i] eq '  3:Child PID 4242 exited with status 65280';
+        }
+        die "log order: friendly=[$fi] detail=[$di]" unless $fi >= 0 && $di > $fi;
+        $w1->_update_controls();
+
+        # The session_exit variant: same friendly-only rendering, the raw
+        # PID/status text stays in the log (ui review NIT-2).
+        @dlg = ();
+        $w1->_apply_event(
+            { type => 'fatal', code => 'session_exit',
+              args => ['3:Child PID 4242 exited with status 255'],
+              detail => '3:Child PID 4242 exited with status 255' },
+            \@dlg);
+        die "status=[" . status_of($w1) . "] want the friendly exit line"
+            unless status_of($w1) eq 'The sftp client exited unexpectedly';
+        die 'no w-error dialog for the exit death'
+            unless @dlg == 1 && ref($dlg[0]) eq 'HASH'
+                && ($dlg[0]{class} // '') eq 'w-error'
+                && ($dlg[0]{msg} // '') eq 'The sftp client exited unexpectedly';
+        die 'exit detail not logged'
+            unless grep { $_ eq '  3:Child PID 4242 exited with status 255' }
+                @{ $w1->{log} };
+        $w1->_update_controls();
+        return 'friendly status/dialog, detail log-only (exit variant too)';
+    });
+
     chk('phase_init_clears_fatal_guard', sub {
         my @dlg;
         $w1->_apply_event({ type => 'phase', phase => 'init' }, \@dlg);
