@@ -172,6 +172,9 @@ sub run {
     my $dlg = Gtk3::Dialog->new_with_buttons(
         _t('Import connections...'),
         $window,
+        # C12 (NIT-7): enum params stay GI nick strings - GI 0.038 rejects
+        # integer GtkDialogFlags (Gtk3.pm:1136), so B9's numeric scheme for
+        # response ids cannot be reused for enum parameters.  See TODO.md.
         'modal',
     );
     $dlg->set_border_width(5);
@@ -195,11 +198,14 @@ sub run {
 
     # Action buttons: all added once, shown/hidden per page by _syncButtons().
     # B9: integer response ids only - string nicks collapse to 0 / fail.
-    $self->{'btn_cancel'} = $self->_actionButton($dlg, RESP_GTK_CANCEL, _t('Cancel'));
-    $self->{'btn_back'}   = $self->_actionButton($dlg, RESP_BACK,       _t('Back'));
-    $self->{'btn_next'}   = $self->_actionButton($dlg, RESP_NEXT,       _t('Next'));
-    $self->{'btn_import'} = $self->_actionButton($dlg, RESP_IMPORT,     _t('Import'));
-    $self->{'btn_close'}  = $self->_actionButton($dlg, RESP_GTK_CLOSE,  _t('Close'));
+    # C12 (NIT-6): leading '_' marks the Alt mnemonic.  Cancel and Choose
+    # share 'C' on page 1 (GTK cycles duplicate mnemonics); Cancel/Close
+    # never appear on the same page.
+    $self->{'btn_cancel'} = $self->_actionButton($dlg, RESP_GTK_CANCEL, _t('_Cancel'));
+    $self->{'btn_back'}   = $self->_actionButton($dlg, RESP_BACK,       _t('_Back'));
+    $self->{'btn_next'}   = $self->_actionButton($dlg, RESP_NEXT,       _t('_Next'));
+    $self->{'btn_import'} = $self->_actionButton($dlg, RESP_IMPORT,     _t('_Import'));
+    $self->{'btn_close'}  = $self->_actionButton($dlg, RESP_GTK_CLOSE,  _t('_Close'));
 
     $self->_updateSourceUi();
     $dlg->show_all();
@@ -294,8 +300,10 @@ sub run {
 
 sub _actionButton {
     my ($self, $dlg, $id, $label) = @_;
-    my $btn = Gtk3::Button->new();
-    $btn->set_label($label);
+    # C12 (NIT-6): new_with_mnemonic() parses the leading '_' into the Alt
+    # binding; plain new()+set_label() leaves the underscore visible and
+    # binds nothing (probe 2026-12-31).  Same pattern as PACPCC/PACTerminal.
+    my $btn = Gtk3::Button->new_with_mnemonic($label);
     # B9: add_action_widget() does not mark buttons as default-capable;
     # without this, set_default_response() triggers:
     # Gtk-CRITICAL: gtk_widget_grab_default: assertion
@@ -422,9 +430,17 @@ sub _buildSourcePage {
     $self->{'lbl_source_info'} = Gtk3::Label->new();
     $self->{'lbl_source_info'}->set_line_wrap(1);
     $self->{'lbl_source_info'}->set_xalign(0);
+    # C12 (TODO: wizard layout): cap the hint's natural width so a long
+    # translation wraps instead of stretching the dialog.  60 chars keeps
+    # the current EN/RU/IT hints on one line (probe 2026-12-31); longer
+    # ones wrap.
+    $self->{'lbl_source_info'}->set_max_width_chars(60);
     $vbox->pack_start($self->{'lbl_source_info'}, 0, 0, 0);
 
-    $self->{'btn_choose'} = Gtk3::Button->new();
+    # C12 (NIT-6): mnemonic-enabled shell; _updateSourceUi() swaps in the
+    # '_Choose file...'/'_Choose folder...' label via set_label(), which
+    # re-parses the '_' because new_with_mnemonic() set use_underline.
+    $self->{'btn_choose'} = Gtk3::Button->new_with_mnemonic('');
     $self->{'btn_choose'}->signal_connect('clicked' => sub {
         $self->_chooseSource();
         return 1;
@@ -445,7 +461,7 @@ sub _updateSourceUi {
     my ($self) = @_;
     my $format    = $self->{'format'};
     my $is_folder = ($format eq 'remmina_ini');
-    $self->{'btn_choose'}->set_label($is_folder ? _t('Choose folder...') : _t('Choose file...'));
+    $self->{'btn_choose'}->set_label($is_folder ? _t('_Choose folder...') : _t('_Choose file...'));
     $self->{'lbl_source_info'}->set_text($self->_sourceHint($format));
     $self->_updatePathLabel();
 }
@@ -495,6 +511,10 @@ sub _chooseSource {
     my $chooser = Gtk3::FileChooserDialog->new(
         ($is_folder ? _t('Choose a Remmina folder') : _t('Choose a file to import')),
         $self->{'dlg'},
+        # C12 (NIT-7): the action stays a GI enum nick string - GI 0.038
+        # rejects integer GtkFileChooserAction values (Gtk3.pm:1190), so the
+        # numeric scheme B9 uses for response ids cannot be reused for enum
+        # parameters.  XS-side marshalling is unverified locally: TODO.md.
         ($is_folder ? 'GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER' : 'GTK_FILE_CHOOSER_ACTION_OPEN'),
         # B9: integer response ids here too - the string 'GTK_RESPONSE_*'
         # nicks are GI-only accidents; XS coerces them to 0 like any other.

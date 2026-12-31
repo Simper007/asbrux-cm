@@ -329,6 +329,35 @@ SKIP: {
        '_sourceHint(remmina_ini) returns the folder hint');
 }
 
+# --- PACImportWizard: C12 NIT-6/NIT-7 (mnemonics, enum params, hint width) -------
+# C12: the action buttons and the dynamic Choose button parse leading-'_'
+# mnemonics via new_with_mnemonic (NIT-6).  The dialog flags and the chooser
+# action stay GI enum nick strings: GI 0.038 rejects integers for enum
+# parameters (Gtk3.pm:1136/:1190), unlike B9's gint response ids (NIT-7).
+# The page-1 hint gets a max-width-chars cap so long translations wrap
+# instead of stretching the dialog (TODO: wizard layout).
+like($action // '', qr/new_with_mnemonic/,
+    'C12: action buttons parse mnemonics (NIT-6)');
+for my $pair ([RESP_GTK_CANCEL => '_Cancel'], [RESP_BACK => '_Back'],
+              [RESP_NEXT => '_Next'], [RESP_IMPORT => '_Import'],
+              [RESP_GTK_CLOSE => '_Close']) {
+    my ($cname, $mnem) = @$pair;
+    like($run, qr/_actionButton\(\$dlg, $cname,\s*_t\('\Q$mnem\E'\)\)/,
+        "C12: the $cname button carries the '$mnem' mnemonic label");
+}
+my $src_page = extract_sub($wizard_src, '_buildSourcePage');
+ok(defined $src_page, '_buildSourcePage body extracted');
+like($src_page // '', qr/'btn_choose'\} = Gtk3::Button->new_with_mnemonic\(''\)/,
+    'C12: the Choose button parses mnemonics for its dynamic label');
+like($src_page // '', qr/'lbl_source_info'\}->set_max_width_chars\(60\)/,
+    'C12: the page-1 hint natural width is capped (TODO: wizard layout)');
+my $upd_src = extract_sub($wizard_src, '_updateSourceUi');
+ok(defined $upd_src, '_updateSourceUi body extracted');
+like($upd_src // '', qr/set_label\(\$is_folder \? _t\('_Choose folder\.\.\.'\) : _t\('_Choose file\.\.\.'\)\)/,
+    'C12: the dynamic Choose labels carry mnemonics');
+like($run, qr/new_with_buttons\([^;]*'modal'/s,
+    'C12: the dialog flags stay the GI nick string (GI rejects integer flags - NIT-7)');
+
 # --- PACImportWizard: summary pages consume the commit-1 contracts -------------
 like($wizard_src, qr/classify_asbru_export\(\$path\)/, 'the YAML summary uses classify_asbru_export');
 like($wizard_src, qr/trim_warnings\(\$summary->\{'warnings'\}, 5\)/, 'the external summary trims warnings via trim_warnings');
