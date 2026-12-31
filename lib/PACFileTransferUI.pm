@@ -1164,12 +1164,17 @@ sub _apply_event {
 
     } elsif ($type eq 'request_done') {
         $self->{active} = 0;
-        $self->_log(sprintf(_t('Transferred %d of %d file(s), skipped %d'),
-            $ev->{n} // 0, $ev->{m} // 0, $ev->{skipped} // 0));
+        # BUG-2: an honest report - n counts ATTEMPTS, so the «Transferred»
+        # count is the attempts minus the per-file failures (clamped at 0);
+        # 'failed' reports the errors n used to hide.  One string for the
+        # log and the progress bar (they always agreed before).
+        my $ok = ($ev->{n} // 0) - ($ev->{failed} // 0);
+        $ok = 0 if $ok < 0;
+        my $line = sprintf(_t('Transferred %d of %d file(s), skipped %d, failed %d'),
+            $ok, $ev->{m} // 0, $ev->{skipped} // 0, $ev->{failed} // 0);
+        $self->_log($line);
         $self->{gui}{progress}->set_fraction(1);
-        $self->{gui}{progress}->set_text(
-            sprintf(_t('Transferred %d of %d file(s), skipped %d'),
-                $ev->{n} // 0, $ev->{m} // 0, $ev->{skipped} // 0));
+        $self->{gui}{progress}->set_text($line);
         $self->{active_dir}  = undef;
         $self->{active_base} = undef;
         # The core sets the terminal phase BEFORE emitting this event, so the

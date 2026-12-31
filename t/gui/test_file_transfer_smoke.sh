@@ -194,6 +194,7 @@ CHECK_IDS=(
     phase_transferring_status
     progress_text_and_fraction
     request_done_settles
+    request_done_reports_failures
     queued_counter_arithmetic
     fatal_blocks_and_keeps_reason
     phase_init_clears_fatal_guard

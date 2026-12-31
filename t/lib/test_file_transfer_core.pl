@@ -778,19 +778,57 @@ subtest 'parse_ls_long' => sub {
         is($res->{warnings}[0]{args}[0], 1, "refusal count is 1: $bad_name");
     }
 
-    # B12 mixed listing: the exact line the owner saw from a Windows host
-    # (a '/C:' entry) among good and bad names - the good entries still fill
-    # the panel and every refusal aggregates into ONE warning with the count.
+    # BUG-2: the Windows drive-mount form is NORMALIZED, not refused - the
+    # leading '/' is the server's own path separator, so '/C:' becomes the
+    # browsable entry 'C:' (the owner's «remote panel empty» case: the drive
+    # was the listing's only entry and the guard swallowed it).
+    $res = PACFileTransfer::parse_ls_long(
+        "drwxr-xr-x ? 0 0 8192 Dec 27 04:35 /C:\n"
+      . "drwxr-xr-x ? 0 0 8192 Dec 27 04:35 /c:\n");
+    is(scalar @{ $res->{entries} }, 2, 'drive mounts become entries');
+    is($res->{entries}[0]{name}, 'C:', 'the server separator is stripped');
+    is($res->{entries}[0]{type}, 'dir', 'drive mount keeps its dir type');
+    is($res->{entries}[1]{name}, 'c:', 'lowercase drive letter kept');
+    is(scalar @{ $res->{warnings} }, 0, 'drive mounts are not refusals');
+
+    # The normalization is the EXACT drive form only (\A/[A-Za-z]:\z): every
+    # near-miss still carries '/' (or a non-letter before ':') and stays a
+    # refusal (B12 constraint preserved).
+    for my $bad ("/C:/Users", "/1:", "/C") {
+        $res = PACFileTransfer::parse_ls_long(
+            "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 $bad\n");
+        ok(!@{ $res->{entries} }, "near-miss not listed: $bad");
+        is(scalar @{ $res->{warnings} }, 1, "near-miss aggregated: $bad");
+        is($res->{warnings}[0]{code}, 'unsafe_names_skipped',
+            "warning code unsafe_names_skipped: $bad");
+        is($res->{warnings}[0]{args}[0], 1, "refusal count is 1: $bad");
+    }
+
+    # The normalized name must also JOIN cleanly: the leading '/' was the
+    # server's separator, not part of the entry, so _join_path must not
+    # produce a double slash on the root base (and children of the drive
+    # join like any other name).
+    is(PACFileTransfer::_join_path('/', 'C:'), '/C:',
+       'drive mount joins onto root without a double slash');
+    is(PACFileTransfer::_join_path('/C:', 'Users'), '/C:/Users',
+       'children of a drive mount join cleanly');
+
+    # B12 mixed listing: the exact lines the owner saw from a Windows host
+    # (a '/C:' entry) among good and bad names - the good entries AND the
+    # drive mount fill the panel, and every refusal aggregates into ONE
+    # warning with the count.
     $res = PACFileTransfer::parse_ls_long(
         "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 ok.txt\n"
       . "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 etc/passwd\n"
       . "drwx------ ? 0 0 8192 Dec 27 04:35 /C:\n"
       . "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 back\\slash\n");
-    is(scalar @{ $res->{entries} }, 1, 'mixed listing: the good entry survives');
+    is(scalar @{ $res->{entries} }, 2, 'mixed listing: good entry + drive survive');
     is($res->{entries}[0]{name}, 'ok.txt', 'mixed listing: entry name kept');
+    is($res->{entries}[1]{name}, 'C:', 'mixed listing: drive mount normalized');
+    is($res->{entries}[1]{type}, 'dir', 'mixed listing: drive is a dir');
     is(scalar @{ $res->{warnings} }, 1, 'mixed listing: one aggregated warning');
     is($res->{warnings}[0]{code}, 'unsafe_names_skipped', 'mixed listing: warning code');
-    is($res->{warnings}[0]{args}[0], 3, 'mixed listing: count aggregates all refusals');
+    is($res->{warnings}[0]{args}[0], 2, 'mixed listing: count aggregates the refusals');
 
     $res = PACFileTransfer::parse_ls_long(undef);
     ok($res->{ok} && !@{ $res->{entries} }, 'undef text: ok, empty');
@@ -1189,6 +1227,7 @@ subtest 'manager: connect with password, happy upload, session reuse' => sub {
     is($done->{n} + 0, 1, 'n=1');
     is($done->{m} + 0, 1, 'm=1');
     is($done->{skipped} + 0, 1, 'skipped=1');
+    is($done->{failed} + 0, 0, 'failed=0');
     my ($prog) = grep { $_->{type} eq 'progress' } @ev;
     ok($prog, 'progress emitted');
     is($prog->{name}, 'b.txt', 'progress carries the file name');
@@ -1445,6 +1484,7 @@ subtest 'manager: a failing put does not abort the request' => sub {
     is($done->{n} + 0, 1, 'n counts the failed attempt too');
     is($done->{m} + 0, 1, 'm=1');
     is($done->{skipped} + 0, 1, 'a.txt skipped as existing');
+    is($done->{failed} + 0, 1, 'the failed put is counted in failed');
     ok(!exists $fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'nothing uploaded');
     ok(!(grep { $_->{type} eq 'fatal' } @ev), 'a per-file failure is not fatal');
 };
@@ -1467,6 +1507,7 @@ subtest 'manager: an unquotable local path is a per-file error' => sub {
     is($unq[0]{args}[0], "bad\nname.txt", 'the offending name is carried');
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     is($done->{n} + 0, 2, 'both files counted as attempts');
+    is($done->{failed} + 0, 1, 'the never-sent file is counted in failed');
     is($fs->{uploaded}{'/remote/base/work/ok.txt'}, 'k', 'quotable file uploaded');
     ok(!exists $fs->{uploaded}{"/remote/base/work/sub/bad\nname.txt"},
        'unquotable file was never sent');
@@ -1501,7 +1542,91 @@ subtest 'manager: download end-to-end' => sub {
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     is($done->{n} + 0, 2, 'two gets counted');
     is($done->{m} + 0, 2, 'm=2');
+    is($done->{failed} + 0, 0, 'no failures counted');
     ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
+subtest 'manager: a failing get counts in failed like a failing put' => sub {
+    # BUG-2: 'failed' covers BOTH directions - the put side is pinned above;
+    # this pins the same _command_done branch for a get_error download.
+    my $dl_target = "$TMP/mgr_dl_fail";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model     => { '/remote/dlf' => [ { name => 'x.txt', type => 'file', size => 3 } ] },
+        files     => { '/remote/dlf/x.txt' => 'XXX' },
+        get_error => { '/remote/dlf/x.txt' => "Couldn't copy file: Permission denied" },
+        script    => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/remote/dlf',
+                  local_target => $dl_target);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the request still completes');
+    my @ev = @{ $mgr->drain_events };
+    my ($err) = grep { $_->{type} eq 'error' } @ev;
+    ok($err && $err->{code} eq 'transfer_failed', 'transfer_failed error event');
+    like($err->{args}[0], qr/Permission denied/,
+         'error carries the sftp failure line');
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 1, 'n counts the failed attempt too');
+    is($done->{m} + 0, 1, 'm=1');
+    is($done->{failed} + 0, 1, 'the failed get is counted in failed');
+    ok(!-f "$dl_target/dlf/x.txt", 'nothing written locally');
+    ok(!(grep { $_->{type} eq 'fatal' } @ev), 'a per-file failure is not fatal');
+};
+
+subtest 'manager: download from a Windows drive base (/C:)' => sub {
+    # BUG-2: a Windows host lists its drives as '/C:' at the listing root;
+    # the normalized entry 'C:' must work as a download base end to end
+    # (ls quoting, _join_path, get) - the owner's «second panel empty» case.
+    my $dl_target = "$TMP/mgr_drive";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model  => { '/C:' => [ { name => 'win.txt', type => 'file', size => 3 } ] },
+        files  => { '/C:/win.txt' => 'WWW' },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/C:',
+                  local_target => $dl_target);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the download finishes');
+    my $want_ls = 'ls -ln "/C:"' . "\n";
+    ok((grep { $_ eq $want_ls } @{ $fs->{sends} }), 'the drive ls was sent');
+    # The download mirrors the remote base name as a local subdirectory
+    # (root_name = basename('/C:') = 'C:'), same as any other base.
+    ok(-f "$dl_target/C:/win.txt", 'the file lands under the drive-named dir');
+    is(slurp("$dl_target/C:/win.txt"), 'WWW', 'content intact');
+    my @ev = @{ $mgr->drain_events };
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 1, 'n=1');
+    is($done->{failed} + 0, 0, 'no failures');
+    ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
+subtest 'manager: a mkdir failure does not count as a file failure' => sub {
+    # BUG-2: 'failed' counts put/get failures only - a mkdir failure keeps
+    # its own error line but leaves the file summary untouched.  The race is
+    # modelled by pre-creating the remote dir the listing does not show, so
+    # the mkdir comes back with the generic fx2txt 'Failure' text.
+    my $fs = FakeSession->new(model => { %REMOTE_MODEL }, script => auth_script());
+    $fs->{dirs}{'/remote/base/work/sub'} = 1;
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the request completes');
+    my @ev = @{ $mgr->drain_events };
+    my ($err) = grep { $_->{type} eq 'error' } @ev;
+    ok($err && $err->{code} eq 'mkdir_failed', 'the mkdir failure is reported');
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    is($done->{n} + 0, 1, 'the put is attempted');
+    is($done->{skipped} + 0, 1, 'a.txt skipped as existing');
+    is($done->{failed} + 0, 0, 'the mkdir failure is NOT counted in failed');
+    is($fs->{uploaded}{'/remote/base/work/sub/b.txt'}, 'BBB',
+       'the file still uploads after the mkdir hiccup');
 };
 
 subtest 'manager: plan errors are non-fatal and the session is reused' => sub {

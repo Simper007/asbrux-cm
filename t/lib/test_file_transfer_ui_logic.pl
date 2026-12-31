@@ -197,6 +197,9 @@ subtest 'path helpers' => sub {
     is(PACFileTransferUI::remote_child('/', 'a'), '/a', 'child of root');
     is(PACFileTransferUI::remote_child('/a', 'b'), '/a/b', 'child of a directory');
     is(PACFileTransferUI::remote_child('/a/', 'b'), '/a/b', 'trailing slash is normalised');
+    # BUG-2: the normalized Windows drive-mount name joins like any other.
+    is(PACFileTransferUI::remote_child('/', 'C:'), '/C:', 'a drive-mount name joins cleanly');
+    is(PACFileTransferUI::remote_child('/C:', 'Users'), '/C:/Users', 'children of a drive mount');
 
     is(PACFileTransferUI::remote_parent('/'), '/', 'parent of root is root');
     is(PACFileTransferUI::remote_parent('/a'), '/', 'parent of a top dir is root');

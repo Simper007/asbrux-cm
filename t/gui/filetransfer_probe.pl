@@ -409,7 +409,8 @@ sub run_scenario {
     chk('request_done_settles', sub {
         my @dlg;
         $w1->_apply_event(
-            { type => 'request_done', n => 2, m => 2, skipped => 0 }, \@dlg);
+            { type => 'request_done', n => 2, m => 2, skipped => 0, failed => 0 },
+            \@dlg);
         die 'active still set' if $w1->{active};
         die "status=[" . status_of($w1) . "] want [Ready]"
             unless status_of($w1) eq 'Ready';
@@ -417,8 +418,8 @@ sub run_scenario {
         die "fraction=" . $p->get_fraction()
             unless abs($p->get_fraction() - 1) < 1e-9;
         die "text=[" . $p->get_text() . "]"
-            unless $p->get_text() eq 'Transferred 2 of 2 file(s), skipped 0';
-        my @done = grep { index($_, 'Transferred 2 of 2 file(s), skipped 0') == 0 }
+            unless $p->get_text() eq 'Transferred 2 of 2 file(s), skipped 0, failed 0';
+        my @done = grep { index($_, 'Transferred 2 of 2 file(s), skipped 0, failed 0') == 0 }
                    @{ $w1->{log} };
         die 'done log line missing' unless @done;
         $w1->_update_controls();
@@ -427,6 +428,34 @@ sub run_scenario {
         die 'Refresh not restored after drain'
             unless $w1->{gui}{btn_remote_refresh}->get_sensitive();
         return 'active=0, Ready, progress full';
+    });
+
+    chk('request_done_reports_failures', sub {
+        # BUG-2: n counts ATTEMPTS; the done line must subtract the failed
+        # ones and report them instead of hiding them behind «Transferred».
+        # Reachable combination: 3 planned ops, 1 failed, plus 1 existing-
+        # target skip (skips never enter n/m).
+        my @dlg;
+        $w1->_apply_event(
+            { type => 'request_done', n => 3, m => 3, skipped => 1, failed => 1 },
+            \@dlg);
+        my $p = $w1->{gui}{progress};
+        die "text=[" . $p->get_text() . "]"
+            unless $p->get_text() eq
+                'Transferred 2 of 3 file(s), skipped 1, failed 1';
+        my @done = grep {
+            index($_, 'Transferred 2 of 3 file(s), skipped 1, failed 1') == 0
+        } @{ $w1->{log} };
+        die 'done log line missing' unless @done;
+        # Defensive clamp: failed > n must not render a negative count (the
+        # core never emits that shape; the branch still has to behave).
+        $w1->_apply_event(
+            { type => 'request_done', n => 1, m => 1, skipped => 0, failed => 2 },
+            \@dlg);
+        die "clamp text=[" . $p->get_text() . "]"
+            unless $p->get_text() eq
+                'Transferred 0 of 1 file(s), skipped 0, failed 2';
+        return '2 of 3 + clamp 0 of 1';
     });
 
     chk('queued_counter_arithmetic', sub {

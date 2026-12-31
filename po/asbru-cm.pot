@@ -1066,9 +1066,9 @@ msgid "%d of %d: %s"
 msgstr ""
 
 
-#: lib/PACFileTransferUI.pm:1056 lib/PACFileTransferUI.pm:1060
+#: lib/PACFileTransferUI.pm:1173
 #, perl-format
-msgid "Transferred %d of %d file(s), skipped %d"
+msgid "Transferred %d of %d file(s), skipped %d, failed %d"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:1073

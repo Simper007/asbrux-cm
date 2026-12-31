@@ -362,10 +362,12 @@ the byte count or undef.  C<.> and C<..> are dropped.
 =item * C<warnings> - coded C<{ code, args }> entries: C<'malformed_line'>
 for entry-looking lines that do not parse, and one C<'unsafe_names_skipped'>
 (args: the number of entries refused) for names carrying C</>, C<\> or control
-characters (the one-path-component guard; a Windows host can emit several
-such lines, e.g. C</C:>, so they are counted, not warned per line).  Known
-noise (echoed commands, C<sftp> prompts, C<Listing>/C<total> headers) is
-dropped silently.
+characters (the one-path-component guard; several such lines can aggregate,
+so they are counted, not warned per line).  A Windows drive-mount name
+C</C:> is normalized to the entry C<C:> first (BUG-2: the leading '/' is the
+server's separator, not part of the name), so drives are browsable; the
+guard itself is unchanged.  Known noise (echoed commands, C<sftp> prompts,
+C<Listing>/C<total> headers) is dropped silently.
 
 =back
 
@@ -402,14 +404,23 @@ sub parse_ls_long {
         if ($line =~ /\A([dbsclpw-][a-zA-ZSt-]{9})\s+(?:\d+|\?)\s+\S+\s+\S+\s+(\d+)\s+[A-Za-z]{3}\s+\d+\s+(?:\d{4}|\d{1,2}:\d{2})\s+(.+)\z/) {
             my ($mode, $size, $name) = ($1, $2, $3);
             next if $name eq '.' || $name eq '..';
+            # BUG-2: a Windows SFTP host lists its drive mounts as '/C:'
+            # (and '/D:' ...) at the listing root.  The leading '/' is the
+            # server's own path separator, not part of the entry name: drop
+            # it so the drive becomes a browsable entry like any other.
+            # The form is deliberately exact ('\A/[A-Za-z]:\z') so the
+            # one-path-component guard below stays fully intact - 'etc/
+            # passwd', 'back\slash', control chars and '..' are still
+            # refused (B12 hard constraint, TODO.md).
+            $name =~ s{\A/([A-Za-z]:)\z}{$1};
             # An entry name must be ONE path component: '/' or '\' inside a
             # name means the line is not a plain entry (path traversal, a
             # broken server, ...).  Refuse it instead of planning operations
             # that could escape the selected base directory.
-            # B12: count the refusals instead of warning per line - a Windows
-            # host can emit several such entries (e.g. '/C:') and the per-line
-            # spam buried the listing; one aggregated warning rides after the
-            # loop instead.
+            # B12: count the refusals instead of warning per line - a broken
+            # or hostile host can emit several such entries (e.g. 'etc/
+            # passwd' or '/C:/Users') and the per-line spam buried the
+            # listing; one aggregated warning rides after the loop instead.
             if (index($name, '/') >= 0 || index($name, '\\') >= 0 || $name =~ $RE_CTRL) {
                 $unsafe_names++;
                 next;
@@ -1541,7 +1552,9 @@ Event shapes (all are C<{ type => ..., ... }> hashes):
 =item * C<phase> - C<{ phase }>
 
 =item * C<request_start> / C<request_done> / C<request_failed> -
-C<{ direction, remote_base }>; C<request_done> also C<{ n, m, skipped }>,
+C<{ direction, remote_base }>; C<request_done> also C<{ n, m, skipped,
+failed }> (C<n> counts put/get ATTEMPTS, C<failed> the put/get ops that
+ended in a per-file error, C<skipped> the existing-target skips),
 C<request_failed> also C<{ code, args }>
 
 =item * C<progress> - C<{ n, m, name, size }>: the C<n>-th file attempt
@@ -1804,6 +1817,7 @@ sub _start_request {
         op_idx    => 0,
         total     => 0,
         n         => 0,
+        failed    => 0,
         awaiting  => 0,
         cmd       => undef,
         ls_path   => undef,
@@ -2014,6 +2028,9 @@ sub _active_step {
             my $q1 = quote_sftp_arg($op->{op} eq 'put' ? $op->{local}  : $op->{remote});
             my $q2 = quote_sftp_arg($op->{op} eq 'put' ? $op->{remote} : $op->{local});
             if (!defined $q1 || !defined $q2) {
+                # BUG-2: a per-file failure - the attempt was counted (n++)
+                # but the file was never sent; the done line reports it.
+                $a->{failed}++;
                 $self->_event(error => code => 'unquotable_path', args => [ $op->{name} ]);
                 next;
             }
@@ -2065,6 +2082,11 @@ sub _command_done {
         # surfaces as per-file put/get errors, which keep reporting.
         return;
     }
+    # BUG-2: a transfer failure is a per-file error (the done line counts
+    # it in 'failed'); a mkdir failure is directory plumbing - its log line
+    # stays, but the file-count summary is not touched (a real mkdir problem
+    # surfaces as per-file put/get failures anyway).
+    $a->{failed}++ if $a->{exec_kind} ne 'mkdir';
     $self->_event(error =>
         code => ($a->{exec_kind} eq 'mkdir' ? 'mkdir_failed' : 'transfer_failed'),
         args => [ $line ]);
@@ -2155,7 +2177,8 @@ sub _request_done {
         remote_base => $req->{remote_base},
         n           => $a->{n},
         m           => $a->{total},
-        skipped     => $a->{scanner}{skipped});
+        skipped     => $a->{scanner}{skipped},
+        failed      => $a->{failed});
     return;
 }
 
