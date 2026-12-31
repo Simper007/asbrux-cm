@@ -9,8 +9,8 @@
 #
 #   STATE page=N format=F path=P ready=0|1    on every wizard state change
 #   WIDGET key label x=N y=N w=N h=N vis=0|1  widgets (action buttons, format
-#                                             radios, Choose, proxy checkbox);
-#                                             0x0 geometry until allocated
+#                                             radios, Choose); 0x0 geometry
+#                                             until allocated
 #   PAGE_LABEL page=N <text>                  labels of the current page
 #   STUB_PARSE / STUB_DO_IMPORT /             config/main calls the wizard
 #   STUB_IMPORT_NODES                         made (path/format/args echoed)
@@ -45,8 +45,8 @@ binmode STDERR, ':utf8';
 BEGIN {
     package PACConfig;
     sub _parseImportFile {
-        my ($self, $path, $fmt, $secrets) = @_;
-        print "STUB_PARSE path=[$path] fmt=[$fmt] secrets=[" . ($secrets // '') . "]\n";
+        my ($self, $path, $fmt) = @_;
+        print "STUB_PARSE path=[$path] fmt=[$fmt]\n";
         return {
             sessions        => [ { name => 'Fixture session 1' }, { name => 'Fixture session 2' } ],
             skipped         => 1,
@@ -55,8 +55,8 @@ BEGIN {
         };
     }
     sub _doImport {
-        my ($self, $path, $fmt, $proxy, $uuid) = @_;
-        print "STUB_DO_IMPORT path=[$path] fmt=[$fmt] proxy=[" . ($proxy // '') . "] uuid=[" . ($uuid // '') . "]\n";
+        my ($self, $path, $fmt, $uuid) = @_;
+        print "STUB_DO_IMPORT path=[$path] fmt=[$fmt] uuid=[" . ($uuid // '') . "]\n";
         return {
             ok              => 1,
             added           => 2,
@@ -130,7 +130,7 @@ sub label_of {
 }
 
 # Widgets to report for the current page: the five action buttons, the
-# Choose button, the proxy checkbox (when built) and the format radios.
+# Choose button and the format radios.
 sub page_widgets {
     my @out = (
         [ cancel => $wiz->{'btn_cancel'} ],
@@ -140,7 +140,6 @@ sub page_widgets {
         [ close  => $wiz->{'btn_close'}  ],
         [ choose => $wiz->{'btn_choose'} ],
     );
-    push @out, [ proxy => $wiz->{'cb_proxy'} ] if defined $wiz->{'cb_proxy'};
 
     my $p0 = eval { $wiz->{'notebook'}->get_nth_page(0) };
     if (defined $p0) {
@@ -158,9 +157,9 @@ sub page_widgets {
 # State printer (runs inside the dialog's nested main loop, chooser included):
 #   STATE ...        on every wizard state change (page/format/path/ready)
 #   WIDGET/PAGE_LABEL whenever the rendered block changes - freshly built
-#   widgets (e.g. the proxy checkbox on the summary page) may lack an
-#   allocation for a main-loop iteration after the state flip, so the block
-#   is re-emitted as soon as its content differs from the last print.
+#   widgets may lack an allocation for a main-loop iteration after the state
+#   flip, so the block is re-emitted as soon as its content differs from the
+#   last print.
 ###############################################################################
 
 my $last_sig   = '';

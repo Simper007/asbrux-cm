@@ -122,14 +122,13 @@ ok(index($run, '$dlg->destroy()') < index($run, '__importNodes('),
 like($run, qr/\$main->__importNodes\(\$self->\{'path'\}, \$self->\{'parent_uuid'\}\)/,
     'the YAML branch calls the legacy import with ($file, $parent_uuid)');
 like($run, qr/\$self->\{'page'\}\s*=\s*3;/, 'the external branch advances to the result page');
-# F6 OQ-5 opt-in checkbox: read before any widget goes away.
-like($run, qr/cb_proxy.*get_active/s, 'the ProxyPassword opt-in is read in the run loop');
-ok(index($run, "get_active()") < index($run, '$dlg->destroy()'),
-    'the checkbox is read BEFORE the dialog is destroyed (widget lifetime)');
-like($wizard_src, qr/Gtk3::CheckButton->new\(_t\('Also import the proxy passwords \(ProxyPassword\)'\)\)/,
-    'the opt-in checkbox label is translatable');
-like($wizard_src, qr/\$self->\{'format'\} eq 'putty_reg' && \(\$summary->\{'secrets_skipped'\} \/\/ 0\) > 0/,
-    'the opt-in checkbox appears for PuTTY only when passwords were dropped');
+# BUG-1: the PuTTY proxy-password opt-in checkbox is GONE - proxy settings
+# are never imported, so the wizard must not offer (or read) any of it.
+unlike($wizard_src, qr/cb_proxy/, 'no proxy-password opt-in checkbox remains');
+unlike($wizard_src, qr/ProxyPassword/, 'no ProxyPassword reference remains in the wizard');
+unlike($wizard_src, qr/include_proxy/, 'no include_proxy state remains');
+like($run, qr/\$cfg->_doImport\(\s*\$self->\{'path'\},\s*\$self->\{'format'\},\s*\$self->\{'parent_uuid'\},\s*\)/s,
+    'the run loop calls _doImport with ($path, $format, $parent_uuid)');
 
 # --- PACImportWizard: review-fix guards (navigation state machine) -------------
 like($run, qr/\$resp <= 0/,

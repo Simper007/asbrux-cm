@@ -1284,23 +1284,23 @@ msgstr "Importa"
 msgid "The selected source is no longer available. Choose a source first."
 msgstr "L'origine selezionata non è più disponibile. Scegli prima un'origine."
 
-#: lib/PACImportWizard.pm:385
+#: lib/PACImportWizard.pm:380
 msgid "Choose the kind of export you want to import:"
 msgstr "Scegli il tipo di esportazione da importare:"
 
-#: lib/PACImportWizard.pm:391
+#: lib/PACImportWizard.pm:386
 msgid "AsbruX connections (YAML export or backup)"
 msgstr "Connessioni AsbruX (esportazione YAML o backup)"
 
-#: lib/PACImportWizard.pm:392
+#: lib/PACImportWizard.pm:387
 msgid "PuTTY (registry export, .reg)"
 msgstr "PuTTY (esportazione del registro, .reg)"
 
-#: lib/PACImportWizard.pm:393
+#: lib/PACImportWizard.pm:388
 msgid "SuperPutty (Sessions.XML)"
 msgstr "SuperPutty (file Sessions.XML)"
 
-#: lib/PACImportWizard.pm:394
+#: lib/PACImportWizard.pm:389
 msgid "Remmina (folder of *.remmina files)"
 msgstr "Remmina (cartella di file *.remmina)"
 
@@ -1330,24 +1330,24 @@ msgstr "Scegli _file..."
 msgid "Choose _folder..."
 msgstr "Scegli _cartella..."
 
-#: lib/PACImportWizard.pm:479
+#: lib/PACImportWizard.pm:474
 msgid "Choose an AsbruX YAML export or backup file."
 msgstr "Scegli un file di esportazione o backup YAML di AsbruX."
 
-#: lib/PACImportWizard.pm:480
+#: lib/PACImportWizard.pm:475
 msgid "Choose a PuTTY registry export file (.reg)."
 msgstr "Scegli un file di esportazione del registro PuTTY (.reg)."
 
-#: lib/PACImportWizard.pm:481
+#: lib/PACImportWizard.pm:476
 msgid "Choose a SuperPutty Sessions.XML file."
 msgstr "Scegli un file delle sessioni SuperPutty (Sessions.XML)."
 
-#: lib/PACImportWizard.pm:482
+#: lib/PACImportWizard.pm:477
 msgid "Choose a folder containing *.remmina files (all of them are imported)."
 msgstr ""
 "Scegli una cartella contenente file *.remmina (vengono importati tutti)."
 
-#: lib/PACImportWizard.pm:496
+#: lib/PACImportWizard.pm:491
 msgid "AsbruX YAML files"
 msgstr "File YAML di AsbruX"
 
@@ -1355,15 +1355,15 @@ msgstr "File YAML di AsbruX"
 msgid "PuTTY registry export"
 msgstr "Esportazione del registro di PuTTY"
 
-#: lib/PACImportWizard.pm:502
+#: lib/PACImportWizard.pm:497
 msgid "SuperPutty sessions file"
 msgstr "File delle sessioni SuperPutty"
 
-#: lib/PACImportWizard.pm:516
+#: lib/PACImportWizard.pm:511
 msgid "Choose a Remmina folder"
 msgstr "Scegli una cartella Remmina"
 
-#: lib/PACImportWizard.pm:516
+#: lib/PACImportWizard.pm:511
 msgid "Choose a file to import"
 msgstr "Scegli un file da importare"
 
@@ -1371,15 +1371,15 @@ msgstr "Scegli un file da importare"
 msgid "Choose"
 msgstr "Scegli"
 
-#: lib/PACImportWizard.pm:566
+#: lib/PACImportWizard.pm:561
 msgid "Unknown import format."
 msgstr "Formato di importazione sconosciuto."
 
-#: lib/PACImportWizard.pm:567
+#: lib/PACImportWizard.pm:562
 msgid "The selected file or folder does not exist."
 msgstr "Il file o la cartella selezionati non esistono."
 
-#: lib/PACImportWizard.pm:571
+#: lib/PACImportWizard.pm:566
 msgid ""
 "The Remmina import takes a FOLDER: choose a folder containing *.remmina "
 "files."
@@ -1387,7 +1387,7 @@ msgstr ""
 "L'importazione Remmina richiede una CARTELLA: scegli una cartella contenente "
 "file *.remmina."
 
-#: lib/PACImportWizard.pm:573
+#: lib/PACImportWizard.pm:568
 msgid "This import format takes a single file - choose a file, not a folder."
 msgstr ""
 "Questo formato di importazione richiede un singolo file - scegli un file, "
@@ -1397,7 +1397,7 @@ msgstr ""
 msgid "The selected file is not a valid AsbruX export or backup."
 msgstr "Il file selezionato non è un'esportazione o un backup AsbruX valido."
 
-#: lib/PACImportWizard.pm:579
+#: lib/PACImportWizard.pm:574
 msgid ""
 "This file looks like an AsbruX YAML export.\n"
 "Select the AsbruX YAML format to import it."
@@ -1405,7 +1405,7 @@ msgstr ""
 "Questo file sembra un'esportazione YAML di AsbruX.\n"
 "Seleziona il formato AsbruX YAML per importarlo."
 
-#: lib/PACImportWizard.pm:585
+#: lib/PACImportWizard.pm:580
 #, perl-format
 msgid ""
 "The file does not match the selected format.\n"
@@ -1416,19 +1416,19 @@ msgstr ""
 "Rilevato: %s.\n"
 "Scegli un formato corrispondente o seleziona un file diverso."
 
-#: lib/PACImportWizard.pm:594
+#: lib/PACImportWizard.pm:589
 msgid "No *.remmina files found in the selected folder."
 msgstr "Nella cartella selezionata non sono stati trovati file *.remmina."
 
-#: lib/PACImportWizard.pm:596
+#: lib/PACImportWizard.pm:591
 msgid "The selected file is not a recognized import source."
 msgstr "Il file selezionato non è un'origine di importazione riconosciuta."
 
-#: lib/PACImportWizard.pm:598
+#: lib/PACImportWizard.pm:593
 msgid "The import source could not be validated."
 msgstr "Impossibile convalidare l'origine di importazione."
 
-#: lib/PACImportWizard.pm:667
+#: lib/PACImportWizard.pm:661
 #, perl-format
 msgid ""
 "Full configuration backup:\n"
@@ -1440,7 +1440,7 @@ msgstr ""
 "<b>%d</b> connessione/i, <b>%d</b> gruppo/i.\n"
 "Importarlo SOSTITUIRÀ la configurazione attuale e RIARVIERÀ l'applicazione."
 
-#: lib/PACImportWizard.pm:673
+#: lib/PACImportWizard.pm:667
 #, perl-format
 msgid ""
 "Partial export:\n"
@@ -1449,7 +1449,7 @@ msgstr ""
 "Esportazione parziale:\n"
 "<b>%d</b> elemento/i verranno aggiunti al gruppo di destinazione."
 
-#: lib/PACImportWizard.pm:693
+#: lib/PACImportWizard.pm:687
 #, perl-format
 msgid ""
 "Source: <b>%s</b>\n"
@@ -1464,11 +1464,7 @@ msgstr ""
 "Voci saltate: <b>%d</b>\n"
 "Password non importate: <b>%d</b>"
 
-#: lib/PACImportWizard.pm:715
-msgid "Also import the proxy passwords (ProxyPassword)"
-msgstr "Importa anche le password del proxy (ProxyPassword)"
-
-#: lib/PACImportWizard.pm:736
+#: lib/PACImportWizard.pm:725
 #, perl-format
 msgid ""
 "Import finished:\n"
@@ -1477,16 +1473,16 @@ msgstr ""
 "Importazione completata:\n"
 "<b>%d</b> sessione/i aggiunte al gruppo <b>%s</b>."
 
-#: lib/PACImportWizard.pm:756
+#: lib/PACImportWizard.pm:745
 #, perl-format
 msgid "%d password(s) were NOT imported."
 msgstr "Password non importate: %d."
 
-#: lib/PACImportWizard.pm:771
+#: lib/PACImportWizard.pm:760
 msgid "Import failed: the main window is not available."
 msgstr "Importazione non riuscita: la finestra principale non è disponibile."
 
-#: lib/PACImportWizard.pm:773
+#: lib/PACImportWizard.pm:762
 msgid "Import failed."
 msgstr "Importazione non riuscita."
 

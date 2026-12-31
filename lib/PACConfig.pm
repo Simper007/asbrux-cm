@@ -911,10 +911,10 @@ sub _exporter {
 # code only validates the target, runs the wizard and turns raw records into
 # environment records (_doImport).
 #
-# Secrets policy (owner decisions OQ-2/OQ-5, TODO.md):
-#   - Remmina "password=" and PuTTY "ProxyPassword" are NOT imported by
-#     default; the wizard's summary page offers a PuTTY-only checkbox that
-#     re-parses with include_proxy_pass => 1.
+# Secrets policy (owner decisions OQ-2, TODO.md; BUG-1 2026-12-31):
+#   - Remmina "password=" is NOT imported (counted and dropped, OQ-2).
+#   - PuTTY proxy settings are NOT imported at all: an imported session
+#     connects directly, never through the asbru_conn ncat proxy path.
 #   - Imported plaintext secrets stay plaintext until the usual _cipherCFG
 #     save (lazy-crypt contract): PACCryptStore::mark_all() marks them, this
 #     code never hand-encrypts and never logs secret values.
@@ -974,12 +974,12 @@ sub _importNoSessionsMessage {
 # dies by contract, but the dispatch is wrapped defensively like elsewhere:
 # an unexpected failure becomes an empty summary with one warning.
 sub _parseImportFile {
-    my ($self, $path, $format, $include_proxy_pass) = @_;
+    my ($self, $path, $format) = @_;
 
     my $summary;
     eval {
         if ($format eq 'putty_reg') {
-            $summary = PACImport::parse_putty_reg($path, include_proxy_pass => ($include_proxy_pass ? 1 : 0));
+            $summary = PACImport::parse_putty_reg($path);
         } elsif ($format eq 'superputty_xml') {
             $summary = PACImport::parse_superputty_xml($path);
         } elsif ($format eq 'remmina_ini') {
@@ -1011,10 +1011,10 @@ sub _parseImportFile {
 # { ok => 0, error => 'no_main' } (message text stays the caller's job).
 sub _doImport {
     my $self = shift;
-    my ($path, $format, $include_proxy_pass, $parent_uuid) = @_;
+    my ($path, $format, $parent_uuid) = @_;
     $parent_uuid = '__PAC__ROOT__' unless defined $parent_uuid && length $parent_uuid;
 
-    my $summary = $self->_parseImportFile($path, $format, $include_proxy_pass);
+    my $summary = $self->_parseImportFile($path, $format);
     my @sessions = @{ $summary->{'sessions'} };
     if (!@sessions) {
         return { ok => 0, error => 'no_sessions', warnings => $summary->{'warnings'} };

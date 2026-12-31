@@ -1181,23 +1181,23 @@ msgstr ""
 msgid "The selected source is no longer available. Choose a source first."
 msgstr ""
 
-#: lib/PACImportWizard.pm:385
+#: lib/PACImportWizard.pm:380
 msgid "Choose the kind of export you want to import:"
 msgstr ""
 
-#: lib/PACImportWizard.pm:391
+#: lib/PACImportWizard.pm:386
 msgid "AsbruX connections (YAML export or backup)"
 msgstr ""
 
-#: lib/PACImportWizard.pm:392
+#: lib/PACImportWizard.pm:387
 msgid "PuTTY (registry export, .reg)"
 msgstr ""
 
-#: lib/PACImportWizard.pm:393
+#: lib/PACImportWizard.pm:388
 msgid "SuperPutty (Sessions.XML)"
 msgstr ""
 
-#: lib/PACImportWizard.pm:394
+#: lib/PACImportWizard.pm:389
 msgid "Remmina (folder of *.remmina files)"
 msgstr ""
 
@@ -1227,23 +1227,23 @@ msgstr ""
 msgid "Choose _folder..."
 msgstr ""
 
-#: lib/PACImportWizard.pm:479
+#: lib/PACImportWizard.pm:474
 msgid "Choose an AsbruX YAML export or backup file."
 msgstr ""
 
-#: lib/PACImportWizard.pm:480
+#: lib/PACImportWizard.pm:475
 msgid "Choose a PuTTY registry export file (.reg)."
 msgstr ""
 
-#: lib/PACImportWizard.pm:481
+#: lib/PACImportWizard.pm:476
 msgid "Choose a SuperPutty Sessions.XML file."
 msgstr ""
 
-#: lib/PACImportWizard.pm:482
+#: lib/PACImportWizard.pm:477
 msgid "Choose a folder containing *.remmina files (all of them are imported)."
 msgstr ""
 
-#: lib/PACImportWizard.pm:496
+#: lib/PACImportWizard.pm:491
 msgid "AsbruX YAML files"
 msgstr ""
 
@@ -1251,15 +1251,15 @@ msgstr ""
 msgid "PuTTY registry export"
 msgstr ""
 
-#: lib/PACImportWizard.pm:502
+#: lib/PACImportWizard.pm:497
 msgid "SuperPutty sessions file"
 msgstr ""
 
-#: lib/PACImportWizard.pm:516
+#: lib/PACImportWizard.pm:511
 msgid "Choose a Remmina folder"
 msgstr ""
 
-#: lib/PACImportWizard.pm:516
+#: lib/PACImportWizard.pm:511
 msgid "Choose a file to import"
 msgstr ""
 
@@ -1267,21 +1267,21 @@ msgstr ""
 msgid "Choose"
 msgstr ""
 
-#: lib/PACImportWizard.pm:566
+#: lib/PACImportWizard.pm:561
 msgid "Unknown import format."
 msgstr ""
 
-#: lib/PACImportWizard.pm:567
+#: lib/PACImportWizard.pm:562
 msgid "The selected file or folder does not exist."
 msgstr ""
 
-#: lib/PACImportWizard.pm:571
+#: lib/PACImportWizard.pm:566
 msgid ""
 "The Remmina import takes a FOLDER: choose a folder containing *.remmina "
 "files."
 msgstr ""
 
-#: lib/PACImportWizard.pm:573
+#: lib/PACImportWizard.pm:568
 msgid "This import format takes a single file - choose a file, not a folder."
 msgstr ""
 
@@ -1289,13 +1289,13 @@ msgstr ""
 msgid "The selected file is not a valid AsbruX export or backup."
 msgstr ""
 
-#: lib/PACImportWizard.pm:579
+#: lib/PACImportWizard.pm:574
 msgid ""
 "This file looks like an AsbruX YAML export.\n"
 "Select the AsbruX YAML format to import it."
 msgstr ""
 
-#: lib/PACImportWizard.pm:585
+#: lib/PACImportWizard.pm:580
 #, perl-format
 msgid ""
 "The file does not match the selected format.\n"
@@ -1303,19 +1303,19 @@ msgid ""
 "Choose a matching format or select a different file."
 msgstr ""
 
-#: lib/PACImportWizard.pm:594
+#: lib/PACImportWizard.pm:589
 msgid "No *.remmina files found in the selected folder."
 msgstr ""
 
-#: lib/PACImportWizard.pm:596
+#: lib/PACImportWizard.pm:591
 msgid "The selected file is not a recognized import source."
 msgstr ""
 
-#: lib/PACImportWizard.pm:598
+#: lib/PACImportWizard.pm:593
 msgid "The import source could not be validated."
 msgstr ""
 
-#: lib/PACImportWizard.pm:667
+#: lib/PACImportWizard.pm:661
 #, perl-format
 msgid ""
 "Full configuration backup:\n"
@@ -1324,14 +1324,14 @@ msgid ""
 "application."
 msgstr ""
 
-#: lib/PACImportWizard.pm:673
+#: lib/PACImportWizard.pm:667
 #, perl-format
 msgid ""
 "Partial export:\n"
 "<b>%d</b> element(s) will be added to the target group."
 msgstr ""
 
-#: lib/PACImportWizard.pm:693
+#: lib/PACImportWizard.pm:687
 #, perl-format
 msgid ""
 "Source: <b>%s</b>\n"
@@ -1341,27 +1341,23 @@ msgid ""
 "Passwords not imported: <b>%d</b>"
 msgstr ""
 
-#: lib/PACImportWizard.pm:715
-msgid "Also import the proxy passwords (ProxyPassword)"
-msgstr ""
-
-#: lib/PACImportWizard.pm:736
+#: lib/PACImportWizard.pm:725
 #, perl-format
 msgid ""
 "Import finished:\n"
 "<b>%d</b> session(s) added to group <b>%s</b>."
 msgstr ""
 
-#: lib/PACImportWizard.pm:756
+#: lib/PACImportWizard.pm:745
 #, perl-format
 msgid "%d password(s) were NOT imported."
 msgstr ""
 
-#: lib/PACImportWizard.pm:771
+#: lib/PACImportWizard.pm:760
 msgid "Import failed: the main window is not available."
 msgstr ""
 
-#: lib/PACImportWizard.pm:773
+#: lib/PACImportWizard.pm:762
 msgid "Import failed."
 msgstr ""
 

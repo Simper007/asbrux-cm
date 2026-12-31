@@ -39,9 +39,10 @@ package PACImport;
 #   * Secrets are NEVER imported by default and NEVER logged:
 #       - Remmina "password=" is an opaque libsecret artifact, not plaintext;
 #         it is counted (secrets_skipped) and dropped (OQ-2).
-#       - PuTTY "ProxyPassword" is only carried when the caller explicitly
-#         asks for it (include_proxy_pass => 1, the wizard checkbox); by
-#         default it is counted and dropped (OQ-5).
+#       - PuTTY proxy settings (ProxyHost/ProxyPort/ProxyUsername/
+#         ProxyPassword) are NOT imported at all (BUG-1, owner decision
+#         2026-12-31): an imported session connects directly, so no record
+#         ever enables the asbru_conn ncat proxy path.
 #     Warnings are coded entries ({ code, args }, OQ-6 owner decision
 #     2026-12-29) so the GUI layer can translate them; args carry
 #     session/file names, protocols, raw ports and error text only, never
@@ -60,7 +61,6 @@ package PACImport;
 #     port        => $int,  # numeric port
 #     method      => $str,  # canonical AsbruX method: 'SSH'|'Telnet'|'RDP (xfreerdp)'
 #     user        => $str,  # may be ''
-#     proxy       => $href, # undef, or { ip, port, user[, pass] } (PuTTY only)
 #     folder_path => \@arr, # arrayref of folder names root..leaf (may be empty)
 #   }
 #
@@ -194,16 +194,18 @@ sub detect_format {
     return undef;
 }
 
-=head2 parse_putty_reg($path, %opts)
+=head2 parse_putty_reg($path)
 
-Parses a PuTTY C<.reg> registry export.  Options: C<include_proxy_pass> (bool,
-default 0) carries C<ProxyPassword> into the record's proxy hash only when set.
-The C<Default Settings> template session is always skipped.
+Parses a PuTTY C<.reg> registry export.  Proxy settings (C<ProxyHost>,
+C<ProxyPort>, C<ProxyUsername>, C<ProxyPassword>) are NOT imported: the
+record carries host/port/user/method only, so an imported session never
+enables the asbru_conn proxy path (BUG-1).  The C<Default Settings>
+template session is always skipped.
 
 =cut
 
 sub parse_putty_reg {
-    my ($path, %opts) = @_;
+    my ($path) = @_;
 
     my $too_big = _check_size($path);
     return $too_big if $too_big;
@@ -267,29 +269,15 @@ sub parse_putty_reg {
         my $port = _normalize_port($vals->{PortNumber}, $method,
             'session', $name, \@warnings);
 
-        my $proxy;
-        my $phost = $vals->{ProxyHost};
-        if (defined $phost && $phost ne '') {
-            my $pp = $vals->{ProxyPort};
-            $proxy = {
-                ip   => $phost,
-                port => ((defined $pp && $pp =~ /^\d+$/) ? $pp : 80),
-                user => ($vals->{ProxyUsername} // ''),
-            };
-            my $ppass = $vals->{ProxyPassword};
-            if (defined $ppass && $ppass ne '') {
-                if ($opts{include_proxy_pass}) { $proxy->{pass} = $ppass; }
-                else                           { $secrets_skipped++; }
-            }
-        }
-
+        # BUG-1: ProxyHost/ProxyPort/ProxyUsername/ProxyPassword are
+        # deliberately NOT parsed - an imported session must connect
+        # directly (no ncat proxy path in asbru_conn).
         push @sessions, {
             name        => $name,
             host        => $host,
             port        => $port + 0,
             method      => $method,
             user        => ($vals->{UserName} // ''),
-            proxy       => $proxy,
             folder_path => [],
         };
     }
@@ -368,7 +356,6 @@ sub parse_superputty_xml {
             port        => $port + 0,
             method      => $method,
             user        => ($a{Username} // ''),
-            proxy       => undef,
             folder_path => \@folder,
         };
     }
@@ -473,7 +460,6 @@ sub parse_remmina {
             port        => $port + 0,
             method      => $method,
             user        => ($kv{username} // ''),
-            proxy       => undef,
             folder_path => \@folder,
         };
     }
@@ -533,9 +519,9 @@ Placement rules (behaviour pinned by t/lib/test_import_placement.pl):
     the _cfgSanityCheck defaults): groups carry _is_group/name/uuid/
     description/parent/screenshots/children, connections carry
     _is_group=0/name/title/parent/description/method/ip/port/user/pass=''
-    /screenshots plus the flat proxy keys (PuTTY) or use proxy=0;
-  - secrets are never imported: pass stays empty; a proxy password stays
-    plaintext like a hand-typed one (OQ-5), never logged.
+    /screenshots and use proxy=0 (proxy settings are never imported,
+    BUG-1);
+  - secrets are never imported: pass stays empty, never logged.
 
 C<%opts> (all optional):
   uuid_gen        object with create_str() (default: lazily required
@@ -648,20 +634,10 @@ sub place_import {
         $envs->{$cuuid}{'pass'} = '';          # secrets are never imported
         $envs->{$cuuid}{'screenshots'} = [];
 
-        # Proxy (PuTTY only): flat keys as consumed by asbru_conn.  Note:
-        # 'proxy pass' is NOT in the PACCryptStore secret inventory - an
-        # imported proxy password stays plaintext like any other hand-typed
-        # one until the save-time cipher pass (accepted, OQ-5).
-        my $proxy = $rec->{'proxy'};
-        if ((reftype($proxy) // '') eq 'HASH') {
-            $envs->{$cuuid}{'use proxy'} = 1;
-            $envs->{$cuuid}{'proxy ip'} = $proxy->{'ip'} // '';
-            $envs->{$cuuid}{'proxy port'} = $proxy->{'port'} // '';
-            $envs->{$cuuid}{'proxy user'} = $proxy->{'user'} // '';
-            $envs->{$cuuid}{'proxy pass'} = $proxy->{'pass'} // '';
-        } else {
-            $envs->{$cuuid}{'use proxy'} = 0;
-        }
+        # BUG-1: proxy settings are never imported - the asbru_conn ncat
+        # proxy path stays a manual-only feature (node editor), so every
+        # imported connection carries use proxy = 0 and no proxy keys.
+        $envs->{$cuuid}{'use proxy'} = 0;
 
         $envs->{$parent}{'children'}{$cuuid} = 1;
         push @nodes, {

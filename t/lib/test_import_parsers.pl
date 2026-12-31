@@ -6,8 +6,8 @@
 #   - detect_format for .reg / .xml / .remmina / directory / unknown
 #   - parse_putty_reg: percent-decoded CP1251 names, hex dword ports, protocol
 #     mapping (ssh/telnet kept, rlogin skipped), Default Settings skipped,
-#     empty-host skipped, proxy mapping, ProxyPassword dropped by default and
-#     carried only with include_proxy_pass
+#     empty-host skipped, proxy fields ignored entirely (BUG-1: no proxy is
+#     ever imported, the ncat failure came from exactly those artifacts)
 #   - parse_superputty_xml: folder tree from SessionId (nested + root), XML
 #     entity decoding, SSH/RDP mapping, custom port, empty-host/unknown-proto skip
 #   - parse_remmina: group= -> folder, protocol defaults (22/3389), password
@@ -102,7 +102,7 @@ subtest 'parse_putty_reg: names, ports, protocols, skips' => sub {
     my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
     is(scalar @{ $r->{sessions} }, 3, 'three sessions kept (Default Settings/rlogin/nohost skipped)');
     is($r->{skipped}, 3, 'three entries skipped');
-    is($r->{secrets_skipped}, 1, 'one ProxyPassword counted but not imported');
+    is($r->{secrets_skipped}, 0, 'ProxyPassword is ignored entirely (BUG-1: not even counted)');
 
     # CP1251 percent-decoded name + hex port + ssh
     ok(exists $by_name{'Сервер tr17'}, 'CP1251 percent-name decoded to "Сервер tr17"');
@@ -110,13 +110,12 @@ subtest 'parse_putty_reg: names, ports, protocols, skips' => sub {
     is($by_name{'Сервер tr17'}{port}, 22, 'hex dword 0x16 -> 22');
     is($by_name{'Сервер tr17'}{method}, 'SSH', 'ssh -> SSH');
     is($by_name{'Сервер tr17'}{user}, 'admin', 'UserName mapped');
-    is($by_name{'Сервер tr17'}{proxy}, undef, 'empty ProxyHost -> no proxy');
+    ok(!exists $by_name{'Сервер tr17'}{proxy}, 'records carry no proxy key (BUG-1)');
 
-    # custom hex port + proxy
+    # custom hex port; proxy fields ignored (BUG-1)
     is($by_name{'proxy-box'}{port}, 443, 'hex dword 0x1bb -> 443');
-    is_deeply($by_name{'proxy-box'}{proxy},
-        { ip => 'proxy.corp', port => 80, user => 'puser' },
-        'proxy mapped without pass by default');
+    ok(!exists $by_name{'proxy-box'}{proxy},
+        'ProxyHost/ProxyPort/ProxyUsername never reach the record');
 
     # telnet
     is($by_name{telny}{method}, 'Telnet', 'telnet -> Telnet');
@@ -136,11 +135,16 @@ subtest 'parse_putty_reg: names, ports, protocols, skips' => sub {
     ok(!exists $by_name{nohost}, 'empty-host session not imported');
 };
 
-subtest 'parse_putty_reg: include_proxy_pass carries the password' => sub {
+subtest 'parse_putty_reg: proxy settings are never imported (BUG-1)' => sub {
+    # The include_proxy_pass option is gone; even if a caller still passes
+    # it, the parser must not produce proxy artifacts - the owner's ncat
+    # failure came from exactly those.  mini_putty.reg carries
+    # ProxyHost/ProxyPort/ProxyUsername/ProxyPassword on 'proxy-box'.
     my $r = parse_putty_reg("$FIX/mini_putty.reg", include_proxy_pass => 1);
     my %by_name = map { $_->{name} => $_ } @{ $r->{sessions} };
-    is($by_name{'proxy-box'}{proxy}{pass}, 'p@ss', 'ProxyPassword carried when requested');
-    is($r->{secrets_skipped}, 0, 'no secret counted when it is imported');
+    ok(!exists $by_name{'proxy-box'}{proxy}, 'no proxy key even with include_proxy_pass passed');
+    is($r->{secrets_skipped}, 0, 'ProxyPassword is not counted');
+    unlike(wflat($r), qr/proxy\.corp|puser|p\@ss/, 'no proxy value leaks into the summary');
 };
 
 subtest 'parse_putty_reg: UTF-16LE BOM file' => sub {

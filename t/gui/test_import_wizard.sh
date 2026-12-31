@@ -15,9 +15,8 @@
 #   B. YAML flow (mouse + chooser): Next -> Choose file -> pick a partial
 #      export -> summary page -> Import hands over to __importNodes and the
 #      wizard exits (the YAML branch never shows the result page).
-#   C. PuTTY flow (mouse): format radio -> choose .reg -> summary with the
-#      proxy opt-in checkbox -> Back/Next -> Import with proxy=1 -> result
-#      page (Close only) -> Close exits.
+#   C. PuTTY flow (mouse): format radio -> choose .reg -> summary ->
+#      Back/Next -> Import -> result page (Close only) -> Close exits.
 #   D. chooser cancel: Escape closes the chooser, the wizard stays on page 1
 #      without a source.
 #   E. mismatch guard: picking a non-export .yml under the YAML format shows
@@ -807,16 +806,15 @@ run_scenario_c() {
         return
     fi
     pass "C: .reg source accepted and summary page reached"
-    assert_log_fixed "C: preview parsed without proxy passwords" \
-        "STUB_PARSE path=[$PUTTY_FIXTURE] fmt=[putty_reg] secrets=[0]"
+    assert_log_fixed "C: preview parse carries path and format only" \
+        "STUB_PARSE path=[$PUTTY_FIXTURE] fmt=[putty_reg]"
     if page_label_has 2 'Sessions to import: 2'; then
         pass "C: summary shows the parsed session count"
     else
         fail "C: summary does not show the parsed session count"
     fi
-    [ "$(widget_vis proxy)" = 1 ] && pass "C: proxy opt-in checkbox shown" || fail "C: proxy checkbox missing"
 
-    # Back returns to page 1, Next rebuilds the summary (checkbox resets).
+    # Back returns to page 1, Next rebuilds the summary.
     if ! click_widget back || ! wait_page 1; then
         fail "C: Back did not return to page 1"
         dump_logs
@@ -830,25 +828,23 @@ run_scenario_c() {
         teardown_probe
         return
     fi
-    # The rebuild must have re-parsed the source, and no parse (first or
-    # re-) may have read proxy passwords - asserted here so the second parse
-    # of the Back/Next cycle is covered too (review N1).
+    # The rebuild must have re-parsed the source; the count below covers the
+    # second parse of the Back/Next cycle too (review N1).
     if [ "$(grep -c '^STUB_PARSE ' "$LOG")" -ge 2 ]; then
         pass "C: summary rebuild re-parsed the source"
     else
         fail "C: summary rebuild did not re-parse the source"
     fi
-    assert_no_log "C: no preview parse reads proxy passwords" 'STUB_PARSE .*secrets=\[1\]'
 
-    # Opt in to the proxy passwords, then import.
-    if ! click_widget proxy || ! click_widget import || ! wait_log '^STUB_DO_IMPORT' 8; then
+    # Import.
+    if ! click_widget import || ! wait_log '^STUB_DO_IMPORT' 8; then
         fail "C: Import did not run _doImport"
         dump_logs
         teardown_probe
         return
     fi
-    assert_log_fixed "C: import runs with the proxy opt-in and parent uuid" \
-        "STUB_DO_IMPORT path=[$PUTTY_FIXTURE] fmt=[putty_reg] proxy=[1] uuid=[WIZARD_TEST_UUID]"
+    assert_log_fixed "C: import runs with the parent uuid" \
+        "STUB_DO_IMPORT path=[$PUTTY_FIXTURE] fmt=[putty_reg] uuid=[WIZARD_TEST_UUID]"
     if wait_page 3; then
         pass "C: result page shown after the import"
     else

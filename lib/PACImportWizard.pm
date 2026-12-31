@@ -38,9 +38,9 @@ package PACImportWizard;
 #   2. Summary - YAML: full/partial kind + element counts from
 #                classify_asbru_export().  External: parse preview (sessions,
 #                skipped entries, dropped passwords, warnings trimmed via
-#                trim_warnings) plus the PuTTY-only ProxyPassword opt-in
-#                checkbox shown when passwords were dropped (F6 OQ-5
-#                contract, unchanged).
+#                trim_warnings).  The old PuTTY proxy-password opt-in
+#                checkbox is gone (BUG-1): proxy settings are never
+#                imported, an imported session connects directly.
 #   3. Result  - external formats only (owner decision OQ-4): what _doImport
 #                added.  The YAML branch never reaches this page.
 #
@@ -52,8 +52,8 @@ package PACImportWizard;
 #   - External: PACConfig::_doImport() does the work and returns a result
 #     hash; page 3 renders it (the apply path never builds a message itself).
 #
-# Secrets policy is unchanged from F6: secrets are never imported by default,
-# the checkbox is the only opt-in, secret values are never logged.
+# Secrets policy: external formats never import secrets (the proxy opt-in
+# checkbox is gone, BUG-1); secret values are never logged.
 #
 # B9 (2026-12-30): every dialog response id is an INTEGER constant (RESP_*
 # below).  Gtk3 does not know the old string nicks 'back'/'next'/'import'/
@@ -151,7 +151,6 @@ sub new {
         plan          => undef,                  # plan_import_source result for $path
         yaml_class    => undef,                  # classify_asbru_export result (YAML)
         summary       => undef,                  # parse preview (external formats)
-        include_proxy => 0,                      # ProxyPassword opt-in (PuTTY)
         result        => undef,                  # _doImport result hash (page 3)
         page          => 0,
     };
@@ -261,12 +260,8 @@ sub run {
                 $done    = 1;
                 next;
             }
-            # Read the opt-in checkbox BEFORE any widget goes away.
-            $self->{'include_proxy'} =
-                ($self->{'cb_proxy'} && $self->{'cb_proxy'}->get_active()) ? 1 : 0;
             my $res = $cfg->_doImport(
-                $self->{'path'}, $self->{'format'},
-                $self->{'include_proxy'}, $self->{'parent_uuid'},
+                $self->{'path'}, $self->{'format'}, $self->{'parent_uuid'},
             );
             if ((ref $res // '') ne 'HASH' || !$res->{'ok'}) {
                 $self->_importFailMessage($res);
@@ -640,8 +635,8 @@ sub _prepareSummary {
         return 1;
     }
 
-    # External: preview parse WITHOUT proxy passwords (F6 OQ-5 default).
-    my $summary = $cfg->_parseImportFile($path, $format, 0);
+    # External: preview parse (BUG-1: proxy settings are never imported).
+    my $summary = $cfg->_parseImportFile($path, $format);
     if (!@{ $summary->{'sessions'} // [] }) {
         _wMessage($window, $cfg->_importNoSessionsMessage($path, $summary));
         return 0;
@@ -655,7 +650,6 @@ sub _rebuildSummaryPage {
     my ($self) = @_;
     my $box = $self->{'summary_box'};
     for my $child ($box->get_children()) { $child->destroy(); }
-    $self->{'cb_proxy'} = undef;
 
     if ($self->{'format'} eq 'asbru_yml') {
         my $class = $self->{'yaml_class'} // {};
@@ -710,11 +704,6 @@ sub _rebuildSummaryPage {
         $box->pack_start($wlbl, 0, 0, 0);
     }
 
-    # F6 OQ-5 opt-in: PuTTY only, and only when passwords were dropped.
-    if ($self->{'format'} eq 'putty_reg' && ($summary->{'secrets_skipped'} // 0) > 0) {
-        $self->{'cb_proxy'} = Gtk3::CheckButton->new(_t('Also import the proxy passwords (ProxyPassword)'));
-        $box->pack_start($self->{'cb_proxy'}, 0, 0, 5);
-    }
     $box->show_all();    # B9 (UI review): see the YAML branch above
 }
 

@@ -83,15 +83,14 @@ like($wizard, qr/'_is_group'/, 'the entry requires a group target');
 like($wizard, qr/'_protected'/, 'the entry refuses protected targets');
 like($wizard, qr/PACImportWizard->new\(/, 'the entry constructs the F7 wizard');
 like($wizard, qr/return \$wizard->run\(\);/, 'the entry delegates to the wizard run loop');
-# The wizard UI (preview counts/warnings, the PuTTY-only ProxyPassword
-# opt-in checkbox, B3 filters) and the tree-menu wiring are pinned in
+# The wizard UI (preview counts/warnings, B3 filters, the BUG-1 removal of
+# the proxy-password opt-in checkbox) and the tree-menu wiring are pinned in
 # test_f7_import_wizard_wiring.pl.
 
 # --- PACConfig: the parse dispatch -------------------------------------------
 my $parse = extract_sub($config, '_parseImportFile');
 ok(defined $parse, '_parseImportFile body extracted');
-like($parse, qr/PACImport::parse_putty_reg\(\$path, include_proxy_pass => \(\$include_proxy_pass \? 1 : 0\)\)/,
-    'PuTTY is parsed with the explicit include_proxy_pass flag');
+like($parse, qr/PACImport::parse_putty_reg\(\$path\)/, 'PuTTY is parsed without proxy options (BUG-1)');
 like($parse, qr/PACImport::parse_superputty_xml\(\$path\)/, 'SuperPutty is parsed');
 like($parse, qr/PACImport::parse_remmina\(\$path\)/, 'Remmina is parsed');
 like($parse, qr/unknown import format/, 'an unknown format fails into an empty summary');
@@ -99,8 +98,8 @@ like($parse, qr/unknown import format/, 'an unknown format fails into an empty s
 # --- PACConfig: applying the import ------------------------------------------
 my $doimport = extract_sub($config, '_doImport');
 ok(defined $doimport, '_doImport body extracted');
-like($doimport, qr/_parseImportFile\(\$path, \$format, \$include_proxy_pass\)/,
-    'the import re-parses with the confirmed options');
+like($doimport, qr/_parseImportFile\(\$path, \$format\)/,
+    'the import re-parses the source (BUG-1: no proxy options)');
 # Container group name: translated base + sibling-unique suffix.  The base
 # names are direct _t() literals in a helper (not a hash lookup) so that
 # xgettext extracts them into the catalog.
@@ -152,15 +151,11 @@ like($doimport, qr/sprintf\(_t\("Connection with '%s'"\)/,
 like($import, qr/'_is_group'\} = 1/, 'imported groups are marked _is_group');
 like($import, qr/'children'\} = \{\}/, 'imported groups get an empty children hash');
 like($import, qr/'children'\}\{\$uuid\} = 1/, 'the parent child list is updated');
-# Connection records (helper): F2 name==title, no password, flat proxy keys.
+# Connection records (helper): F2 name==title, no password, no proxy (BUG-1).
 like($import, qr/'title'\} = \$cname;/, 'F2: the imported title equals the name');
 like($import, qr/'pass'\} = '';/, 'imported connections never carry a password');
-like($import, qr/'use proxy'\} = 1;/, 'a proxy record enables use proxy');
-like($import, qr/'proxy ip'\} = \$proxy->\{'ip'\}/, 'the proxy ip is mapped to the flat key');
-like($import, qr/'proxy port'\} = \$proxy->\{'port'\}/, 'the proxy port is mapped to the flat key');
-like($import, qr/'proxy user'\} = \$proxy->\{'user'\}/, 'the proxy user is mapped to the flat key');
-like($import, qr/'proxy pass'\} = \$proxy->\{'pass'\}/, 'the proxy pass is mapped to the flat key');
-like($import, qr/'use proxy'\} = 0;/, 'non-proxy connections keep use proxy off');
+like($import, qr/'use proxy'\} = 0;/, 'imported connections never enable a proxy (BUG-1)');
+unlike($import, qr/'proxy (?:ip|port|user|pass)'/, 'no flat proxy keys are emitted (BUG-1)');
 # Tree + state refresh (_doImport's widget side): nodes in creation order,
 # every parent precedes its child, so no _addNode can miss its tree parent.
 like($doimport, qr/\$tree->_addNode\(\$node->\{'parent'\}, \$node->\{'uuid'\}, \$main->__treeBuildNodeName\(\$node->\{'uuid'\}\), \$icon\)/,

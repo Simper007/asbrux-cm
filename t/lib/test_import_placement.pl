@@ -14,7 +14,8 @@
 #     old cache-hit pin guarded);
 #   - record key layout: group records (groupAddBtn shape) and connection
 #     records (connAddBtn + _cfgSanityCheck defaults shape), F2 name==title,
-#     pass never imported, flat proxy keys vs use proxy=0;
+#     pass never imported, proxy never enabled (BUG-1: a stale record proxy
+#     hash is ignored, no flat proxy keys);
 #   - sibling-unique names via resolve_group_name (container, folder levels,
 #     connections; in-batch records count as taken);
 #   - nodes list: creation order, container first, every node's parent was
@@ -195,7 +196,10 @@ subtest 'group and connection record layout' => sub {
         'the connection is registered in its parent children');
 };
 
-subtest 'proxy record: flat keys, values defaulted to empty string' => sub {
+subtest 'legacy proxy hash in a record is ignored (BUG-1)' => sub {
+    # No parser produces a proxy hash any more, but a stale record (old
+    # export, hand-edited config) must NOT resurrect the ncat proxy path:
+    # the placement forces use proxy = 0 and emits no proxy keys.
     my $cfg = fresh_cfg();
     place_import($cfg,
         [ { name => 'p', host => 'h', port => 22, method => 'ssh',
@@ -203,21 +207,11 @@ subtest 'proxy record: flat keys, values defaulted to empty string' => sub {
         '__PAC__ROOT__', 'Imported', uuid_gen => FakeUUID->new());
     my $envs = $cfg->{'environments'};
     my ($c) = grep { is_env_record($envs->{$_}) && !is_group($envs->{$_}) } keys %$envs;
-    is($envs->{$c}{'use proxy'}, 1, 'use proxy on');
-    is($envs->{$c}{'proxy ip'}, '10.9.9.9', 'flat proxy ip');
-    is($envs->{$c}{'proxy port'}, 8080, 'flat proxy port');
-    is($envs->{$c}{'proxy user'}, 'pu', 'flat proxy user');
-    is($envs->{$c}{'proxy pass'}, 'pp', 'flat proxy pass (plaintext, OQ-5)');
-
-    # Missing proxy fields fall back to '' (same as the pre-C14 code).
-    my $cfg2 = fresh_cfg();
-    place_import($cfg2,
-        [ { name => 'q', host => 'h', port => 22, method => 'ssh', proxy => { ip => 'x' } } ],
-        '__PAC__ROOT__', 'Imported', uuid_gen => FakeUUID->new());
-    my $e2 = $cfg2->{'environments'};
-    my ($c2) = grep { is_env_record($e2->{$_}) && !is_group($e2->{$_}) } keys %$e2;
-    is($e2->{$c2}{'proxy port'}, '', 'missing proxy port -> empty string');
-    is($e2->{$c2}{'proxy pass'}, '', 'missing proxy pass -> empty string');
+    is($envs->{$c}{'use proxy'}, 0, 'use proxy stays off');
+    ok(!exists $envs->{$c}{'proxy ip'}, 'no flat proxy ip');
+    ok(!exists $envs->{$c}{'proxy port'}, 'no flat proxy port');
+    ok(!exists $envs->{$c}{'proxy user'}, 'no flat proxy user');
+    ok(!exists $envs->{$c}{'proxy pass'}, 'no flat proxy pass');
 };
 
 subtest 'missing user/host default to empty string' => sub {
