@@ -22,13 +22,15 @@
 #
 # Binding notes (GI libgtk3-perl 0.038 and XS perl-Gtk3): get_allocation
 # returns a {x,y,width,height} hashref under GI and a Gtk3::Gdk::Rectangle
-# under XS (plain lists are tolerated too); get_children may come back as a
-# list or as an arrayref.  Both shapes are handled below.
+# under XS; alloc_of tolerates blessed variants of both shapes plus a plain
+# (x, y, w, h) list.  get_children may come back as a list or as an arrayref
+# (both handled below).
 ###############################################################################
 
 use strict;
 use warnings;
 use utf8;
+use Scalar::Util qw(reftype);
 $| = 1;
 use FindBin qw($RealBin);
 use lib "$RealBin/../../lib", "$RealBin/../../lib/ex", "$RealBin/../../lib/edit";
@@ -91,17 +93,23 @@ my $wiz = PACImportWizard->new(config => $cfg, parent_uuid => 'WIZARD_TEST_UUID'
 ###############################################################################
 
 # Allocation of a widget as (x, y, width, height) or () when unavailable.
+# Tolerates every shape the two bindings produce: a GI hashref (blessed or
+# not), an arrayref of the four numbers, an XS Gtk3::Gdk::Rectangle (method
+# access) and a plain list.  reftype() sees through blessing, which the old
+# ref() eq 'HASH' test missed for blessed hashrefs.
 sub alloc_of {
     my ($w) = @_;
     my @al = eval { $w->get_allocation };
     return () unless @al;
-    if (@al == 1 && ref($al[0]) eq 'HASH') {          # GI: hashref struct
-        my $h = $al[0];
-        return (@{$h}{qw(x y width height)});
-    }
-    if (@al == 1 && ref($al[0])) {                    # XS: Gtk3::Gdk::Rectangle
-        my $o = $al[0];
-        return ($o->can('x') ? ($o->x, $o->y, $o->width, $o->height) : ());
+    if (@al == 1 && ref($al[0])) {
+        my $v  = $al[0];
+        my $rt = reftype($v) // '';
+        if ($rt eq 'HASH') {                          # GI struct (or blessed)
+            my @hv = (@{$v}{qw(x y width height)});
+            return @hv unless grep { !defined $_ } @hv;
+        }
+        return (@$v)[0..3] if $rt eq 'ARRAY' && @$v >= 4;      # arrayref shape
+        return ($v->x, $v->y, $v->width, $v->height) if $v->can('x');  # XS Rectangle
     }
     return (@al == 4) ? @al : ();                     # plain list
 }

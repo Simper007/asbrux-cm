@@ -35,6 +35,11 @@
 # Requires: Linux, DISPLAY (X11/Xwayland), xdotool, python3 with libX11
 # (scenario E sends WM_DELETE_WINDOW), perl with Gtk3 and YAML.  No D-Bus
 # session is needed - the probe never touches the keyring or the tray.
+#
+# shellcheck policy: shellcheck is not installable in the WSL ALT test
+# environment (no root, broken apt cache - verified 2026-12-31), so disable
+# directives are added only where the pattern is certainly safe, each with a
+# one-line rationale.
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -72,6 +77,7 @@ OWN_WORK=0
 OWN_CFG=0
 OWN_LOGS=0
 OWN_SRC=0
+OWN_HOME=0
 if [ -n "${ASBRU_TEST_DIR:-}" ]; then
     WORK=$ASBRU_TEST_DIR
     mkdir -p "$WORK" || die "cannot create $WORK"
@@ -81,10 +87,20 @@ else
 fi
 CFG=$WORK/cfg
 LOGS=$WORK/logs
+HOME_DIR=$WORK/home
 [ -e "$CFG" ] || OWN_CFG=1
 [ -e "$LOGS" ] || OWN_LOGS=1
 [ -e "$WORK/src" ] || OWN_SRC=1
-mkdir -p "$CFG" "$LOGS" "$WORK/src" || die "cannot create test directories"
+[ -e "$HOME_DIR" ] || OWN_HOME=1
+mkdir -p "$CFG" "$LOGS" "$WORK/src" "$HOME_DIR" || die "cannot create test directories"
+
+# Hermetic HOME for the probe: the nested file chooser would otherwise open
+# in the real $HOME and GTK could add entries to the user's recent-files
+# list.  Cookie-auth X setups read ~/.Xauthority, so give the probe a copy;
+# WSLg authenticates via XDG_RUNTIME_DIR (no .Xauthority) and needs nothing.
+if [ -n "${HOME:-}" ] && [ -f "$HOME/.Xauthority" ]; then
+    cp -f "$HOME/.Xauthority" "$HOME_DIR/.Xauthority" 2>/dev/null || true
+fi
 
 # Fixed, predictable UI language; isolated config dir (the probe stubs the
 # config object anyway, PACUtils still reads ASBRU_CFG at load time).
@@ -152,7 +168,9 @@ launch_probe() {
     # Truncate (not append): a reused ASBRU_TEST_DIR must never inherit the
     # previous run's markers - one stale STATE/STUB line satisfies a wait and
     # can hang the suite (review M1).
-    perl "$PROBE" >"$LOG" 2>&1 </dev/null &
+    # HOME override is a simple-command prefix: bash forks once and $! stays
+    # the perl PID, so the _NET_WM_PID window filter keeps working.
+    HOME="$HOME_DIR" perl "$PROBE" >"$LOG" 2>&1 </dev/null &
     PROBE_PID=$!
 }
 
@@ -198,6 +216,7 @@ wait_probe_done() {
 # toplevel), so the pid filter runs here over every title-search candidate.
 search_win() {
     local pid=$1 name=$2 w
+    # shellcheck disable=SC2046  # word splitting is the point: one window id per word
     for w in $(xdotool search --onlyvisible --name "$name" 2>/dev/null); do
         if [ "$(xdotool getwindowpid "$w" 2>/dev/null)" = "$pid" ]; then
             printf '%s' "$w"
@@ -283,12 +302,68 @@ wait_msg_gone() {
 
 # --- input helpers -----------------------------------------------------------
 
+# Focus a window and verify it actually took.  The WSL display drops X input
+# focus after nested dialogs close (reproduced on ef480ff, pre-C12): with
+# focus elsewhere, keys go to the wrong window.  windowfocus alone is not
+# enough on focus-stealing WMs, so escalate to windowactivate (_NET_ACTIVE_
+# WINDOW) and re-check; getwindowfocus returns the toplevel client window
+# (no reparenting under WSLg).  A match must stay stable for a beat: WSLg
+# reports the X input focus immediately while its input routing can still
+# be catching up.  Five tries, then fail loud - a loud failure beats sending
+# keys blind.
+focus_window() {
+    local win=$1 cur tries=0
+    while [ "$tries" -lt 5 ]; do
+        tries=$((tries + 1))
+        xdotool windowfocus --sync "$win" 2>/dev/null || return 1
+        sleep 0.05
+        cur=$(xdotool getwindowfocus 2>/dev/null)
+        if [ "$cur" = "$win" ]; then
+            sleep 0.1
+            [ "$(xdotool getwindowfocus 2>/dev/null)" = "$win" ] && return 0
+        else
+            xdotool windowactivate --sync "$win" 2>/dev/null || true
+            sleep 0.1
+        fi
+    done
+    return 1
+}
+
 send_key() {
     local win=$1 key=$2
-    xdotool windowfocus --sync "$win" 2>/dev/null || return 1
-    sleep 0.2
-    xdotool key --clearmodifiers "$key" 2>/dev/null || return 1
+    focus_window "$win" || return 1
+    # No --clearmodifiers here: on the WSL display the first synthetic key
+    # of a clearmodifiers burst is dropped when it follows a fresh
+    # windowfocus (diagnostic 2026-12-31: clearmod+Escape dropped at 0s on
+    # a newly opened wizard, plain Escape delivered, clearmod+Escape
+    # delivered again after a 2s settle).  Nothing in this script ever
+    # leaves a modifier held, so the clear is pure defence - and it cost
+    # scenario A1 its key.
+    xdotool key "$key" 2>/dev/null || return 1
     return 0
+}
+
+# Send a key and re-send it when the expected effect does not show up.  The WSL
+# display drops the occasional first synthetic keypress even when the X input
+# focus is verified stable (diagnostics 2026-12-31: ~1 run in 8 lost the plain
+# Escape on a freshly opened wizard while getwindowfocus reported the right
+# window the whole time).  Retrying on a missing effect keeps every assertion
+# honest - the effect must appear within its deadline - while absorbing the
+# transport flake; after 3 tries the scenario fails as loudly as before.
+#   $1 window, $2 key, $3 effect-check command, $4.. arguments for the check.
+send_key_until() {
+    local win=$1 key=$2 check=$3
+    shift 3
+    local tries=0
+    while :; do
+        send_key "$win" "$key" || return 1
+        if "$check" "$@"; then
+            return 0
+        fi
+        tries=$((tries + 1))
+        [ "$tries" -ge 3 ] && return 1
+        sleep 0.5
+    done
 }
 
 # Send WM_DELETE_WINDOW to a window, exactly like a window manager's close
@@ -384,13 +459,14 @@ PY
 pick_in_chooser() {
     local path=$1 cwin
     cwin=$(wait_chooser_window) || return 1
-    xdotool windowfocus --sync "$cwin" 2>/dev/null || return 1
-    sleep 0.3
-    xdotool key --clearmodifiers ctrl+l 2>/dev/null || return 1
+    # Same focus risk as send_key: ctrl+l/type must reach the chooser (the
+    # drop-no-clearmodifiers rule from send_key applies to all key sends).
+    focus_window "$cwin" || return 1
+    xdotool key ctrl+l 2>/dev/null || return 1
     sleep 0.3
     xdotool type --delay 25 "$path" 2>/dev/null || return 1
     sleep 0.3
-    xdotool key --clearmodifiers Return 2>/dev/null || return 1
+    xdotool key Return 2>/dev/null || return 1
     return 0
 }
 
@@ -478,6 +554,28 @@ click_widget() {
     xdotool mousemove --window "$WID" "$cx" "$cy" click 1 2>/dev/null
 }
 
+# Click the format radio whose label contains $1.  The probe keys radios
+# positionally (radio0..N in tree order); matching on the product name in
+# the label keeps the scenario alive when the list grows or is reordered.
+# The driver forces ASBRU_LANGUAGE=en, so labels are the stable English ones.
+click_radio_by_label() {
+    local want=$1 found= line rest key label
+    while IFS= read -r line; do
+        rest=${line#WIDGET }
+        key=${rest%% *}
+        rest=${rest#"$key" }
+        label=${rest%% x=*}
+        case $label in
+            *"$want"*) found=$key ;;
+        esac
+    done < <(grep -E '^WIDGET radio[0-9]+ ' "$LOG" 2>/dev/null)
+    if [ -z "$found" ]; then
+        echo "click_radio_by_label: no format radio with '$want' in its label" >&2
+        return 1
+    fi
+    click_widget "$found"
+}
+
 dump_logs() {
     local f
     for f in "$LOGS"/probe.*.out; do
@@ -500,6 +598,7 @@ cleanup() {
         [ "$OWN_CFG" = 1 ] && rm -rf "$CFG"
         [ "$OWN_LOGS" = 1 ] && rm -rf "$LOGS"
         [ "$OWN_SRC" = 1 ] && rm -rf "$WORK/src"
+        [ "$OWN_HOME" = 1 ] && rm -rf "$HOME_DIR"
     fi
 }
 trap cleanup EXIT
@@ -531,24 +630,16 @@ run_scenario_a() {
         teardown_probe
         return
     fi
-    if ! send_key "$WID" Escape; then
-        fail "A1: could not send Escape"
+    if ! send_key_until "$WID" Escape wait_log '^WIZARD_DONE' 8; then
+        fail "A1: wizard did not finish after Escape"
         dump_logs
         teardown_probe
         return
     fi
-    if ! wait_log '^WIZARD_DONE' 8; then
-        rc=-1
-    else
-        wait_probe_done
-        rc=$?
-    fi
+    wait_probe_done
+    rc=$?
     if [ "$rc" -eq 0 ]; then
         pass "A1: Escape on page 0 exits the wizard cleanly"
-    elif [ "$rc" -eq -1 ]; then
-        fail "A1: wizard did not finish after Escape"
-        dump_logs
-        teardown_probe
     else
         fail "A1: probe exit status $rc after Escape"
         dump_logs
@@ -565,20 +656,13 @@ run_scenario_a() {
         teardown_probe
         return
     fi
-    if ! send_key "$WID" Return; then
-        fail "A2: could not send Return"
-        dump_logs
-        teardown_probe
-        return
-    fi
-    if wait_page 1; then
-        pass "A2: Enter advances from page 0 to page 1"
-    else
+    if ! send_key_until "$WID" Return wait_page 1; then
         fail "A2: Enter did not advance to page 1"
         dump_logs
         teardown_probe
         return
     fi
+    pass "A2: Enter advances from page 0 to page 1"
     send_key "$WID" Return || true
     # Poll for the chooser instead of one late check: one that opens slower
     # than a fixed sleep would be missed, and the final Escape would then go
@@ -594,7 +678,7 @@ run_scenario_a() {
         fail "A2: page state after the second Enter is not page 1"
     fi
     assert_no_log "A2: no summary page without a source" '^STATE page=2 '
-    if send_key "$WID" Escape && wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
+    if send_key_until "$WID" Escape wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
         pass "A2: Escape closes the wizard after the failed advance"
     else
         fail "A2: wizard did not finish on the final Escape"
@@ -647,7 +731,7 @@ run_scenario_b() {
     fi
 
     # Enter from page 1 (focus sits on Next after the pick) -> summary.
-    if ! send_key "$WID" Return || ! wait_page 2; then
+    if ! send_key_until "$WID" Return wait_page 2; then
         fail "B: Enter did not reach the summary page"
         dump_logs
         teardown_probe
@@ -662,7 +746,7 @@ run_scenario_b() {
 
     # Enter from page 2 (focus sits on Import) -> YAML hand-over: the wizard
     # destroys itself and PACMain::__importNodes runs afterwards.
-    if ! send_key "$WID" Return || ! wait_log '^STUB_IMPORT_NODES' 8; then
+    if ! send_key_until "$WID" Return wait_log '^STUB_IMPORT_NODES' 8; then
         fail "B: Import did not hand over to __importNodes"
         dump_logs
         teardown_probe
@@ -690,7 +774,13 @@ run_scenario_c() {
         return
     fi
 
-    if ! click_widget radio1 || ! wait_log 'format=putty_reg' 5; then
+    if ! click_radio_by_label 'PuTTY'; then
+        fail "C: no format radio with 'PuTTY' in its label (format list changed?)"
+        dump_logs
+        teardown_probe
+        return
+    fi
+    if ! wait_log 'format=putty_reg' 5; then
         fail "C: PuTTY radio did not switch the format"
         dump_logs
         teardown_probe
@@ -710,7 +800,7 @@ run_scenario_c() {
         teardown_probe
         return
     fi
-    if ! wait_log ' ready=1' 8 || ! send_key "$WID" Return || ! wait_page 2; then
+    if ! wait_log ' ready=1' 8 || ! send_key_until "$WID" Return wait_page 2; then
         fail "C: summary page not reached"
         dump_logs
         teardown_probe
@@ -819,7 +909,7 @@ run_scenario_d() {
         return
     fi
     pass "D: chooser opens from page 1"
-    if ! send_key "$cwin" Escape || ! wait_chooser_gone; then
+    if ! send_key_until "$cwin" Escape wait_chooser_gone; then
         fail "D: Escape did not close the chooser"
         dump_logs
         teardown_probe
@@ -832,7 +922,7 @@ run_scenario_d() {
         fail "D: wizard left page 1 after the chooser cancel"
     fi
     assert_no_log "D: no source selected after cancel" ' ready=1'
-    if send_key "$WID" Escape && wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
+    if send_key_until "$WID" Escape wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
         pass "D: wizard exits on Escape"
     else
         fail "D: wizard did not exit on Escape"
@@ -885,7 +975,7 @@ run_scenario_e() {
         fail "E: wizard left page 1 after the error"
     fi
     assert_no_log "E: invalid source not accepted" ' ready=1'
-    if send_key "$WID" Escape && wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
+    if send_key_until "$WID" Escape wait_log '^WIZARD_DONE' 8 && wait_probe_done; then
         pass "E: wizard exits on Escape"
     else
         fail "E: wizard did not exit on Escape"
@@ -911,6 +1001,14 @@ final_log_checks() {
     fi
     # Surface other GTK/runtime warnings for visibility (not fatal).
     printf '%s\n' "$all" | grep -E 'Gtk-WARNING|WARN:' | sort -u | head -n 10 || true
+    # Surface perl warnings the same way - they used to scroll by unnoticed.
+    # Whitelist: the PACUtils.pm:833 CFG_DIR load-time warning is pre-existing
+    # noise (the t/lib suite prints it too; R_CFG_FILE/CFG_DIR are PACMain
+    # globals used by PACUtils at load).
+    printf '%s\n' "$all" \
+        | grep -E 'used only once|Use of uninitialized|Can.t locate|Odd number|Wide character|Malformed|Deep recursion|isn.t numeric|Ambiguous' \
+        | grep -vF 'PACUtils.pm line 833' \
+        | sort -u | head -n 10 || true
 }
 
 echo "Repository: $ROOT"
