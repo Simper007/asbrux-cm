@@ -1,8 +1,8 @@
 #!/usr/bin/perl
 #
 # Catalog regression tests for the F4 file-transfer window translations:
-#   - the 107 user-visible msgids of the two-panel SFTP file-transfer
-#     window (the 101 unique _t() literals of PACFileTransferUI.pm plus
+#   - the 109 user-visible msgids of the two-panel SFTP file-transfer
+#     window (the 103 unique _t() literals of PACFileTransferUI.pm plus
 #     the 6 PACMain menu/tooltip/dialog msgids) must stay byte-identical
 #     between the code and the catalogs (po/asbru-cm.pot, po/ru.po,
 #     po/it.po): gettext matches msgids exactly, so any drift silently
