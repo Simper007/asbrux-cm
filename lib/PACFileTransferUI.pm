@@ -536,7 +536,7 @@ sub open_for {
         remote_path     => undef,           # last successful listing (normalized)
         remote_desired  => undef,           # where the user wants to go
         remote_inflight => 0,               # browse_ls accepted, awaiting ls_*
-        remote_blocked  => 0,               # fatal seen; no auto-reconnect
+        remote_blocked  => 0,               # fatal seen or browse_ls threw; no auto-retry (Refresh clears)
         active          => 0,               # a transfer request is running
         queued          => 0,               # requests waiting in the FIFO
         active_dir      => undef,
@@ -545,6 +545,8 @@ sub open_for {
         warnings_count  => 0,
         errors_count    => 0,
         log             => [],
+        log_since_sync  => 0,               # lines logged since the last buffer re-sync (_log cap)
+        fatal_reason    => undef,           # concrete fatal text kept on the status bar (MINOR-7)
     }, $class;
 
     $self->_initGUI();
@@ -1042,8 +1044,12 @@ sub _apply_event {
     if ($type eq 'phase') {
         my $ph = $ev->{phase} // '';
         if ($ph eq 'init') {
+            # init/connecting start a new session: the fatal_reason status
+            # guard (MINOR-7) must not survive into it.
+            $self->{fatal_reason} = undef;
             $self->_set_status(_t('Not connected'));
         } elsif ($ph eq 'connecting') {
+            $self->{fatal_reason} = undef;
             # reftype: $m is a blessed PACFileTransfer (ref() gives the class).
             my $host = ((reftype($m) // '') eq 'HASH' && ref $m->{auth} eq 'HASH')
                 ? ($m->{auth}{host} // '') : '';
@@ -1060,7 +1066,10 @@ sub _apply_event {
                 $self->_set_status(_t('Ready'));
             }
         } elsif ($ph eq 'failed') {
-            $self->_set_status(_t('Failed'));
+            # _fatal emits this right after the fatal event: when that branch
+            # already put the concrete reason on the status bar (MINOR-7),
+            # the generic word must not overwrite it.
+            $self->_set_status(_t('Failed')) unless defined $self->{fatal_reason};
         } elsif ($ph eq 'cancelled') {
             $self->_set_status(_t('Cancelled'));
         }
@@ -1130,7 +1139,8 @@ sub _apply_event {
             if grep { $_ eq $code } @PLAN_ERROR_CODES;
         # Same phase-before-event order as request_done: reset the status when
         # the queue is drained.  A fatal code overwrites this within the same
-        # batch (the 'failed' phase follows the fatal event -> 'Failed').
+        # batch (the fatal event puts its concrete reason on the status bar;
+        # the trailing 'failed' phase keeps it - MINOR-7).
         $self->_set_status(_t('Ready')) if $self->{queued} <= 0;
 
     } elsif ($type eq 'warning') {
@@ -1172,6 +1182,12 @@ sub _apply_event {
         $self->{remote_inflight} = 0;
         my $line = event_text($ev->{code} // '', $ev->{args});
         $self->_log($line);
+        # The status bar carries the concrete reason too (F4 ui review
+        # MINOR-7): the modal window is transient and the log pane is
+        # collapsed by default.  fatal_reason guards the generic 'Failed'
+        # phase event that _fatal emits right afterwards.
+        $self->{fatal_reason} = $line;
+        $self->_set_status($line);
         # One error window for the whole batch; hostkey_changed's text already
         # states that known_hosts was NOT modified (owner decision Q2).
         push @$dialogs, { msg => $line, class => 'w-error' };
@@ -1268,7 +1284,16 @@ sub _maybe_browse {
     if (!$rc) {
         # Rejections (browse_busy, bad path, shutdown) arrive as events and
         # are handled there; a thrown exception must not kill the tick.
-        $self->_log(sprintf(_t('ERROR: %s'), $@)) if $@;
+        if ($@) {
+            $self->_log(sprintf(_t('ERROR: %s'), $@));
+            # A throw is not a coded rejection: with the target still set the
+            # next tick would re-issue the same call and add another ERROR
+            # line every tick (F4 ui review MINOR-9).  Drop the pending
+            # target and stop AUTO retries; Refresh clears the block and
+            # re-issues the listing.
+            $self->{remote_desired} = undef;
+            $self->{remote_blocked} = 1;
+        }
         return;
     }
     $self->{remote_inflight} = 1;
@@ -1430,9 +1455,12 @@ sub _local_refresh {
         $self->{gui}{lbl_local_path}->set_text($path);
         $self->{gui}{lbl_local_path}->set_tooltip_text($path);
     } else {
-        $self->_set_local_error(
-            sprintf(_t('Could not read the local directory %s: %s'),
-                $path // '', _local_error_reason($r->{error} // '')));
+        my $msg = sprintf(_t('Could not read the local directory %s: %s'),
+            $path // '', _local_error_reason($r->{error} // ''));
+        $self->_set_local_error($msg);
+        # The label ellipsizes, so the full reason also rides the log -
+        # parity with the remote ls_failed path (F4 ui review MINOR-2).
+        $self->_log($msg);
     }
     $self->_update_controls();
 }
@@ -1450,9 +1478,10 @@ sub _local_goto {
         $self->{gui}{lbl_local_path}->set_text($self->{local_cwd});
         $self->{gui}{lbl_local_path}->set_tooltip_text($self->{local_cwd});
     } else {
-        $self->_set_local_error(
-            sprintf(_t('Could not read the local directory %s: %s'),
-                $p, _local_error_reason($r->{error} // '')));
+        my $msg = sprintf(_t('Could not read the local directory %s: %s'),
+            $p, _local_error_reason($r->{error} // ''));
+        $self->_set_local_error($msg);
+        $self->_log($msg);    # full reason, parity with _local_refresh (MINOR-2)
     }
     $self->_update_controls();
 }
@@ -1564,23 +1593,43 @@ sub _update_controls {
 # ---------------------------------------------------------------------------
 
 # Append a line to the in-memory log (trimmed to ~2000 entries) and to the
-# window's TextView.  Never contains secrets (plan design rules).
+# window's TextView.  Never contains secrets (plan design rules).  The
+# visible buffer is capped together with the journal: once past the trim
+# threshold it is rebuilt from the trimmed journal via set_text, at most
+# once per ~200 further lines.  get_iter_at_line is deliberately NOT used -
+# the Gtk3 binding takes different arguments than the C API (F4 review).
 sub _log {
     my ($self, $line) = @_;
     return if $self->{destroyed};
     $line = '' unless defined $line;
     push @{ $self->{log} }, $line;
-    shift @{ $self->{log} } while @{ $self->{log} } > 2000;
+    my $trimmed = 0;
+    if (@{ $self->{log} } > 2000) {
+        shift @{ $self->{log} } while @{ $self->{log} } > 2000;
+        $trimmed = 1;
+    }
     my $buf = $self->{gui}{log_buffer};
-    if (ref $buf) {
-        $buf->insert($buf->get_end_iter(), $line . "\n");
+    return unless ref $buf;
+    $buf->insert($buf->get_end_iter(), $line . "\n");
+    $self->{log_since_sync} = ($self->{log_since_sync} // 0) + 1;
+    if ($trimmed && $self->{log_since_sync} >= 200) {
+        # Rebuild the whole buffer from the trimmed journal: exact, and rare
+        # enough (a re-sync needs ~200 further lines) to stay cheap.
+        $buf->set_text(join("\n", @{ $self->{log} }) . "\n");
+        $self->{log_since_sync} = 0;
     }
 }
 
 sub _set_status {
     my ($self, $text) = @_;
     return if $self->{destroyed};
-    $self->{gui}{lbl_status}->set_text(defined($text) ? $text : '');
+    $text = '' unless defined $text;
+    $self->{gui}{lbl_status}->set_text($text);
+    # The status label ellipsizes (ui review C19): long fatal reasons
+    # (hostkey_changed and friends) lose their tail on narrow windows, so
+    # the same text also rides the tooltip - the convention already used
+    # for lbl_connection and lbl_local_path.
+    $self->{gui}{lbl_status}->set_tooltip_text($text);
 }
 
 # Confirmation wrapper (A.5): paused is raised for the dialog's duration and

@@ -685,6 +685,16 @@ subtest '_maybe_browse: dedup, forced re-list and deferral' => sub {
     PACFileTransferUI::_maybe_browse($o);
     is($o->{remote_inflight}, 0, 'a thrown browse_ls error is contained');
     ok((grep { /^ERROR:/ } @{ $o->{log} }), 'the thrown error is logged');
+    # MINOR-9: the throw drops the pending target and blocks AUTO retries,
+    # so the next tick neither re-issues the call nor re-logs the error.
+    ok(!defined $o->{remote_desired}, 'a thrown browse_ls drops the pending target');
+    is($o->{remote_blocked}, 1, 'a thrown browse_ls blocks AUTO retries');
+    my ($calls_before, $log_before) =
+        (scalar @{ $o->{manager}{calls} }, scalar @{ $o->{log} });
+    PACFileTransferUI::_maybe_browse($o);
+    is(scalar @{ $o->{manager}{calls} }, $calls_before,
+        'the next tick does not re-issue the thrown call');
+    is(scalar @{ $o->{log} }, $log_before, 'the next tick does not re-log the throw');
 };
 
 subtest 'open_for: the blessed PACMain reaches the gate with the live cfg' => sub {
@@ -716,6 +726,128 @@ subtest 'prepare_auth: a KeePass mask without a KeePass object fails closed' => 
         PACFileTransferUI::prepare_auth(f4_cfg(pass => '<Pass|Entry>'), 'u1', undef, undef);
     ok(!$auth, 'a mask without a KeePass object fails closed');
     is($errors->[0]{code}, 'keepass_failed', 'keepass_failed via the no-kpxc branch');
+};
+
+subtest 'fatal: the concrete reason stays on the status bar (MINOR-7)' => sub {
+    # Stub window: the fatal branch and the phase branches touch only the
+    # recorded state, the log and lbl_status - no widget tree, no session.
+    # _fatal emits the 'failed' phase event right after the fatal one, so
+    # both are fed here in the production order.
+    my $status = FakeLabel->new();
+    my $o = bless {
+        gui             => { lbl_status => $status },
+        log             => [],
+        destroyed       => 0,
+        manager         => bless({ calls => [] }, 'FakeMgr'),
+        active          => 1,
+        queued          => 1,
+        job_mirror      => [ { local_root => '/l' } ],
+        remote_blocked  => 0,
+        remote_inflight => 1,
+    }, 'PACFileTransferUI';
+    my @dialogs;
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fatal', code => 'conn_lost', args => ['the pipe broke'] }, \@dialogs);
+    is($o->{remote_blocked}, 1, 'the fatal blocks AUTO retries');
+    is($o->{remote_inflight}, 0, 'the fatal clears the in-flight browse');
+    is($o->{fatal_reason}, 'Connection lost: the pipe broke',
+        'the concrete reason is remembered for the status bar');
+    is($status->{text}, 'Connection lost: the pipe broke',
+        'the status bar shows the concrete reason, not a stub');
+    is($status->{tooltip}, 'Connection lost: the pipe broke',
+        'the same text rides the status tooltip (ellipsized label, ui C19)');
+    is(scalar @dialogs, 1, 'the fatal collects one error dialog');
+    is($dialogs[0]{class}, 'w-error', 'the dialog is an error window');
+
+    # The trailing 'failed' phase must NOT overwrite the reason with 'Failed'.
+    PACFileTransferUI::_apply_event($o,
+        { type => 'phase', phase => 'failed' }, \@dialogs);
+    is($status->{text}, 'Connection lost: the pipe broke',
+        'the generic Failed does not overwrite the concrete reason');
+
+    # A new session (connecting) clears the guard: a later plain failure
+    # shows the generic word again.
+    PACFileTransferUI::_apply_event($o,
+        { type => 'phase', phase => 'connecting' }, \@dialogs);
+    PACFileTransferUI::_apply_event($o,
+        { type => 'phase', phase => 'failed' }, \@dialogs);
+    is($status->{text}, 'Failed', 'after a reconnect the generic Failed returns');
+};
+
+subtest 'local listing errors ride the log (MINOR-2)' => sub {
+    # The ellipsized error label alone would lose the reason (no tooltip,
+    # truncated tail): the full text must also reach the log - parity with
+    # the remote ls_failed path.  _update_controls needs the full panel, so
+    # it is stubbed for the duration of the block (local glob, same pattern
+    # as the open_for subtest above).
+    my $dir     = tempdir(CLEANUP => 1);
+    my $missing = File::Spec->catdir($dir, 'no_such_dir');
+    my $mk = sub {
+        my (%over) = @_;
+        return bless {
+            gui => {
+                lbl_local_path  => FakeLabel->new(),
+                lbl_local_error => FakeLabel->new(),
+            },
+            log       => [],
+            destroyed => 0,
+            local_cwd => $dir,
+            %over,
+        }, 'PACFileTransferUI';
+    };
+    {
+        local *PACFileTransferUI::_update_controls = sub { };
+        # _local_goto: a failed navigation keeps cwd and logs the full reason.
+        my $o = $mk->();
+        PACFileTransferUI::_local_goto($o, $missing);
+        is($o->{local_cwd}, $dir, 'a failed navigation keeps the current directory');
+        is(scalar @{ $o->{log} }, 1, 'the failed navigation logs exactly one line');
+        like($o->{log}[0],
+             qr/^Could not read the local directory \Q$missing\E: not found$/,
+             'the log line carries the full reason');
+        is($o->{gui}{lbl_local_error}{text}, $o->{log}[0],
+            'the label shows the same text the log keeps');
+        is($o->{gui}{lbl_local_error}{shown}, 1, 'the error label is shown');
+        # _local_refresh: same contract for the Refresh button path.
+        my $o2 = $mk->(local_cwd => $missing);
+        PACFileTransferUI::_local_refresh($o2);
+        is(scalar @{ $o2->{log} }, 1, 'a failed refresh logs exactly one line');
+        like($o2->{log}[0], qr/\Q$missing\E: not found$/,
+            'the refresh failure logs the full reason too');
+    }
+};
+
+subtest '_log: the TextView buffer is capped with the journal' => sub {
+    # FakeBuf records inserts and set_text rebuilds; the code only ever
+    # inserts at get_end_iter and rebuilds via set_text (get_iter_at_line is
+    # deliberately not used - the Gtk3 binding takes different arguments).
+    my $buf = FakeBuf->new();
+    my $o = bless {
+        gui            => { log_buffer => $buf },
+        log            => [],
+        destroyed      => 0,
+        log_since_sync => 0,
+    }, 'PACFileTransferUI';
+    # Re-syncs fire every 200th logged line once trimming starts, so the
+    # first one lands exactly on line 2001 (journal trimmed + sync >= 200).
+    PACFileTransferUI::_log($o, "a$_") for 1 .. 2001;
+    is(scalar @{ $o->{log} }, 2000, 'the journal is trimmed to 2000 entries');
+    is($buf->{syncs}, 1, 'the buffer was re-synced once (line 2001)');
+    is($buf->{lines}, 2000, 'the re-synced buffer matches the journal exactly');
+    like($buf->{text}, qr/\Aa2\n/,
+        'the re-sync starts at the second journal line (line 1 was trimmed)');
+    like($buf->{text}, qr/a2001\n\z/, 'the buffer ends with the newest line');
+    unlike($buf->{text}, qr/\Aa1\n/, 'the trimmed line 1 is gone');
+    # 199 further lines stay below the threshold.
+    PACFileTransferUI::_log($o, "b$_") for 1 .. 199;
+    is($buf->{syncs}, 1, '199 further lines do not trigger a re-sync');
+    is($buf->{lines}, 2199, 'the buffer grew by the 199 inserted lines');
+    # The 200th one re-syncs to exactly the trimmed journal.
+    PACFileTransferUI::_log($o, 'b200');
+    is($buf->{syncs}, 2, 'the 200th further line triggers the re-sync');
+    is($buf->{lines}, 2000, 'the re-synced buffer matches the journal exactly');
+    like($buf->{text}, qr/\Aa202\n/, 'the second window starts at journal line 202');
+    like($buf->{text}, qr/b200\n\z/, 'and ends with the newest line');
 };
 
 done_testing();
@@ -764,4 +896,39 @@ sub browse_ls {
     push @{ $self->{calls} }, $path;
     die "stub browse_ls failure\n" if $self->{die};
     return $self->{rc} // 1;
+}
+
+# ---------------------------------------------------------------------------
+# Minimal label stand-in for the _apply_event/_local_goto stub windows:
+# records the last set_text and the shown/hidden state.
+# ---------------------------------------------------------------------------
+package FakeLabel;
+
+sub new { my ($class) = @_; return bless { text => '', shown => 0 }, $class; }
+sub set_text         { $_[0]{text}  = $_[1]; }
+sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }
+sub show             { $_[0]{shown} = 1; }
+sub hide             { $_[0]{shown} = 0; }
+
+# ---------------------------------------------------------------------------
+# Minimal GtkTextBuffer stand-in for the _log cap test: records the appended
+# text and every set_text rebuild.  insert() only accepts the end iter, the
+# way _log uses it.
+# ---------------------------------------------------------------------------
+package FakeBuf;
+
+sub new { my ($class) = @_; return bless { text => '', lines => 0, syncs => 0 }, $class; }
+sub get_end_iter { return 'END'; }
+sub insert {
+    my ($self, $iter, $text) = @_;
+    die "insert away from the end iter\n" unless $iter eq 'END';
+    my $n = () = $text =~ /\n/g;
+    $self->{lines} += $n;
+    $self->{text} .= $text;
+}
+sub set_text {
+    my ($self, $text) = @_;
+    $self->{syncs}++;
+    $self->{text}  = $text;
+    $self->{lines} = () = $text =~ /\n/g;
 }
