@@ -5,7 +5,9 @@
 #     -init), the B9 dialog rules (no own ->run(), no Gtk3::MessageDialog, no
 #     events_pending busy loops), the Glib::Timeout pump, all 12 manager
 #     event branches, the event_text mapper (literal msgids + placeholder
-#     arity), secret safety, the prepare_auth chain and the remote browser;
+#     arity), secret safety, the prepare_auth chain, the remote browser and
+#     the C21 keyboard access (mnemonic action row, Escape/F5 accelerators,
+#     tab-chain exclusions);
 #   - PACMain: ONE 'Transfer files...' tree menu item gated by
 #     PACFileTransfer::evaluate_gate (lazy require of the UI module inside
 #     code) and the _quitProgram shutdown_all hook after the terminal loop;
@@ -264,7 +266,71 @@ ok(defined $upd, '_update_controls body extracted');
 like($upd, qr/\{btn_download\}/, '_update_controls drives btn_download');
 like($upd, qr/Download the selected remote item\(s\) to the current local directory/,
     '_update_controls keeps the single folder+file tooltip (C11)');
-like($ui, qr/my \$chk = Gtk3::CheckButton->new_with_label\(_t\('Overwrite existing files'\)\);\s*\n\s*\$chk->set_active\(0\);/,
+like($ui, qr/my \$chk = Gtk3::CheckButton->new_with_mnemonic\(\s*_t\('_Overwrite existing files'\)\);\s*\n\s*\$chk->set_active\(0\);/,
     'the overwrite checkbox starts unchecked (destinations skipped by default)');
+
+# --- 12. C21 keyboard access (MINOR-3) ------------------------------------------
+# Mnemonic action row: the renamed labels and the reused '_Cancel' are built
+# with new_with_mnemonic so the '_' in the translated label becomes a real
+# underline; Close stays plain (en 'C' would collide with '_Cancel' on this
+# page - Escape is the keyboard path to close).
+like($ui, qr/my \$btn_upload = Gtk3::Button->new_with_mnemonic\(''\);/,
+    'the Upload button is built mnemonicized');
+like($ui, qr/\$btn_upload->set_label\(_t\('_Upload'\)\);/,
+    'the Upload label carries the mnemonic msgid');
+like($ui, qr/my \$btn_download = Gtk3::Button->new_with_mnemonic\(''\);/,
+    'the Download button is built mnemonicized');
+like($ui, qr/\$btn_download->set_label\(_t\('_Download'\)\);/,
+    'the Download label carries the mnemonic msgid');
+like($ui, qr/\$btn_cancel->set_label\(_t\('_Cancel'\)\);/,
+    'Cancel reuses the catalog _Cancel msgid');
+like($ui, qr/my \$btn_close = Gtk3::Button->new\(\);/,
+    'Close stays a plain button (no mnemonic - en C collision)');
+unlike($ui, qr/_t\('_Close'\)/, 'the module never asks for a _Close msgid');
+# Count code only: the explanatory comment above the action row also
+# mentions new_with_mnemonic in prose.
+(my $ui_code = $ui) =~ s/^\s*#.*$//mg;
+my $n_mnem = () = $ui_code =~ /->new_with_mnemonic\(/g;
+is($n_mnem, 4,
+    'exactly four controls are mnemonicized (upload/download/overwrite/cancel)');
+# Window accelerators: the handler delegates to the named _on_key_press so
+# the headless logic tests can drive it; Escape rides _on_close (the busy
+# confirmation still applies), F5 rides both panel refreshes.
+like($ui, qr/signal_connect\('key-press-event' => sub \{/,
+    'the window listens for key presses');
+like($ui, qr/return \$self->_on_key_press\(\$ev\);/,
+    'the signal handler delegates to _on_key_press');
+my $kp = extract_sub($ui, '_on_key_press');
+ok(defined $kp, '_on_key_press body extracted');
+like($kp, qr/my \$kv = \$ev->keyval;/, '_on_key_press reads the keyval');
+like($kp, qr/\$kv == 65307/, 'Escape uses GDK_KEY_Escape (65307)');
+like($kp, qr/\$self->_on_close;/, 'Escape routes through _on_close');
+like($kp, qr/\$kv == 65474/, 'F5 uses GDK_KEY_F5 (65474)');
+like($kp, qr/return 0 if \$self->\{closing\} \|\| \$self->\{destroyed\};/,
+    'F5 is inert while closing/destroyed');
+like($kp, qr/\$self->_local_refresh\(\);\s*\n\s*\$self->_remote_refresh\(\);/,
+    'F5 refreshes the local panel then the remote one');
+# The forced re-list is ONE helper shared by the Refresh button and F5.
+my $rr = extract_sub($ui, '_remote_refresh');
+ok(defined $rr, '_remote_refresh body extracted');
+like($rr, qr/return if \$self->\{remote_inflight\};/,
+    'an inflight listing is not re-issued');
+like($rr, qr/\$self->\{remote_blocked\} = 0;/, 'the fatal block is cleared');
+like($rr, qr/\$self->\{remote_desired\} = \$self->\{remote_path\} \/\/ '\/';/,
+    'the current directory is the re-list target');
+like($rr, qr/\$self->_maybe_browse\(1\);/, 'the re-list is forced');
+like($ui, qr/\$g->\{btn_remote_refresh\}->signal_connect\('clicked' => sub \{\s*\n\s*\$self->_remote_refresh\(\);/,
+    'the Refresh button drives the same helper');
+# Non-interactive elements stay out of the tab chain (MINOR-3): the
+# connection label, both path labels (one _build_panel guard) and the
+# read-only log view.
+like($ui, qr/\$lbl_conn->set_can_focus\(0\);/,
+    'the connection label is not focusable');
+like($ui, qr/\$lbl_path->set_can_focus\(0\);/,
+    'the path labels are not focusable');
+like($ui, qr/\$log_view->set_can_focus\(0\);/,
+    'the read-only log is not focusable');
+my $n_nofocus = () = $ui_code =~ /set_can_focus\(0\)/g;
+is($n_nofocus, 3, 'exactly three widgets leave the tab chain');
 
 done_testing();

@@ -1256,6 +1256,97 @@ subtest 'shutdown_all wins the race: the deferred teardown no-ops (MINOR-6)' => 
         'the racing callback does NOT shut the manager down a second time');
 };
 
+subtest 'C21 accelerators: _on_key_press routes Escape and F5' => sub {
+    # The window's key-press-event handler delegates to the named
+    # _on_key_press; Escape rides _on_close (so the busy-window
+    # confirmation still applies), F5 rides both panel refreshes and is
+    # inert once the teardown owns the exit.
+    my @calls;
+    local *PACFileTransferUI::_on_close       = sub { push @calls, 'close'; 1 };
+    local *PACFileTransferUI::_local_refresh  = sub { push @calls, 'local' };
+    local *PACFileTransferUI::_remote_refresh = sub { push @calls, 'remote' };
+    my $mk_ev = sub { return bless { kv => $_[0] }, 'FakeKey'; };
+    my $o = bless { closing => 0, destroyed => 0 }, 'PACFileTransferUI';
+
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+        'Escape is consumed');
+    is_deeply(\@calls, ['close'], 'Escape routes through _on_close');
+
+    @calls = ();
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65474)), 1,
+        'F5 is consumed');
+    is_deeply(\@calls, ['local', 'remote'],
+        'F5 refreshes the local panel then forces the remote re-list');
+
+    @calls = ();
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(97)), 0,
+        'an unrelated key propagates');
+    is_deeply(\@calls, [], 'an unrelated key does nothing');
+
+    # A closing/destroyed window ignores F5 (the teardown owns the exit).
+    @calls = ();
+    $o->{closing} = 1;
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65474)), 0,
+        'F5 is inert while closing');
+    is_deeply(\@calls, [], 'a closing window refreshes nothing');
+    $o->{closing} = 0;
+    $o->{destroyed} = 1;
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65474)), 0,
+        'F5 is inert while destroyed');
+    $o->{destroyed} = 0;
+
+    # Escape stays consumed even mid-close: the real _on_close stops on
+    # the closing flag, the accelerator itself never blocks the event.
+    @calls = ();
+    is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+        'Escape is consumed again');
+    is_deeply(\@calls, ['close'], 'the second Escape still rides _on_close');
+};
+
+subtest 'C21 _remote_refresh: the shared forced re-list helper' => sub {
+    # The Refresh button and F5 share this helper; it mirrors the old
+    # inline handler exactly: skip while inflight, clear the fatal block,
+    # re-issue the CURRENT directory forcibly (the recovery path after a
+    # fatal, plan 2 p.9/p.15).
+    my @browse;
+    local *PACFileTransferUI::_maybe_browse = sub {
+        my ($self, $forced) = @_;
+        push @browse, $forced;
+    };
+    my $mk = sub {
+        my (%over) = @_;
+        return bless {
+            remote_inflight => 0,
+            remote_blocked  => 0,
+            remote_path     => undef,
+            remote_desired  => undef,
+            ui_dirty        => 0,
+            %over,
+        }, 'PACFileTransferUI';
+    };
+
+    my $o = $mk->();
+    PACFileTransferUI::_remote_refresh($o);
+    is($o->{remote_blocked}, 0, 'the fatal block is cleared');
+    is($o->{remote_desired}, '/', 'an unset path falls back to /');
+    is($o->{ui_dirty}, 1, 'the refresh marks the controls dirty');
+    is_deeply(\@browse, [1], 'the re-list is forced');
+
+    @browse = ();
+    my $o2 = $mk->(remote_inflight => 1, remote_path => '/data',
+                   remote_desired => '/data');
+    PACFileTransferUI::_remote_refresh($o2);
+    is_deeply(\@browse, [], 'an inflight listing is not re-issued');
+    is($o2->{ui_dirty}, 0, 'the inflight guard leaves the state untouched');
+
+    @browse = ();
+    my $o3 = $mk->(remote_blocked => 1, remote_path => '/data/sub');
+    PACFileTransferUI::_remote_refresh($o3);
+    is($o3->{remote_blocked}, 0, 'the block clears on a manual refresh');
+    is($o3->{remote_desired}, '/data/sub',
+        'the CURRENT directory is re-issued (recovery after a fatal)');
+};
+
 done_testing();
 
 # ---------------------------------------------------------------------------
@@ -1356,3 +1447,11 @@ package FakeCtl;
 sub new { my ($class) = @_; return bless { sensitive => -1, tooltip => '' }, $class; }
 sub set_sensitive    { $_[0]{sensitive} = $_[1]; }
 sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }
+
+# ---------------------------------------------------------------------------
+# Minimal key-press event stand-in for the _on_key_press tests: only the
+# keyval matters (the handler never touches the event otherwise).
+# ---------------------------------------------------------------------------
+package FakeKey;
+
+sub keyval { return $_[0]{kv} }

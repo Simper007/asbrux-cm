@@ -462,7 +462,7 @@ msgstr "L'esportazione è stata annullata."
 msgid "%s (v.%s) Choose file to Export configuration as '%s'"
 msgstr "%s (v.%s) Scegli il file per esportare la configurazione come '%s'"
 
-#: lib/PACConfig.pm:785 lib/PACFileTransferUI.pm:713 lib/PACImportWizard.pm:134
+#: lib/PACConfig.pm:785 lib/PACImportWizard.pm:134
 #: lib/PACImportWizard.pm:395 lib/PACKeePass.pm:415 lib/PACMain.pm:6260
 #: lib/PACMain.pm:6389 lib/PACMain.pm:6524 lib/PACPCC.pm:761 lib/PACPCC.pm:814
 #: lib/PACScreenshots.pm:313 lib/PACScripts.pm:1127 lib/PACTerminal.pm:3970
@@ -1073,25 +1073,25 @@ msgstr "Locale"
 msgid "Remote"
 msgstr "Remoto"
 
-#: lib/PACFileTransferUI.pm:688
-msgid "Upload"
-msgstr "Carica"
+#: lib/PACFileTransferUI.pm:742
+msgid "_Upload"
+msgstr "_Carica"
 
 #: lib/PACFileTransferUI.pm:690
 msgid "Upload the selected local items to the current remote directory"
 msgstr "Carica gli elementi locali selezionati nella cartella remota corrente"
 
-#: lib/PACFileTransferUI.pm:697
-msgid "Download"
-msgstr "Scarica"
+#: lib/PACFileTransferUI.pm:751
+msgid "_Download"
+msgstr "_Scarica"
 
 #: lib/PACFileTransferUI.pm:712 lib/PACFileTransferUI.pm:1513
 msgid "Download the selected remote item(s) to the current local directory"
 msgstr "Scarica gli elementi remoti selezionati nella cartella locale corrente"
 
-#: lib/PACFileTransferUI.pm:703
-msgid "Overwrite existing files"
-msgstr "Sovrascrivi i file esistenti"
+#: lib/PACFileTransferUI.pm:758
+msgid "_Overwrite existing files"
+msgstr "S_ovrascrivi i file esistenti"
 
 #: lib/PACFileTransferUI.pm:706
 msgid "When unchecked, files that already exist on the destination are skipped"
@@ -4782,7 +4782,7 @@ msgstr "Esecuzione:"
 msgid "_Ok"
 msgstr "_OK"
 
-#: lib/PACTerminal.pm:4210 lib/PACImportWizard.pm:206
+#: lib/PACFileTransferUI.pm:771 lib/PACImportWizard.pm:206 lib/PACTerminal.pm:4210
 msgid "_Cancel"
 msgstr "_Annulla"
 

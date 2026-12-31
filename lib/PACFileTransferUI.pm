@@ -682,6 +682,9 @@ sub _initGUI {
     $lbl_conn->set_xalign(0);
     $lbl_conn->set_ellipsize('end');
     $lbl_conn->set_selectable(1);
+    # MINOR-3 (C21): selectable for the mouse, but out of the tab chain -
+    # focus should cycle through the interactive controls only.
+    $lbl_conn->set_can_focus(0);
     $root->pack_start($lbl_conn, 0, 0, 0);
     $g->{lbl_connection} = $lbl_conn;
 
@@ -724,36 +727,51 @@ sub _initGUI {
     $actions->set_spacing(8);
     $root->pack_start($actions, 0, 0, 0);
 
-    my $btn_upload = Gtk3::Button->new();
+    # MINOR-3 (C21): mnemonics.  new_with_mnemonic('') gives the button a
+    # use_underline label child, so the set_label() below re-parses the '_'
+    # of the translated label (the wizard's btn_choose pattern, probe
+    # 2026-12-31).  The per-page mnemonic letters stay unique in all three
+    # locales - a duplicate would be a focus-only dead key (C12.1b lesson):
+    # en U/D/O/C, ru З/С/П/О, it C/S/o/A.  Close deliberately has NO
+    # mnemonic: en '_Cancel'/'_Close' would share 'C' on this page, and
+    # Escape is the keyboard path to close (key-press-event in
+    # _setupCallbacks).
+    my $btn_upload = Gtk3::Button->new_with_mnemonic('');
     $btn_upload->set_image(PACIcons::icon_image('go-up', 'gtk-go-up'));
     $btn_upload->set_always_show_image(1);
-    $btn_upload->set_label(_t('Upload'));
+    $btn_upload->set_label(_t('_Upload'));
     $btn_upload->set_tooltip_text(
         _t('Upload the selected local items to the current remote directory'));
     $actions->pack_start($btn_upload, 0, 0, 0);
     $g->{btn_upload} = $btn_upload;
 
-    my $btn_download = Gtk3::Button->new();
+    my $btn_download = Gtk3::Button->new_with_mnemonic('');
     $btn_download->set_image(PACIcons::icon_image('go-down', 'gtk-go-down'));
     $btn_download->set_always_show_image(1);
-    $btn_download->set_label(_t('Download'));
+    $btn_download->set_label(_t('_Download'));
     $btn_download->set_tooltip_text(
         _t('Download the selected remote item(s) to the current local directory'));
     $actions->pack_start($btn_download, 0, 0, 0);
     $g->{btn_download} = $btn_download;
 
-    my $chk = Gtk3::CheckButton->new_with_label(_t('Overwrite existing files'));
+    my $chk = Gtk3::CheckButton->new_with_mnemonic(
+        _t('_Overwrite existing files'));
     $chk->set_active(0);    # OQ-1: existing destinations are SKIPPED by default
     $chk->set_tooltip_text(
         _t('When unchecked, files that already exist on the destination are skipped'));
     $actions->pack_start($chk, 0, 0, 0);
     $g->{chk_overwrite} = $chk;
 
-    my $btn_cancel = Gtk3::Button->new();
+    # '_Cancel' is reused from the terminal/import-wizard catalogs (ru
+    # «_Отмена», it «_Annulla»); its '_' already marks the unique page
+    # letter in every locale.
+    my $btn_cancel = Gtk3::Button->new_with_mnemonic('');
     $btn_cancel->set_image(PACIcons::icon_image('cancel', 'gtk-cancel'));
     $btn_cancel->set_always_show_image(1);
-    $btn_cancel->set_label(_t('Cancel'));
+    $btn_cancel->set_label(_t('_Cancel'));
 
+    # No mnemonic on Close (en 'C' would collide with Cancel - see above);
+    # the Escape accelerator covers the keyboard path.
     my $btn_close = Gtk3::Button->new();
     $btn_close->set_image(PACIcons::icon_image('close', 'window-close'));
     $btn_close->set_always_show_image(1);
@@ -791,6 +809,9 @@ sub _initGUI {
     $log_view->set_cursor_visible(0);
     $log_view->set_wrap_mode('word_char');
     $log_view->set_monospace(1);
+    # MINOR-3 (C21): read-only log - informational, so it stays out of the
+    # tab chain (the expander itself remains focusable to toggle it).
+    $log_view->set_can_focus(0);
     $log_sw->add($log_view);
     $exp->add($log_sw);
     $root->pack_start($exp, 0, 0, 0);
@@ -840,6 +861,9 @@ sub _build_panel {
     $lbl_path->set_xalign(0);
     $lbl_path->set_ellipsize('end');
     $lbl_path->set_selectable(1);
+    # MINOR-3 (C21): selectable for the mouse, but out of the tab chain
+    # (both panels come through here, so one guard covers local+remote).
+    $lbl_path->set_can_focus(0);
     $bar->pack_start($lbl_path, 1, 1, 0);
 
     $box->pack_start($bar, 0, 0, 0);
@@ -919,6 +943,12 @@ sub _setupCallbacks {
 
     $g->{window}->signal_connect('delete-event' => sub { $self->_on_close; 1 });
     $g->{window}->signal_connect('destroy'     => sub { $self->_on_destroy });
+    # MINOR-3 (C21): window-level accelerators.  The body lives in
+    # _on_key_press so the headless logic tests can drive it directly.
+    $g->{window}->signal_connect('key-press-event' => sub {
+        my ($w, $ev) = @_;
+        return $self->_on_key_press($ev);
+    });
 
     $g->{btn_local_up}->signal_connect('clicked'    => sub {
         $self->_local_goto(remote_parent($self->{local_cwd}));
@@ -961,13 +991,7 @@ sub _setupCallbacks {
         1;
     });
     $g->{btn_remote_refresh}->signal_connect('clicked' => sub {
-        return 1 if $self->{remote_inflight};
-        $self->{remote_blocked} = 0;
-        $self->{remote_desired} = $self->{remote_path} // '/';
-        $self->{ui_dirty} = 1;
-        # Forced: re-list the current directory even though desired == path -
-        # this is the manual recovery path after a fatal (plan 2 p.9/p.15).
-        $self->_maybe_browse(1);
+        $self->_remote_refresh();
         1;
     });
     $g->{tree_remote}->signal_connect('row-activated' => sub {
@@ -1338,6 +1362,20 @@ sub _maybe_browse {
     $self->{ui_dirty} = 1;
 }
 
+# Forced remote re-listing - shared by the Refresh button and the F5
+# accelerator (MINOR-3/C21).  Guarded exactly like the old inline handler:
+# skip while a listing is in flight, clear a fatal block, and re-issue the
+# CURRENT directory even though desired == path - that forced re-list is the
+# manual recovery path after a fatal (plan 2 p.9/p.15).
+sub _remote_refresh {
+    my ($self) = @_;
+    return if $self->{remote_inflight};
+    $self->{remote_blocked} = 0;
+    $self->{remote_desired} = $self->{remote_path} // '/';
+    $self->{ui_dirty} = 1;
+    $self->_maybe_browse(1);
+}
+
 # Show at most ONE window per tick (plan 1.1.5): a fatal event's text wins,
 # otherwise the planned-refusal list is joined into one info window.  The
 # paused flag shields the tick loop while the modal runs (A.5): _tick returns
@@ -1704,6 +1742,29 @@ sub _show_confirm {
     if ($@) { $self->_log(sprintf(_t('ERROR: %s'), $@)); $yes = 0; }
     $self->{paused} = $saved;
     return $yes;
+}
+
+# MINOR-3 (C21): window key-press accelerators.  Escape routes through
+# _on_close - the same path as the Close button / WM delete, so an
+# in-progress confirmation still applies and the closing guard keeps it
+# idempotent; F5 refreshes BOTH panels (local re-list + forced remote
+# re-list).  Numeric keyvals match the house style (PACConfig.pm:604):
+# GDK_KEY_Escape=65307, GDK_KEY_F5=65474 (probe 2026-12-31).  Returns 1
+# when the key was consumed, 0 to let it propagate.
+sub _on_key_press {
+    my ($self, $ev) = @_;
+    my $kv = $ev->keyval;
+    if ($kv == 65307) {              # Escape
+        $self->_on_close;
+        return 1;
+    }
+    if ($kv == 65474) {              # F5
+        return 0 if $self->{closing} || $self->{destroyed};
+        $self->_local_refresh();
+        $self->_remote_refresh();
+        return 1;
+    }
+    return 0;
 }
 
 # Close button / delete-event handler (plan 1.1.8).  ALWAYS returns 1: only

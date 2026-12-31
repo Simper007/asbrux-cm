@@ -218,17 +218,21 @@ my $DIR = qr/%(?!%)[-+#0]*[0-9]*(?:\.[0-9]+)?[a-zA-Z]/;
 # Phrase checks per msgid (a representative subset per language: the
 # generic guards above cover every msgid).  They pin the window
 # terminology the panel headings, the buttons and the transfer log
-# rely on.
+# rely on.  The C21 button phrases pin the '_' too: the underscore IS
+# the mnemonic marker and its position is part of the contract (the it
+# '_Overwrite' translation keeps it off the leading 'S', which
+# '_Scarica' owns on that page - a duplicate would be a dead key).
 my %lang_checks = (
     'po/ru.po' => {
         'Name'             => ['Имя'],
         'Size'             => ['Размер'],
         'Local'            => ['Локально'],
         'Remote'           => ['Удалённо'],
-        'Upload'           => ['Загрузить'],
-        'Download'         => ['Скачать'],
+        '_Upload'          => ['_Загрузить'],
+        '_Download'        => ['_Скачать'],
         'Transfer files...' => ['Передача файлов'],
-        'Overwrite existing files' => ['Перезаписывать'],
+        '_Overwrite existing files' => ['_Перезаписывать'],
+        '_Cancel'          => ['_Отмена'],
         'Could not read the password from KeePassXC'
                                 => ['KeePassXC'],
         'The host key has changed (%s) - connection refused. '
@@ -240,10 +244,11 @@ my %lang_checks = (
         'Size'             => ['Dimensione'],
         'Local'            => ['Locale'],
         'Remote'           => ['Remoto'],
-        'Upload'           => ['Carica'],
-        'Download'         => ['Scarica'],
+        '_Upload'          => ['_Carica'],
+        '_Download'        => ['_Scarica'],
         'Transfer files...' => ['Trasferimento file'],
-        'Overwrite existing files' => ['Sovrascrivi'],
+        '_Overwrite existing files' => ['S_ovrascrivi'],
+        '_Cancel'          => ['_Annulla'],
         'Could not read the password from KeePassXC'
                                 => ['KeePassXC'],
         'The host key has changed (%s) - connection refused. '
