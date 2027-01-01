@@ -904,6 +904,61 @@ subtest 'local listing errors ride the log (MINOR-2)' => sub {
     }
 };
 
+subtest 'request_start: explicit-file downloads log one line per file' => sub {
+    # Owner 1.1.2027: the started line must name the concrete file(s) of an
+    # explicit-file download, not just the base -> target dirs (that looked
+    # like a folder download).  The manager event carries the requested
+    # names; directory downloads and uploads keep their single line.
+    my $mk = sub {
+        my (%over) = @_;
+        return bless {
+            gui        => { progress => FakeProgress->new() },
+            log        => [],
+            destroyed  => 0,
+            manager    => bless({ calls => [] }, 'FakeMgr'),
+            active     => 0,
+            queued     => 1,
+            job_mirror => [ { remote_base => '/r', local_target => '/t' } ],
+            %over,
+        }, 'PACFileTransferUI';
+    };
+    my $o = $mk->();
+    PACFileTransferUI::_apply_event($o,
+        { type => 'request_start', direction => 'download',
+          remote_base => '/r', files => [ 'a.txt', 'b.txt' ] }, []);
+    is_deeply($o->{log},
+        [ 'Download started: /r/a.txt -> /t/a.txt',
+          'Download started: /r/b.txt -> /t/b.txt' ],
+        'one started line per requested file, flat local path');
+    is($o->{active}, 1, 'the request is marked active');
+    is($o->{queued}, 0, 'the queued counter is decremented');
+    is_deeply($o->{job_mirror}, [], 'the job mirror is shifted');
+
+    # Directory download: no files payload -> the single base -> target line.
+    my $o2 = $mk->();
+    PACFileTransferUI::_apply_event($o2,
+        { type => 'request_start', direction => 'download',
+          remote_base => '/r' }, []);
+    is_deeply($o2->{log}, [ 'Download started: /r -> /t' ],
+        'a directory download keeps the single line');
+
+    # Upload: unchanged (local root -> remote base).
+    my $o3 = bless {
+        gui        => { progress => FakeProgress->new() },
+        log        => [],
+        destroyed  => 0,
+        manager    => bless({ calls => [] }, 'FakeMgr'),
+        active     => 0,
+        queued     => 1,
+        job_mirror => [ { local_root => '/l' } ],
+    }, 'PACFileTransferUI';
+    PACFileTransferUI::_apply_event($o3,
+        { type => 'request_start', direction => 'upload',
+          remote_base => '/r' }, []);
+    is_deeply($o3->{log}, [ 'Upload started: /l -> /r' ],
+        'the upload line is unchanged');
+};
+
 subtest '_log: the TextView buffer is capped with the journal' => sub {
     # FakeBuf records inserts and set_text rebuilds; the code only ever
     # inserts at get_end_iter and rebuilds via set_text (get_iter_at_line is

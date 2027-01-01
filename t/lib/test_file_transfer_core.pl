@@ -1825,6 +1825,10 @@ subtest 'manager: download end-to-end' => sub {
     is(slurp("$dl_target/dl/x.txt"), 'XXX', 'x.txt content');
     is(slurp("$dl_target/dl/sub/y.txt"), 'YYYY', 'y.txt content');
     my @ev = @{ $mgr->drain_events };
+    my ($rs) = grep { $_->{type} eq 'request_start' } @ev;
+    ok($rs, 'request_start emitted');
+    ok(!exists $rs->{files},
+        'no files payload in directory mode (the UI keeps its single line)');
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     is($done->{n} + 0, 2, 'two gets counted');
     is($done->{m} + 0, 2, 'm=2');
@@ -1863,6 +1867,10 @@ subtest 'manager: explicit-files download lands FLAT in the target' => sub {
     is(slurp("$dl_target/b.txt"), 'BBB', 'b.txt content');
     ok(!-d "$dl_target/files", 'no <target>/<basename>/ subfolder created');
     my @ev = @{ $mgr->drain_events };
+    my ($rs) = grep { $_->{type} eq 'request_start' } @ev;
+    ok($rs, 'request_start emitted');
+    is_deeply($rs->{files}, [ 'a.txt', 'b.txt' ],
+        'request_start carries the requested files payload (owner 1.1.2027)');
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     is($done->{n} + 0, 2, 'two gets counted');
     is($done->{failed} + 0, 0, 'no failures');

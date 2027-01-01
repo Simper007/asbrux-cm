@@ -1130,10 +1130,11 @@ sub _apply_event {
         $self->{active} = 1;
         $self->{active_dir}  = $ev->{remote_base};
         $self->{active_base} = $ev->{remote_base};
-        # The event carries only direction + remote_base; the request's local
-        # path is remembered in job_mirror when the UI enqueues it (the mirror
-        # follows the core FIFO exactly: one push per accepted enqueue, one
-        # shift per request_start, cleared on cancel/drop/fatal).
+        # The event carries direction + remote_base (+ files in explicit-file
+        # download mode); the request's local path is remembered in job_mirror
+        # when the UI enqueues it (the mirror follows the core FIFO exactly:
+        # one push per accepted enqueue, one shift per request_start, cleared
+        # on cancel/drop/fatal).
         my $job = shift @{ $self->{job_mirror} };
         $job = {} unless ref $job eq 'HASH';
         my $base = $ev->{remote_base} // '';
@@ -1141,8 +1142,22 @@ sub _apply_event {
             $self->_log(sprintf(_t('Upload started: %s -> %s'),
                 $job->{local_root} // '', $base));
         } else {
-            $self->_log(sprintf(_t('Download started: %s -> %s'),
-                $base, $job->{local_target} // ''));
+            # Explicit-file downloads (owner 1.1.2027): one started line per
+            # file, so the log names what is actually transferred (the event
+            # carries the requested names).  Directory downloads keep the
+            # single base -> target line.
+            my @files = ref $ev->{files} eq 'ARRAY'
+                ? grep { defined && length } @{ $ev->{files} } : ();
+            if (@files) {
+                my $target = $job->{local_target} // '';
+                for my $name (@files) {
+                    $self->_log(sprintf(_t('Download started: %s -> %s'),
+                        remote_child($base, $name), remote_child($target, $name)));
+                }
+            } else {
+                $self->_log(sprintf(_t('Download started: %s -> %s'),
+                    $base, $job->{local_target} // ''));
+            }
         }
         $self->{gui}{progress}->set_fraction(0);
         $self->{gui}{progress}->set_text(_t('Starting...'));

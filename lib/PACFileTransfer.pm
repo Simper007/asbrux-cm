@@ -1955,8 +1955,13 @@ sub _start_request {
     my $dir = $req->{direction};
 
     $self->_set_phase('transferring');
-    $self->_event(request_start =>
-        direction => $dir, remote_base => $req->{remote_base});
+    # Explicit-file downloads (TODO MAJOR-1/C10; owner 1.1.2027) carry the
+    # requested names so the UI can log one started line per file; dir mode
+    # and uploads emit no files payload.
+    my %start = (direction => $dir, remote_base => $req->{remote_base});
+    $start{files} = [ @{ $req->{files} } ]
+        if $dir eq 'download' && defined $req->{files};
+    $self->_event(request_start => %start);
 
     my %spec = (
         mode      => $dir,
