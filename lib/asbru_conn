@@ -2026,8 +2026,19 @@ if (($METHOD eq 'rdesktop' || $METHOD =~ /freerdp/) && $is_wayland) {
 # P1: probe the ORIGINAL command text too - on the cmd-file path
 # $do_connection_cmd is just sh "$CMD_FILE", so a placeholder that survived
 # substitution inside the written file would slip past a scan of it alone.
+# K4: the bare local tokens (<PASS> etc.) are scanned as well - _subst()
+# only replaces a token whose value is defined, so an unfinished connection
+# used to spawn with a literal <PASS>/<USER>/... in the command; and
+# <command prompt>, which only subst replaces on the known-UUID path - a
+# literal surviving into the preflight means the prompt value itself or a
+# later-substituted value (e.g. <GV:...>) still contains it.  The names
+# mirror @LOCAL_VARS in PACUtils.pm; test_asbru_conn_preflight_scan.pl
+# pins the alternative and cross-checks it against @LOCAL_VARS.
 my $preflight_probe = join("\n", $connection_cmd, $do_connection_cmd);
-if ($preflight_probe =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/ || $preflight_probe =~ /<<(?:proxy|jump)_(?:host|port|user|pass)>>/) {
+if ($preflight_probe =~ /<(?:GV|V|ASK|ENV|CMD|CTRL_|TEE|PIPE):/
+    || $preflight_probe =~ /<<(?:proxy|jump)_(?:host|port|user|pass)>>/
+    || $preflight_probe =~ /<(?:UUID|SOCKS5_PORT|TIMESTAMP|DATE_Y|DATE_M|DATE_D|TIME_H|TIME_M|TIME_S|NAME|TITLE|IP|PORT|USER|PASS)>/
+    || $preflight_probe =~ /<command prompt>/) {
     my $diag = $connection_cmd; $diag =~ s/\R/ /g;
     PACLogger::log_error("Unresolved placeholders in command, aborting: " . _mask_proxy_secrets($diag));
     ctrl("CLOSE:Unresolved placeholders remain in command. Check Global/Local variables and templates.");
