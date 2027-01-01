@@ -553,6 +553,28 @@ sub run_scenario {
         return 'friendly status/dialog, detail log-only (exit variant too)';
     });
 
+    chk('fatal_resets_progress_and_shows_reason', sub {
+        # K7: a fatal death ends the run - the progress bar resets (same as
+        # 'cancelled') and the concrete reason lands on the remote panel's
+        # error label, so the two-panel window keeps showing why the remote
+        # side died after the transient dialog is closed.
+        my $p = $w1->{gui}{progress};
+        $p->set_fraction(0.67);
+        $p->set_text('Transferred 2 of 3 file(s), skipped 0, failed 0');
+        my @dlg;
+        $w1->_apply_event(
+            { type => 'fatal', code => 'conn_lost',
+              args => ['connection reset'] }, \@dlg);
+        die 'fraction not reset' unless $p->get_fraction() == 0;
+        die "progress text=[" . $p->get_text() . "] want empty"
+            unless $p->get_text() eq '';
+        my $lbl = $w1->{gui}{lbl_remote_error};
+        die "remote error label=[" . $lbl->get_text() . "]"
+            unless $lbl->get_text() eq 'Connection lost: connection reset';
+        die 'remote error label not visible' unless $lbl->get_visible();
+        return 'progress reset, reason on the remote label';
+    });
+
     chk('phase_init_clears_fatal_guard', sub {
         my @dlg;
         $w1->_apply_event({ type => 'phase', phase => 'init' }, \@dlg);

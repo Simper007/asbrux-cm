@@ -1250,6 +1250,13 @@ sub _apply_event {
         # phase event that _fatal emits right afterwards.
         $self->{fatal_reason} = $line;
         $self->_set_status($line);
+        # K7: a fatal death ends the run - reset the progress bar (same two
+        # lines as 'cancelled' below) and put the concrete reason on the
+        # remote panel's error label, so the two-panel window keeps showing
+        # why the remote side died after the transient dialog is closed.
+        $self->{gui}{progress}->set_fraction(0);
+        $self->{gui}{progress}->set_text('');
+        $self->_set_remote_error($line);
         # One error window for the whole batch; hostkey_changed's text already
         # states that known_hosts was NOT modified (owner decision Q2).
         push @$dialogs, { msg => $line, class => 'w-error' };

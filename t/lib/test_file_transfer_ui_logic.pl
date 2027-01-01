@@ -754,12 +754,16 @@ subtest 'prepare_auth: a KeePass mask without a KeePass object fails closed' => 
 
 subtest 'fatal: the concrete reason stays on the status bar (MINOR-7)' => sub {
     # Stub window: the fatal branch and the phase branches touch only the
-    # recorded state, the log and lbl_status - no widget tree, no session.
-    # _fatal emits the 'failed' phase event right after the fatal one, so
-    # both are fed here in the production order.
+    # recorded state, the log, lbl_status, the progress bar and
+    # lbl_remote_error - no widget tree, no session.  K7: the fatal branch
+    # also resets the progress bar and fills lbl_remote_error, so both are
+    # stubbed here.  _fatal emits the 'failed' phase event right after the
+    # fatal one, so both are fed here in the production order.
     my $status = FakeLabel->new();
     my $o = bless {
-        gui             => { lbl_status => $status },
+        gui             => { lbl_status         => $status,
+                             progress           => FakeProgress->new(),
+                             lbl_remote_error   => FakeLabel->new() },
         log             => [],
         destroyed       => 0,
         manager         => bless({ calls => [] }, 'FakeMgr'),
@@ -769,6 +773,11 @@ subtest 'fatal: the concrete reason stays on the status bar (MINOR-7)' => sub {
         remote_blocked  => 0,
         remote_inflight => 1,
     }, 'PACFileTransferUI';
+    # Dirty progress state so the fatal's reset is observable - a fresh
+    # FakeProgress already sits at 0/'', which would make the reset
+    # assertions below vacuous.
+    $o->{gui}{progress}{fraction} = 0.67;
+    $o->{gui}{progress}{text} = 'Transferred 2 of 3 file(s), skipped 0, failed 0';
     my @dialogs;
     PACFileTransferUI::_apply_event($o,
         { type => 'fatal', code => 'conn_lost', args => ['the pipe broke'] }, \@dialogs);
@@ -782,6 +791,16 @@ subtest 'fatal: the concrete reason stays on the status bar (MINOR-7)' => sub {
         'the same text rides the status tooltip (ellipsized label, ui C19)');
     is(scalar @dialogs, 1, 'the fatal collects one error dialog');
     is($dialogs[0]{class}, 'w-error', 'the dialog is an error window');
+    # K7: the fatal resets the progress bar and puts the concrete reason on
+    # the remote error label - the same line the status bar carries.
+    is($o->{gui}{progress}{fraction}, 0,
+        'the fatal resets the progress fraction');
+    is($o->{gui}{progress}{text}, '',
+        'the fatal clears the progress text');
+    is($o->{gui}{lbl_remote_error}{text}, 'Connection lost: the pipe broke',
+        'the fatal puts the concrete reason on the remote error label');
+    is($o->{gui}{lbl_remote_error}{shown}, 1,
+        'the remote error label is shown');
 
     # The trailing 'failed' phase must NOT overwrite the reason with 'Failed'.
     PACFileTransferUI::_apply_event($o,
@@ -804,7 +823,9 @@ subtest 'fatal: session_error keeps the raw text in the log only (K5)' => sub {
     # 'Session error' msgid - never the raw text (it may echo a password).
     my $status = FakeLabel->new();
     my $o = bless {
-        gui             => { lbl_status => $status },
+        gui             => { lbl_status       => $status,
+                             progress         => FakeProgress->new(),
+                             lbl_remote_error => FakeLabel->new() },
         log             => [],
         destroyed       => 0,
         manager         => bless({ calls => [] }, 'FakeMgr'),
@@ -1469,6 +1490,16 @@ sub set_text         { $_[0]{text}  = $_[1]; }
 sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }
 sub show             { $_[0]{shown} = 1; }
 sub hide             { $_[0]{shown} = 0; }
+
+# ---------------------------------------------------------------------------
+# Minimal progress-bar stand-in for the stub windows: records the last
+# set_fraction/set_text (the fatal and 'cancelled' branches reset both).
+# ---------------------------------------------------------------------------
+package FakeProgress;
+
+sub new { my ($class) = @_; return bless { fraction => 0, text => '' }, $class; }
+sub set_fraction { $_[0]{fraction} = $_[1]; }
+sub set_text     { $_[0]{text}     = $_[1]; }
 
 # ---------------------------------------------------------------------------
 # Minimal GtkTextBuffer stand-in for the _log cap test: records the appended

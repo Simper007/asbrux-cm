@@ -198,6 +198,7 @@ CHECK_IDS=(
     queued_counter_arithmetic
     fatal_blocks_and_keeps_reason
     fatal_logs_technical_detail
+    fatal_resets_progress_and_shows_reason
     phase_init_clears_fatal_guard
     refresh_clears_fatal_block
     ls_done_fills_panel
