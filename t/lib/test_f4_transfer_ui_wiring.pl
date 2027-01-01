@@ -5,9 +5,11 @@
 #     -init), the B9 dialog rules (no own ->run(), no Gtk3::MessageDialog, no
 #     events_pending busy loops), the Glib::Timeout pump, all 12 manager
 #     event branches, the event_text mapper (literal msgids + placeholder
-#     arity), secret safety, the prepare_auth chain, the remote browser and
+#     arity), secret safety, the prepare_auth chain, the remote browser,
 #     the C21 keyboard access (mnemonic action row, Escape/F5 accelerators,
-#     tab-chain exclusions);
+#     tab-chain exclusions) and the C3 editable path bars (Enter navigates,
+#     Escape reverts a focused bar, failed navigation reverts the text,
+#     empty bars and a closing window are inert);
 #   - PACMain: ONE 'Transfer files...' tree menu item gated by
 #     PACFileTransfer::evaluate_gate (lazy require of the UI module inside
 #     code) and the _quitProgram shutdown_all hook after the terminal loop;
@@ -297,7 +299,8 @@ is($n_mnem, 4,
     'exactly four controls are mnemonicized (upload/download/overwrite/cancel)');
 # Window accelerators: the handler delegates to the named _on_key_press so
 # the headless logic tests can drive it; Escape rides _on_close (the busy
-# confirmation still applies), F5 rides both panel refreshes.
+# confirmation still applies) UNLESS a path Entry holds the focus (C3/D6);
+# F5 rides both panel refreshes.
 like($ui, qr/signal_connect\('key-press-event' => sub \{/,
     'the window listens for key presses');
 like($ui, qr/return \$self->_on_key_press\(\$ev\);/,
@@ -323,16 +326,64 @@ like($rr, qr/\$self->\{remote_desired\} = \$self->\{remote_path\} \/\/ '\/';/,
 like($rr, qr/\$self->_maybe_browse\(1\);/, 'the re-list is forced');
 like($ui, qr/\$g->\{btn_remote_refresh\}->signal_connect\('clicked' => sub \{\s*\n\s*\$self->_remote_refresh\(\);/,
     'the Refresh button drives the same helper');
+# C3 (R4): the path bars navigate on Enter and Escape reverts a focused bar.
+like($kp, qr/my \$bar = \$self->_focused_path_bar\(\);/,
+    'Escape checks the focused path bar before closing');
+like($kp, qr/my \$had_anchor = delete \$self->\{remote_pending\};\s*\n\s*if \(defined \$had_anchor\) \{\s*\n\s*\$self->\{remote_desired\} = \$self->\{remote_path\} \/\/ '\/';/,
+    'Escape consumes an ANCHORED deferred Enter navigation only (C3 review MINOR-2 + ui review)');
+like($ui, qr/\$g->\{lbl_local_path\}->signal_connect\('activate' => sub \{/,
+    'the local path bar navigates on Enter');
+like($ui, qr/\$g->\{lbl_remote_path\}->signal_connect\('activate' => sub \{/,
+    'the remote path bar navigates on Enter');
+my $reg = extract_sub($ui, '_remote_entry_go');
+ok(defined $reg, '_remote_entry_go body extracted');
+like($reg, qr/\$self->\{remote_pending\} = \$typed;/,
+    'the typed path becomes the revert anchor');
+like($reg, qr/\$self->_maybe_browse\(1\);/,
+    'the Enter navigation is forced (dedup would swallow it)');
+my $rev = extract_sub($ui, '_revert_remote_entry');
+ok(defined $rev, '_revert_remote_entry body extracted');
+like($rev, qr/\$entry->get_text\(\) eq \$pending/,
+    'the revert spares a newer user edit');
+like($apply, qr/\$self->_revert_remote_entry\(\);/,
+    'a failed listing reverts the path bar');
+my $lg = extract_sub($ui, '_local_goto');
+ok(defined $lg, '_local_goto body extracted');
+like($lg, qr/lbl_local_path\}->set_text\(\$self->\{local_cwd\}/,
+    'a failed local navigation reverts the bar');
+like($ui, qr/\$g->\{lbl_local_path\}->signal_connect\('activate' => sub \{\s*\n\s*\$self->_local_entry_go\(\);/,
+    'the local activate handler routes through the guard helper');
+my $leg = extract_sub($ui, '_local_entry_go');
+ok(defined $leg, '_local_entry_go body extracted');
+like($leg, qr/return if \$self->\{destroyed\} \|\| \$self->\{closing\};/,
+    'the local Enter helper guards a dying window (ui review MINOR-1)');
+like($leg, qr/\$typed eq ''/,
+    'an empty local bar is a silent no-op (ui review NIT-2)');
+like($reg, qr/\$typed eq ''/,
+    'an empty remote bar is a silent no-op too (ui review NIT-2)');
+my $mb = extract_sub($ui, '_maybe_browse');
+ok(defined $mb, '_maybe_browse body extracted');
+like($mb, qr/\$self->_revert_remote_entry\(\);/,
+    'a thrown browse_ls reverts the bar as well (C3 review MINOR-1)');
+my $uc = extract_sub($ui, '_update_controls');
+ok(defined $uc, '_update_controls body extracted');
+like($uc, qr/\$g->\{lbl_local_path\}->set_sensitive\(\$closing \? 0 : 1\);/,
+    'the local path bar greys out with the window (ui review MINOR-1)');
+like($uc, qr/\$g->\{lbl_remote_path\}->set_sensitive\(\$closing \? 0 : 1\);/,
+    'the remote path bar greys out too');
 # Non-interactive elements stay out of the tab chain (MINOR-3): the
-# connection label, both path labels (one _build_panel guard) and the
-# read-only log view.
+# connection label and the read-only log view.  C3 (D8): the path bars
+# became editable Entries and JOIN the chain - the old can_focus(0)
+# guard on lbl_path is gone on purpose.
+like($ui, qr/my \$lbl_path = Gtk3::Entry->new\(\);/,
+    'the path bar is an editable Entry (C3)');
+unlike($ui, qr/\$lbl_path->set_can_focus/,
+    'the path Entry stays in the tab chain');
 like($ui, qr/\$lbl_conn->set_can_focus\(0\);/,
     'the connection label is not focusable');
-like($ui, qr/\$lbl_path->set_can_focus\(0\);/,
-    'the path labels are not focusable');
 like($ui, qr/\$log_view->set_can_focus\(0\);/,
     'the read-only log is not focusable');
 my $n_nofocus = () = $ui_code =~ /set_can_focus\(0\)/g;
-is($n_nofocus, 3, 'exactly three widgets leave the tab chain');
+is($n_nofocus, 2, 'exactly two widgets leave the tab chain');
 
 done_testing();

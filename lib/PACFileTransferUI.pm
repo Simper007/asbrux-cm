@@ -859,13 +859,15 @@ sub _build_panel {
     $btn_refresh->set_tooltip_text(_t('Refresh'));
     $bar->pack_start($btn_refresh, 0, 0, 0);
 
-    my $lbl_path = Gtk3::Label->new('');
-    $lbl_path->set_xalign(0);
-    $lbl_path->set_ellipsize('end');
-    $lbl_path->set_selectable(1);
-    # MINOR-3 (C21): selectable for the mouse, but out of the tab chain
-    # (both panels come through here, so one guard covers local+remote).
-    $lbl_path->set_can_focus(0);
+    # C3 (R4/D8): the path bar is an EDITABLE Entry now - type a path and
+    # press Enter to navigate (owner batch).  The panel hash key stays
+    # lbl_path so the aliases and every set_text sync site keep working;
+    # unlike the old selectable Label it JOINS the tab chain (the old
+    # can_focus(0) guard of MINOR-3 is gone here on purpose).
+    my $lbl_path = Gtk3::Entry->new();
+    # GtkEntry has no set_xalign (that is a GtkLabel method): the alignment
+    # rides the generic property setter instead.
+    $lbl_path->set('xalign', 0);
     $bar->pack_start($lbl_path, 1, 1, 0);
 
     $box->pack_start($bar, 0, 0, 0);
@@ -960,6 +962,14 @@ sub _setupCallbacks {
         $self->_local_refresh();
         1;
     });
+    # C3 (D7): Enter in the local path bar navigates - _local_entry_go carries
+    # the closing guard and the empty-bar no-op (ui review), _local_goto the
+    # synchronous validation (a missing/unreadable dir keeps cwd and puts the
+    # typed path back, see its failure branch).
+    $g->{lbl_local_path}->signal_connect('activate' => sub {
+        $self->_local_entry_go();
+        1;
+    });
     $g->{tree_local}->signal_connect('row-activated' => sub {
         my ($tree, $path) = @_;
         my $model = $tree->get_model();
@@ -994,6 +1004,13 @@ sub _setupCallbacks {
     });
     $g->{btn_remote_refresh}->signal_connect('clicked' => sub {
         $self->_remote_refresh();
+        1;
+    });
+    # C3 (D7): Enter in the remote path bar navigates optimistically - the
+    # named helper stores the typed path as the revert anchor and forces
+    # the listing (dedup would swallow a typed current directory).
+    $g->{lbl_remote_path}->signal_connect('activate' => sub {
+        $self->_remote_entry_go();
         1;
     });
     $g->{tree_remote}->signal_connect('row-activated' => sub {
@@ -1234,6 +1251,9 @@ sub _apply_event {
             $self->_set_remote_error(
                 sprintf(_t('Invalid remote path: %s'), ($ev->{args}[0]) // ''));
             $self->_log(event_text($code, $ev->{args}));
+            # C3 (D7): the synchronous rejection kills the pending Entry
+            # navigation just like ls_failed does - revert the bar too.
+            $self->_revert_remote_entry();
         } elsif ($code eq 'bad_direction') {
             $self->_log(event_text($code, $ev->{args}));
             push @$dialogs, event_text($code, $ev->{args});
@@ -1306,8 +1326,13 @@ sub _apply_event {
         }
         $self->_clear_remote_error();
         # The displayed path changes ONLY when a listing arrives (plan 2 p.10).
+        # C3 ui review NIT-1 (accepted): a bar edit typed WHILE the listing
+        # was in flight is overwritten on purpose - the bar must mirror the
+        # tree that just landed; re-type the target if it was different.
         $self->{gui}{lbl_remote_path}->set_text($self->{remote_path} // '');
         $self->{gui}{lbl_remote_path}->set_tooltip_text($self->{remote_path} // '');
+        # C3 (D7): the listing commits whatever the path bar had pending.
+        delete $self->{remote_pending};
 
     } elsif ($type eq 'ls_failed') {
         $self->{remote_inflight} = 0;
@@ -1337,6 +1362,10 @@ sub _apply_event {
             $self->{remote_desired} = $self->{remote_path};
         }
         # The previous listing stays on screen: remote_entries is NOT cleared.
+        # C3 (D7): a failed Entry navigation must not leave the typed path on
+        # the bar - put the last good path back unless the user typed a newer
+        # one (ls_failed is the only place a pending target can die).
+        $self->_revert_remote_entry();
     }
     # MINOR-8: any applied event can change control-relevant state (active,
     # queued, remote_inflight, remote_blocked, ...); the gated refresh in
@@ -1389,6 +1418,10 @@ sub _maybe_browse {
             # re-issues the listing.
             $self->{remote_desired} = undef;
             $self->{remote_blocked} = 1;
+            # C3 review MINOR-1: an Entry navigation that throws still owns
+            # its anchor - revert the bar against it (for an auto-browse
+            # throw there is no anchor and this is a no-op).
+            $self->_revert_remote_entry();
             $self->{ui_dirty} = 1;
         }
         return;
@@ -1409,6 +1442,46 @@ sub _remote_refresh {
     $self->{remote_desired} = $self->{remote_path} // '/';
     $self->{ui_dirty} = 1;
     $self->_maybe_browse(1);
+}
+
+# C3 (D7): Enter in the remote path bar - optimistic navigation.  The typed
+# text becomes the pending anchor (a failed listing reverts against it),
+# the fatal block is cleared like on the Up/Refresh buttons, and the listing
+# is FORCED: typing the current directory on purpose must still re-list it
+# (the auto dedup would swallow it).  ls_done commits the target and syncs
+# the Entry; ls_failed / bad_remote_base revert it (see _revert_remote_entry).
+# While a listing or a transfer owns the session the target simply stays
+# pending - _tick's _maybe_browse retries it when the session frees up.
+sub _remote_entry_go {
+    my ($self) = @_;
+    return if $self->{destroyed} || $self->{closing};
+    my $typed = $self->{gui}{lbl_remote_path}->get_text();
+    if ($typed eq '') {
+        # C3 ui review NIT-2: an EMPTY bar is a silent no-op, not a refused
+        # path - the current directory goes back instead of navigating to ''
+        # and earning a bare 'Invalid remote path: ' (symmetric with
+        # _local_entry_go).
+        $self->{gui}{lbl_remote_path}->set_text($self->{remote_path} // '/');
+        return;
+    }
+    $self->{remote_pending} = $typed;
+    $self->{remote_blocked} = 0;
+    $self->{remote_desired} = $typed;
+    $self->{ui_dirty} = 1;
+    $self->_maybe_browse(1);
+}
+
+# C3 (D7): put the remote path bar back to the last successful listing when
+# the pending Entry navigation failed.  Only while the bar still shows what
+# we asked for - if the user typed somewhere else in the meantime, that
+# newer edit survives (plan risk R4/C3: never clobber a newer edit).
+sub _revert_remote_entry {
+    my ($self) = @_;
+    my $pending = delete $self->{remote_pending};
+    return unless defined $pending;
+    my $entry = $self->{gui}{lbl_remote_path};
+    $entry->set_text($self->{remote_path} // '/')
+        if $entry->get_text() eq $pending;
 }
 
 # Show at most ONE window per tick (plan 1.1.5): a fatal event's text wins,
@@ -1573,8 +1646,28 @@ sub _local_refresh {
         # The label ellipsizes, so the full reason also rides the log -
         # parity with the remote ls_failed path (F4 ui review MINOR-2).
         $self->_log($msg);
+        # C3 review NIT-2 (accepted as-is): a bar edit typed without Enter
+        # may survive this failure; the next successful refresh re-syncs the
+        # bar (the remote ls_failed path behaves the same without a pending
+        # anchor), so any mismatch stays transient.
     }
     $self->_update_controls();
+}
+
+# C3 (D7) + ui review MINOR-1/NIT-2: Enter in the local path bar.  Symmetric
+# with _remote_entry_go - the closing guard keeps a dying window's bar inert
+# (a focused Entry could still fire even as the controls grey out), and an
+# EMPTY bar is a silent no-op: the current directory goes back instead of
+# navigating to '' and earning a bare 'Could not read the local directory :'.
+sub _local_entry_go {
+    my ($self) = @_;
+    return if $self->{destroyed} || $self->{closing};
+    my $typed = $self->{gui}{lbl_local_path}->get_text();
+    if ($typed eq '') {
+        $self->{gui}{lbl_local_path}->set_text($self->{local_cwd} // '');
+        return;
+    }
+    $self->_local_goto($typed);
 }
 
 # Navigate into a local directory.  Only successful listings move local_cwd;
@@ -1594,6 +1687,10 @@ sub _local_goto {
             $p, _local_error_reason($r->{error} // ''));
         $self->_set_local_error($msg);
         $self->_log($msg);    # full reason, parity with _local_refresh (MINOR-2)
+        # C3 (D7): the bar mirrors the CURRENT dir - put back the typed path
+        # that failed the check (synchronous, so no newer edit to protect).
+        $self->{gui}{lbl_local_path}->set_text($self->{local_cwd} // '');
+        $self->{gui}{lbl_local_path}->set_tooltip_text($self->{local_cwd} // '');
     }
     $self->_update_controls();
 }
@@ -1678,6 +1775,10 @@ sub _update_controls {
         (defined($self->{local_cwd}) && $self->{local_cwd} ne '/' && !$closing) ? 1 : 0);
     $g->{btn_local_refresh}->set_sensitive($closing ? 0 : 1);
     $g->{tree_local}->set_sensitive($closing ? 0 : 1);
+    # C3 ui review MINOR-1: the path Entries join the grey-out - a focused
+    # bar could otherwise still fire Enter during the close phase (the
+    # activate helpers guard too; this keeps the whole surface in agreement).
+    $g->{lbl_local_path}->set_sensitive($closing ? 0 : 1);
     # MINOR-4/MINOR-5: the remote navigation controls show the busy state
     # instead of dying silently.  nav_busy covers a listing in flight or a
     # transfer that keeps a navigation target pending (OQ-3 deferral);
@@ -1699,6 +1800,8 @@ sub _update_controls {
     $g->{btn_remote_refresh}->set_sensitive(
         ($m && !$closing && !$nav_busy) ? 1 : 0);
     $g->{tree_remote}->set_sensitive($closing ? 0 : 1);
+    # C3 ui review MINOR-1: the remote path Entry joins the grey-out too.
+    $g->{lbl_remote_path}->set_sensitive($closing ? 0 : 1);
     $g->{btn_upload}->set_sensitive(
         ($m && defined($self->{remote_path}) && !$closing && @$local_sel) ? 1 : 0);
     $g->{btn_download}->set_sensitive(
@@ -1790,16 +1893,68 @@ sub _on_key_press {
     my ($self, $ev) = @_;
     my $kv = $ev->keyval;
     if ($kv == 65307) {              # Escape
+        # C3 (D6): with a path Entry focused, Escape reverts the bar to the
+        # current path and pulls the focus back out instead of closing the
+        # window.  When a modal (the close prompt and friends) is open the
+        # focus sits in the dialog, so this guard cannot fire and Escape
+        # keeps riding _on_close - the busy confirmation still applies.
+        my $bar = $self->_focused_path_bar();
+        if (defined $bar) {
+            $self->{gui}{$bar}->set_text(
+                $bar eq 'lbl_local_path'
+                    ? ($self->{local_cwd} // '')
+                    : ($self->{remote_path} // '/'));
+            if ($bar eq 'lbl_remote_path') {
+                # C3 review MINOR-2 (+ ui review MINOR-2): an Enter navigation
+                # deferred while the session was busy must not survive Escape
+                # - the next free tick would re-issue it and re-sync the bar
+                # to the typed path, silently undoing the revert.  Consume the
+                # anchor and re-aim the deferred target at the current listing
+                # ONLY when the anchor exists: a deferred target from the Up
+                # button (OQ-3 queue) has no anchor and belongs to the user,
+                # not to this bar.  (A listing already in flight is NOT
+                # recalled - ls_done still commits it, recalling that would
+                # need a cancel request.)
+                my $had_anchor = delete $self->{remote_pending};
+                if (defined $had_anchor) {
+                    $self->{remote_desired} = $self->{remote_path} // '/';
+                    $self->{ui_dirty} = 1;
+                }
+            }
+            my $tree = $bar eq 'lbl_local_path'
+                ? $self->{gui}{tree_local} : $self->{gui}{tree_remote};
+            $tree->grab_focus() if defined $tree;
+            return 1;
+        }
         $self->_on_close;
         return 1;
     }
     if ($kv == 65474) {              # F5
         return 0 if $self->{closing} || $self->{destroyed};
+        # C3 (D6): F5 keeps refreshing both panels even with an Entry
+        # focused; the refresh re-syncs the bar text to the (possibly
+        # changed) current path via the existing sync points.
         $self->_local_refresh();
         $self->_remote_refresh();
         return 1;
     }
     return 0;
+}
+
+# C3 (D6): which path bar (gui key) holds the keyboard focus, or undef.
+# The window only exists in a real GUI run; headless stubs have no bar, so
+# the Escape guard simply never fires there.
+sub _focused_path_bar {
+    my ($self) = @_;
+    my $g = $self->{gui};
+    return unless ref($g) eq 'HASH' && defined $g->{window};
+    my $focus = $g->{window}->get_focus();
+    return unless defined $focus;
+    for my $key ('lbl_local_path', 'lbl_remote_path') {
+        return $key
+            if defined $g->{$key} && "$focus" eq "$g->{$key}";
+    }
+    return;
 }
 
 # Close button / delete-event handler (plan 1.1.8).  ALWAYS returns 1: only

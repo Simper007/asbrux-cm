@@ -75,6 +75,14 @@ BEGIN {
     our %FUNCS;
 }
 
+# Minimal key-press event stand-in for the C3 Escape-guard check: the
+# handler only reads keyval (same shape as the headless FakeKey).  Block-
+# scoped so the rest of the file stays in main::.
+{
+    package FakeKeyPress;
+    sub keyval { return $_[0]{kv} }
+}
+
 require PACFileTransferUI;
 
 # Pin translations to "none" exactly like the headless logic test: under the
@@ -107,11 +115,13 @@ sub chk {
     return $ok;
 }
 
-# The eleven controls whose sensitivity _update_controls owns (A.3 single
+# The thirteen controls whose sensitivity _update_controls owns (A.3 single
 # writer).  progress/log are not sensitivity-managed and stay out of the maps.
+# C3 ui review MINOR-1: the path Entries joined the surface - a focused bar
+# could otherwise stay live (and navigable) through the close phase.
 my @SENSITIVE_KEYS = qw(
-    btn_local_up btn_local_refresh tree_local
-    btn_remote_up btn_remote_refresh tree_remote
+    btn_local_up btn_local_refresh tree_local lbl_local_path
+    btn_remote_up btn_remote_refresh tree_remote lbl_remote_path
     btn_upload btn_download btn_cancel btn_close chk_overwrite
 );
 
@@ -257,8 +267,8 @@ sub run_scenario {
     });
 
     chk('initial_sensitivity_all_live', sub {
-        die 'no snapshot captured (' . scalar(@initial_snap) . " of 11)"
-            unless @initial_snap == 11;
+        die 'no snapshot captured (' . scalar(@initial_snap) . " of 13)"
+            unless @initial_snap == 13;
         my @dead = grep { !$_->[1] } @initial_snap;
         die 'not all live: ' . sens_str(@initial_snap) if @dead;
         # The module never touches sensitivity at build time (single writer:
@@ -275,7 +285,9 @@ sub run_scenario {
         my %s    = map { $_->[0] => $_->[1] } @pairs;
         my %want = (
             btn_local_up => 0, btn_local_refresh => 1, tree_local => 1,
+            lbl_local_path => 1,
             btn_remote_up => 0, btn_remote_refresh => 0, tree_remote => 1,
+            lbl_remote_path => 1,
             btn_upload => 0, btn_download => 0, btn_cancel => 0,
             btn_close => 1, chk_overwrite => 1,
         );
@@ -329,7 +341,9 @@ sub run_scenario {
             # HOME is the hermetic test dir (never '/'), the listing settled
             # at '/', nothing selected, session idle.
             btn_local_up => 1, btn_local_refresh => 1, tree_local => 1,
+            lbl_local_path => 1,
             btn_remote_up => 0, btn_remote_refresh => 1, tree_remote => 1,
+            lbl_remote_path => 1,
             btn_upload => 0, btn_download => 0, btn_cancel => 0,
             btn_close => 1, chk_overwrite => 1,
         );
@@ -645,6 +659,163 @@ sub run_scenario {
         die 'unsafe-names text leaked into the log'
             if grep { index($_, 'unsafe names') >= 0 } @{ $w1->{log} };
         return 'rows=3, names plain-text, no unsafe warning';
+    });
+
+    # =========================================================================
+    # B2. C3: the editable path bars (Enter navigates, Escape reverts)
+    # =========================================================================
+    chk('path_bars_are_focusable_entries', sub {
+        # C3 (R4/D8): both path bars are real Entries and JOIN the tab chain
+        # (the old selectable-Label guard that kept them out is gone on
+        # purpose - typing a path and pressing Enter is the owner's ask).
+        for my $k (qw(lbl_local_path lbl_remote_path)) {
+            my $w = $w1->{gui}{$k};
+            die "$k is [" . ref($w) . "] want Gtk3::Entry"
+                unless ref($w) eq 'Gtk3::Entry';
+            die "$k not focusable" unless $w->get_can_focus();
+        }
+        return 'both bars: Gtk3::Entry, in the tab chain';
+    });
+
+    chk('local_enter_navigates_and_reverts', sub {
+        # C3 (D7): Enter in the local bar navigates (the activate handler
+        # hands the typed text to _local_goto); a failed navigation keeps
+        # the cwd and puts the current path back on the bar.
+        my $home = $w1->{local_cwd};
+        my $sub  = $home . '/c3_sub';
+        mkdir $sub or die "cannot mkdir $sub: $!";
+        $w1->{gui}{lbl_local_path}->set_text($sub);
+        $w1->_local_goto($sub);
+        die "cwd=[$w1->{local_cwd}] want [$sub]"
+            unless $w1->{local_cwd} eq $sub;
+        die "bar=[$w1->{gui}{lbl_local_path}->get_text()] want [$sub]"
+            unless $w1->{gui}{lbl_local_path}->get_text() eq $sub;
+        # Failure: cwd untouched, bar reverts to the current dir.
+        my $missing = $home . '/no_such_c3';
+        $w1->{gui}{lbl_local_path}->set_text($missing);
+        $w1->_local_goto($missing);
+        die "cwd moved on failure: [$w1->{local_cwd}]"
+            unless $w1->{local_cwd} eq $sub;
+        die "bar=[$w1->{gui}{lbl_local_path}->get_text()] want [$sub]"
+            unless $w1->{gui}{lbl_local_path}->get_text() eq $sub;
+        # C3 ui review NIT-2: an EMPTY bar is a silent no-op - the cwd goes
+        # back on the bar, nothing is navigated.
+        $w1->{gui}{lbl_local_path}->set_text('');
+        $w1->_local_entry_go();
+        die "bar=[$w1->{gui}{lbl_local_path}->get_text()] want [$sub]"
+            unless $w1->{gui}{lbl_local_path}->get_text() eq $sub;
+        die "cwd moved on empty bar: [$w1->{local_cwd}]"
+            unless $w1->{local_cwd} eq $sub;
+        # Back home for the checks that follow.
+        $w1->_local_goto($home);
+        rmdir $sub or die "cannot rmdir $sub: $!";
+        return 'success commits, failure reverts the bar';
+    });
+
+    chk('remote_enter_navigates_and_reverts', sub {
+        # C3 (D7): Enter in the remote bar stores the typed path as the
+        # revert anchor, FORCES the listing (dedup would swallow a typed
+        # current directory) and ls_done commits it; ls_failed puts the
+        # last good path back unless the user typed a newer one.
+        my $m = $w1->{manager};
+        my $before = scalar @{ $m->{browse} };
+        $w1->{gui}{lbl_remote_path}->set_text('/srv/c3');
+        $w1->_remote_entry_go();
+        die 'no forced browse issued'
+            unless @{ $m->{browse} } == $before + 1;
+        die "browse target=[$m->{browse}[-1]] want [/srv/c3]"
+            unless $m->{browse}[-1] eq '/srv/c3';
+        die 'pending anchor not stored'
+            unless ($w1->{remote_pending} // '') eq '/srv/c3';
+        die 'remote_inflight not set' unless $w1->{remote_inflight};
+        # ls_done COMMITS: the bar mirrors the listing, the anchor dies.
+        my @dlg;
+        $w1->_apply_event(
+            { type => 'ls_done', path => '/srv/c3',
+              entries => [{ name => 'c3.txt', type => 'file', size => 1 }] },
+            \@dlg);
+        die 'bar not committed'
+            unless $w1->{gui}{lbl_remote_path}->get_text() eq '/srv/c3';
+        die 'anchor survived ls_done' if exists $w1->{remote_pending};
+        # ls_failed REVERTS to the last good path.
+        $w1->{gui}{lbl_remote_path}->set_text('/srv/c3_gone');
+        $w1->{remote_pending} = '/srv/c3_gone';
+        $w1->_apply_event(
+            { type => 'ls_failed', code => 'not_found',
+              path => '/srv/c3_gone' }, \@dlg);
+        die "bar=[$w1->{gui}{lbl_remote_path}->get_text()] want [/srv/c3]"
+            unless $w1->{gui}{lbl_remote_path}->get_text() eq '/srv/c3';
+        die 'anchor survived ls_failed' if exists $w1->{remote_pending};
+        die "error label=[$w1->{gui}{lbl_remote_error}->get_text()]"
+            unless $w1->{gui}{lbl_remote_error}->get_text()
+                eq 'Directory not found: /srv/c3_gone';
+        # C3 ui review NIT-2: an EMPTY bar is a silent no-op - no browse,
+        # no anchor, the current directory goes back on the bar.
+        my $b2 = scalar @{ $m->{browse} };
+        $w1->{gui}{lbl_remote_path}->set_text('');
+        $w1->_remote_entry_go();
+        die 'empty bar issued a browse'
+            unless @{ $m->{browse} } == $b2;
+        die 'empty bar created an anchor' if exists $w1->{remote_pending};
+        die "bar=[$w1->{gui}{lbl_remote_path}->get_text()] want [/srv/c3]"
+            unless $w1->{gui}{lbl_remote_path}->get_text() eq '/srv/c3';
+        return 'forced ls, commit + revert, empty no-op, anchor consumed';
+    });
+
+    chk('escape_reverts_focused_path_bars', sub {
+        # C3 (D6): with a path bar focused, Escape reverts the bar and pulls
+        # the focus out instead of closing the window.
+        $w1->_update_controls();    # consistent state before grab_focus
+        my $mk_ev = sub { return bless { kv => $_[0] }, 'FakeKeyPress'; };
+        # Remote bar focused.
+        my $re = $w1->{gui}{lbl_remote_path};
+        $re->grab_focus();
+        my $f = $w1->{gui}{window}->get_focus();
+        die 'grab_focus on the remote bar did not take'
+            unless defined $f && "$f" eq "$re";
+        $re->set_text('/srv/typed_now');
+        # C3 review MINOR-2: a navigation deferred while the session was busy
+        # (anchor + target set by _remote_entry_go) must be consumed by the
+        # Escape, not re-issued by the next free tick.
+        $w1->{remote_pending} = '/srv/typed_now';
+        $w1->{remote_desired} = '/srv/typed_now';
+        $w1->_on_key_press($mk_ev->(65307));
+        die 'window closing on Escape' if $w1->{closing};
+        die "bar=[$re->get_text()] want [/srv/c3]"
+            unless $re->get_text() eq '/srv/c3';
+        die 'pending anchor survived Escape' if exists $w1->{remote_pending};
+        die "deferred target=[$w1->{remote_desired}] want [/srv/c3]"
+            unless ($w1->{remote_desired} // '') eq '/srv/c3';
+        $f = $w1->{gui}{window}->get_focus();
+        die 'focus still in the remote bar'
+            unless defined $f && "$f" eq "$w1->{gui}{tree_remote}";
+        # C3 ui review MINOR-2: an anchor-less deferred target (the Up
+        # button's OQ-3 queue) is the user's, not the bar's - Escape reverts
+        # the text but must NOT cancel it.
+        $re->grab_focus();
+        $re->set_text('/srv/typed_again');
+        delete $w1->{remote_pending};
+        $w1->{remote_desired} = '/srv/up_target';
+        $w1->_on_key_press($mk_ev->(65307));
+        die 'window closing on Escape' if $w1->{closing};
+        die "bar=[$re->get_text()] want [/srv/c3]"
+            unless $re->get_text() eq '/srv/c3';
+        die "deferred target=[$w1->{remote_desired}] want [/srv/up_target]"
+            unless ($w1->{remote_desired} // '') eq '/srv/up_target';
+        # Restore the settled target for the checks that follow.
+        $w1->{remote_desired} = '/srv/c3';
+        # Local bar focused: same contract against local_cwd.
+        my $le = $w1->{gui}{lbl_local_path};
+        $le->grab_focus();
+        $le->set_text('/tmp/typed_now');
+        $w1->_on_key_press($mk_ev->(65307));
+        die 'window closing on Escape' if $w1->{closing};
+        die "local bar=[$le->get_text()] want [$w1->{local_cwd}]"
+            unless $le->get_text() eq $w1->{local_cwd};
+        $f = $w1->{gui}{window}->get_focus();
+        die 'focus still in the local bar'
+            unless defined $f && "$f" eq "$w1->{gui}{tree_local}";
+        return 'both bars revert + focus out, no close';
     });
 
     chk('cancelled_event_status', sub {

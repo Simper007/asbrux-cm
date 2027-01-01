@@ -873,7 +873,9 @@ subtest 'local listing errors ride the log (MINOR-2)' => sub {
         my (%over) = @_;
         return bless {
             gui => {
-                lbl_local_path  => FakeLabel->new(),
+                # C3: the path bar is an Entry now - the stub must serve
+                # get_text as well as set_text (the revert reads it back).
+                lbl_local_path  => FakeEntry->new($dir),
                 lbl_local_error => FakeLabel->new(),
             },
             log       => [],
@@ -886,6 +888,9 @@ subtest 'local listing errors ride the log (MINOR-2)' => sub {
         local *PACFileTransferUI::_update_controls = sub { };
         # _local_goto: a failed navigation keeps cwd and logs the full reason.
         my $o = $mk->();
+        # C3 (D7): the user typed the missing path into the bar - the failed
+        # navigation must put the current directory back on the bar.
+        $o->{gui}{lbl_local_path}->set_text($missing);
         PACFileTransferUI::_local_goto($o, $missing);
         is($o->{local_cwd}, $dir, 'a failed navigation keeps the current directory');
         is(scalar @{ $o->{log} }, 1, 'the failed navigation logs exactly one line');
@@ -895,12 +900,266 @@ subtest 'local listing errors ride the log (MINOR-2)' => sub {
         is($o->{gui}{lbl_local_error}{text}, $o->{log}[0],
             'the label shows the same text the log keeps');
         is($o->{gui}{lbl_local_error}{shown}, 1, 'the error label is shown');
+        is($o->{gui}{lbl_local_path}->get_text(), $dir,
+            'a failed navigation reverts the typed path (C3)');
         # _local_refresh: same contract for the Refresh button path.
         my $o2 = $mk->(local_cwd => $missing);
         PACFileTransferUI::_local_refresh($o2);
         is(scalar @{ $o2->{log} }, 1, 'a failed refresh logs exactly one line');
         like($o2->{log}[0], qr/\Q$missing\E: not found$/,
             'the refresh failure logs the full reason too');
+    }
+};
+
+subtest 'C3 path Entries: Enter navigates, failures revert the bar' => sub {
+    # Owner batch: both path bars are editable Entries.  The remote bar is
+    # optimistic - the typed path is the pending anchor, ls_done commits it,
+    # ls_failed / bad_remote_base revert it UNLESS the user typed something
+    # newer; Escape with a bar focused reverts instead of closing (D6/D7).
+    my $mk_remote = sub {
+        my (%over) = @_;
+        return bless {
+            gui => {
+                lbl_remote_path  => FakeEntry->new('/srv/cur'),
+                lbl_remote_error => FakeLabel->new(),
+            },
+            log         => [],
+            destroyed   => 0,
+            closing     => 0,
+            remote_path => '/srv/cur',
+            %over,
+        }, 'PACFileTransferUI';
+    };
+
+    # _remote_entry_go: the typed text becomes the anchor, the listing is
+    # FORCED and an explicit Enter clears the fatal block (like Up/Refresh).
+    {
+        my @browsed;
+        local *PACFileTransferUI::_maybe_browse = sub { push @browsed, $_[1] };
+        my $o = $mk_remote->();
+        $o->{gui}{lbl_remote_path}->set_text('/srv/new');
+        $o->{remote_blocked} = 1;
+        PACFileTransferUI::_remote_entry_go($o);
+        is($o->{remote_pending}, '/srv/new', 'the typed path is the revert anchor');
+        is($o->{remote_desired}, '/srv/new', 'the typed path is the browse target');
+        is($o->{remote_blocked}, 0, 'an explicit Enter clears the fatal block');
+        is_deeply(\@browsed, [1], 'the Enter navigation is forced');
+    }
+
+    # UI review NIT-2: an EMPTY bar is a silent no-op, not a refused path -
+    # the current directory goes back and nothing is navigated (no bare
+    # 'Invalid remote path: ').
+    {
+        my @browsed;
+        local *PACFileTransferUI::_maybe_browse = sub { push @browsed, 1 };
+        my $o = $mk_remote->();
+        $o->{remote_desired} = '/srv/cur';
+        $o->{gui}{lbl_remote_path}->set_text('');
+        PACFileTransferUI::_remote_entry_go($o);
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/cur',
+            'an empty bar goes back to the current directory');
+        ok(!exists $o->{remote_pending}, 'no revert anchor is created');
+        is($o->{remote_desired}, '/srv/cur', 'the browse target is untouched');
+        is(scalar @browsed, 0, 'nothing is navigated');
+    }
+
+    # The local bar carries the same contract through _local_entry_go
+    # (ui review MINOR-1/NIT-2): empty-bar no-op + closing guard before the
+    # synchronous _local_goto.
+    {
+        my @gotos;
+        local *PACFileTransferUI::_local_goto = sub { push @gotos, $_[1] };
+        my $o = bless {
+            gui       => { lbl_local_path => FakeEntry->new('') },
+            destroyed => 0,
+            closing   => 0,
+            local_cwd => '/tmp/cur',
+        }, 'PACFileTransferUI';
+        PACFileTransferUI::_local_entry_go($o);
+        is($o->{gui}{lbl_local_path}->get_text(), '/tmp/cur',
+            'an empty local bar goes back to the cwd');
+        is(scalar @gotos, 0, 'an empty local bar navigates nowhere');
+        $o->{gui}{lbl_local_path}->set_text('/tmp/new');
+        PACFileTransferUI::_local_entry_go($o);
+        is_deeply(\@gotos, ['/tmp/new'],
+            'a typed local path reaches _local_goto');
+        # A dying window's bar stays inert even if focus still fires it.
+        $o->{closing} = 1;
+        $o->{gui}{lbl_local_path}->set_text('/tmp/dying');
+        PACFileTransferUI::_local_entry_go($o);
+        is(scalar @gotos, 1, 'a closing window does not navigate from the bar');
+    }
+
+    # A THROW inside browse_ls during an Entry navigation must revert the bar
+    # too (C3 review MINOR-1): the typed path never became remote_path, so
+    # leaving it on the bar would desync the bar from the committed listing.
+    {
+        my $mgr = bless { calls => [], die => 1 }, 'FakeMgr';
+        my $o = $mk_remote->(manager => $mgr, active => 0, queued => 0);
+        $o->{gui}{lbl_remote_path}->set_text('/srv/throw');
+        PACFileTransferUI::_remote_entry_go($o);
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/cur',
+            'a thrown browse_ls reverts the bar to the last good path');
+        ok(!exists $o->{remote_pending}, 'the throw consumes the anchor');
+        ok(!defined $o->{remote_desired}, 'the throw drops the deferred target');
+        is($o->{remote_blocked}, 1, 'the throw blocks AUTO retries');
+    }
+
+    # ls_failed not_found: the bar reverts to the last good path, the anchor
+    # is consumed and the coded warning rides the error label.
+    {
+        my $o = $mk_remote->();
+        $o->{remote_pending} = '/srv/gone';
+        $o->{gui}{lbl_remote_path}->set_text('/srv/gone');
+        PACFileTransferUI::_apply_event($o,
+            { type => 'ls_failed', code => 'not_found', path => '/srv/gone' },
+            []);
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/cur',
+            'ls_failed reverts the bar to the last good path');
+        ok(!exists $o->{remote_pending}, 'the pending anchor is consumed');
+        like($o->{gui}{lbl_remote_error}{text}, qr/^Directory not found: \/srv\/gone$/,
+            'the not_found warning still rides the error label');
+    }
+
+    # A NEWER user edit must survive the revert (plan risk R4/C3).
+    {
+        my $o = $mk_remote->();
+        $o->{remote_pending} = '/srv/gone';
+        $o->{gui}{lbl_remote_path}->set_text('/srv/typed_later');
+        PACFileTransferUI::_apply_event($o,
+            { type => 'ls_failed', code => 'not_found', path => '/srv/gone' },
+            []);
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/typed_later',
+            'a newer edit is not clobbered by the revert');
+        ok(!exists $o->{remote_pending}, 'the stale anchor is still consumed');
+    }
+
+    # bad_remote_base (the synchronous rejection) reverts the bar too.
+    {
+        my $o = $mk_remote->();
+        $o->{remote_pending} = '../escape';
+        $o->{gui}{lbl_remote_path}->set_text('../escape');
+        PACFileTransferUI::_apply_event($o,
+            { type => 'error', code => 'bad_remote_base',
+              args => ['../escape'] }, []);
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/cur',
+            'a synchronously rejected path reverts the bar');
+    }
+
+    # ls_done COMMITS: the anchor is consumed, the bar mirrors the listing.
+    {
+        my $store = FakeStore->new();
+        my $o = bless {
+            gui => {
+                lbl_remote_path  => FakeEntry->new('/srv/gone'),
+                lbl_remote_error => FakeLabel->new(),
+                store_remote     => $store,
+                sw_remote        => FakeVis->new(),
+                lbl_remote_empty => FakeLabel->new(),
+            },
+            log            => [],
+            destroyed      => 0,
+            closing        => 0,
+            remote_path    => undef,
+            remote_pending => '/srv/gone',
+        }, 'PACFileTransferUI';
+        PACFileTransferUI::_apply_event($o,
+            { type => 'ls_done', path => '/srv/gone', entries => [
+                { name => 'x.txt', type => 'file', size => 3 },
+            ] }, []);
+        is($o->{remote_path}, '/srv/gone', 'the listing commits the path');
+        is($o->{gui}{lbl_remote_path}->get_text(), '/srv/gone',
+            'the bar mirrors the committed listing');
+        ok(!exists $o->{remote_pending}, 'ls_done consumes the anchor');
+        is(scalar @{ $store->{rows} }, 1, 'the row lands in the store');
+    }
+
+    # Escape focus guard (D6): with a path bar focused, Escape reverts the
+    # bar and pulls the focus out instead of closing the window; anywhere
+    # else it keeps riding _on_close.
+    {
+        my @closed;
+        local *PACFileTransferUI::_on_close = sub { push @closed, 1 };
+        my $mk_ev = sub { return bless { kv => $_[0] }, 'FakeKey'; };
+        my $mk_o = sub {
+            my ($focus) = @_;
+            my $o = bless {
+                gui => {
+                    window          => FakeWin->new($focus),
+                    lbl_local_path  => FakeEntry->new('/tmp/typed'),
+                    tree_local      => FakeCtl->new(),
+                    lbl_remote_path => FakeEntry->new('/r/typed'),
+                    tree_remote     => FakeCtl->new(),
+                },
+                log         => [],
+                closing     => 0,
+                destroyed   => 0,
+                local_cwd   => '/tmp/real',
+                remote_path => '/r/real',
+            }, 'PACFileTransferUI';
+            return $o;
+        };
+        my $o = $mk_o->(undef);    # nothing focused: the close path applies
+        is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+            'Escape is consumed even without a focused bar');
+        is(scalar @closed, 1, 'without a focused bar Escape closes');
+
+        # Local bar focused: revert + focus out, no close.
+        @closed = ();
+        my $le = $o->{gui}{lbl_local_path};
+        $o->{gui}{window}{focus} = $le;
+        is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+            'Escape with the local bar focused is consumed');
+        is($le->get_text(), '/tmp/real',
+            'the local bar reverts to the current path');
+        ok($o->{gui}{tree_local}{grabbed}, 'focus is pulled out of the bar');
+        is(scalar @closed, 0, 'the close prompt is NOT triggered');
+
+        # Remote bar focused: same contract against remote_path.
+        @closed = ();
+        my $re = $o->{gui}{lbl_remote_path};
+        $o->{gui}{window}{focus} = $re;
+        is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+            'Escape with the remote bar focused is consumed');
+        is($re->get_text(), '/r/real',
+            'the remote bar reverts to the current path');
+        ok($o->{gui}{tree_remote}{grabbed}, 'focus is pulled out of the bar');
+        is(scalar @closed, 0, 'the close prompt is NOT triggered');
+
+        # C3 review MINOR-2: an Enter navigation deferred while the session
+        # was busy must not survive Escape - the next free tick would re-issue
+        # it and re-sync the bar to the typed path, silently undoing the
+        # revert (the stub has no manager; the consumption itself is what the
+        # tick would have acted on).
+        $re->set_text('/r/typed');
+        $o->{remote_pending} = '/r/typed';
+        $o->{remote_desired} = '/r/typed';
+        $o->{ui_dirty} = 0;
+        is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+            'Escape with a deferred navigation pending is consumed');
+        is($re->get_text(), '/r/real',
+            'the bar reverts while the navigation is still deferred');
+        ok(!exists $o->{remote_pending}, 'Escape consumes the pending anchor');
+        is($o->{remote_desired}, '/r/real',
+            'the deferred target is re-aimed at the current listing');
+        is($o->{ui_dirty}, 1, 'cancelling the deferred nav flags a repaint');
+        is(scalar @closed, 0, 'the close prompt is still NOT triggered');
+
+        # UI review MINOR-2: an anchor-less deferred target (the Up button's
+        # OQ-3 queue) belongs to the user, not to this bar - Escape reverts
+        # the text but must NOT cancel it.
+        $re->set_text('/r/typed_again');
+        $o->{remote_desired} = '/r/up';
+        $o->{ui_dirty} = 0;
+        is(PACFileTransferUI::_on_key_press($o, $mk_ev->(65307)), 1,
+            'Escape without an anchor is still consumed');
+        is($re->get_text(), '/r/real',
+            'the bar still reverts without an anchor');
+        is($o->{remote_desired}, '/r/up',
+            'an anchor-less deferred Up target survives Escape');
+        is($o->{ui_dirty}, 0,
+            'no repaint is flagged for a target this bar does not own');
+        is(scalar @closed, 0, 'the close prompt is still NOT triggered');
     }
 };
 
@@ -1008,9 +1267,11 @@ subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => s
                 btn_local_up       => FakeCtl->new(),
                 btn_local_refresh  => FakeCtl->new(),
                 tree_local         => FakeCtl->new(),
+                lbl_local_path     => FakeCtl->new(),
                 btn_remote_up      => FakeCtl->new(),
                 btn_remote_refresh => FakeCtl->new(),
                 tree_remote        => FakeCtl->new(),
+                lbl_remote_path    => FakeCtl->new(),
                 btn_upload         => FakeCtl->new(),
                 btn_download       => FakeCtl->new(),
                 btn_cancel         => FakeCtl->new(),
@@ -1040,6 +1301,10 @@ subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => s
         'Up is live mid-directory when idle');
     is($o->{gui}{btn_remote_refresh}{sensitive}, 1,
         'Refresh is live when idle');
+    is($o->{gui}{lbl_local_path}{sensitive}, 1,
+        'the local path bar is live when idle');
+    is($o->{gui}{lbl_remote_path}{sensitive}, 1,
+        'the remote path bar is live when idle');
 
     # A listing in flight (MINOR-4): both grey out instead of dying
     # silently - the click would never reach the core.
@@ -1120,6 +1385,10 @@ subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => s
     is($o->{gui}{tree_remote}{sensitive}, 0, 'closing disables the remote tree');
     is($o->{gui}{chk_overwrite}{sensitive}, 0,
         'closing disables the overwrite checkbox too');
+    is($o->{gui}{lbl_local_path}{sensitive}, 0,
+        'closing disables the local path bar (ui review MINOR-1)');
+    is($o->{gui}{lbl_remote_path}{sensitive}, 0,
+        'closing disables the remote path bar too');
 };
 
 subtest '_tick: the control refresh is gated on ui_dirty (MINOR-8)' => sub {
@@ -1547,6 +1816,45 @@ sub show             { $_[0]{shown} = 1; }
 sub hide             { $_[0]{shown} = 0; }
 
 # ---------------------------------------------------------------------------
+# Minimal Entry stand-in for the C3 path-bar tests: records the last text
+# (set_text) and serves it back (get_text) - the revert logic reads the bar
+# text to decide whether a newer user edit must survive.
+# ---------------------------------------------------------------------------
+package FakeEntry;
+
+sub new { my ($class, $text) = @_; return bless { text => $text // '' }, $class; }
+sub set_text         { $_[0]{text}    = $_[1]; }
+sub get_text         { return $_[0]{text}; }
+sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }
+
+# ---------------------------------------------------------------------------
+# Minimal ListStore stand-in for the ls_done commit test: rows are plain
+# hashrefs filled by set($it, col => value, ...).
+# ---------------------------------------------------------------------------
+package FakeStore;
+
+sub new    { return bless { rows => [] }, $_[0]; }
+sub clear  { $_[0]{rows} = []; }
+sub append { push @{ $_[0]{rows} }, {}; return scalar @{ $_[0]{rows} } - 1; }
+sub set    { my ($s, $it, @cols) = @_; %{ $s->{rows}[$it] } = @cols; }
+
+# ---------------------------------------------------------------------------
+# Minimal show/hide stand-in (the scrolled-window swap of _fill_store) and a
+# window stand-in whose get_focus serves the focused widget (the C3 Escape
+# guard reads it).
+# ---------------------------------------------------------------------------
+package FakeVis;
+
+sub new  { my ($class) = @_; return bless { shown => 1 }, $class; }
+sub show { $_[0]{shown} = 1; }
+sub hide { $_[0]{shown} = 0; }
+
+package FakeWin;
+
+sub new       { my ($class, $focus) = @_; return bless { focus => $focus }, $class; }
+sub get_focus { return $_[0]{focus}; }
+
+# ---------------------------------------------------------------------------
 # Minimal progress-bar stand-in for the stub windows: records the last
 # set_fraction/set_text (the fatal and 'cancelled' branches reset both).
 # ---------------------------------------------------------------------------
@@ -1590,6 +1898,9 @@ package FakeCtl;
 sub new { my ($class) = @_; return bless { sensitive => -1, tooltip => '' }, $class; }
 sub set_sensitive    { $_[0]{sensitive} = $_[1]; }
 sub set_tooltip_text { $_[0]{tooltip} = $_[1]; }
+# C3: the Escape guard pulls the focus out of a path bar onto the panel's
+# tree - records that grab_focus ran.
+sub grab_focus       { $_[0]{grabbed} = 1; }
 
 # ---------------------------------------------------------------------------
 # Minimal key-press event stand-in for the _on_key_press tests: only the

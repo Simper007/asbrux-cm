@@ -7,11 +7,17 @@
 # MOCK transfer manager, then drives the lifecycle in-process and prints one
 # machine-readable CHECK marker per assertion (the wizard-probe pattern; this
 # driver only asserts on the markers - no xdotool input is needed because the
-# scenario never injects keys or clicks).  Coverage (TODO.md, F4 "gap in the
+# scenario never injects X input; the Escape-guard check drives the key
+# handler directly with a stand-in event).  A stalled probe run (a blocking X
+# poll inside a window teardown - a WSLg compositor flake reproduced on
+# unmodified HEAD too) is retried up to PROBE_MAX_ATTEMPTS times; only the
+# last attempt's log is asserted on.  Coverage (TODO.md, F4 "gap in the
 # headless suite"): window creation + the pre-auth 'Connecting...' surface,
 # the real 50 ms pump timer under the main loop, the _apply_event transitions
 # on real widgets (status bar, progress bar, store fill), the MINOR-7 fatal
-# reason guard, Refresh recovery, the idle/busy close lifecycle (exact
+# reason guard, Refresh recovery, the C3 editable path bars (Entry tab-chain,
+# Enter navigation with commit/revert, Escape revert with focus pull-out),
+# the idle/busy close lifecycle (exact
 # cancel/shutdown call order, pump-source removal, auth wipe, idempotent
 # _destroy) and the shutdown_all sweep.
 #
@@ -99,6 +105,8 @@ PROBE_PID=
 LOG=
 RC=1
 FAILS=0
+PROBE_STALL_SECS=120       # a stall detector, not a budget (see launch_and_wait)
+PROBE_MAX_ATTEMPTS=3       # WSLg teardown-stall retries (bisect 2027-01-01)
 
 is_running() {
     local pid=$1 state
@@ -144,7 +152,10 @@ trap cleanup EXIT
 
 # --- probe lifecycle ----------------------------------------------------------
 
-launch_and_wait() {
+# One probe run: 0 when the probe exited on its own (RC holds its exit
+# status), 1 when it stalled (killed, RC=124).  No assertions in here - the
+# caller decides what a stalled attempt means.
+run_probe_once() {
     LOG=$LOGS/probe.out
     # Truncate (not append): a reused ASBRU_TEST_DIR must never inherit the
     # previous run's CHECK markers - one stale line would satisfy an assertion
@@ -155,13 +166,12 @@ launch_and_wait() {
     HOME="$HOME_DIR" perl "$PROBE" >"$LOG" 2>&1 </dev/null &
     PROBE_PID=$!
     # The scenario is fully in-process; its bounded spins add up to well under
-    # a minute, so 120 s is a stall detector, not a budget.
-    local deadline=$((SECONDS + 120))
+    # a minute, so the stall window is a detector, not a budget.
+    local deadline=$((SECONDS + PROBE_STALL_SECS))
     while is_running "$PROBE_PID" && [ "$SECONDS" -lt "$deadline" ]; do
         sleep 0.2
     done
     if is_running "$PROBE_PID"; then
-        fail "probe did not finish within 120s"
         kill -KILL "$PROBE_PID" 2>/dev/null || true
         wait "$PROBE_PID" 2>/dev/null || true
         PROBE_PID=
@@ -172,6 +182,27 @@ launch_and_wait() {
     RC=$?
     PROBE_PID=
     return 0
+}
+
+# WSLg stall guard (bisect 2027-01-01): an occasional run parks inside a
+# blocking X poll while a window is torn down - reproduced on UNMODIFIED HEAD
+# as well (the old probe, same busy-close check), so the compositor is the
+# flaky party, not the code under test.  A stalled attempt proves nothing
+# about the scenario, so retry; the LAST attempt's log is what the assertions
+# read, and a real regression stalls every attempt and still fails the gate.
+launch_and_wait() {
+    local attempt=1
+    while :; do
+        if run_probe_once; then
+            return 0
+        fi
+        if [ "$attempt" -ge "$PROBE_MAX_ATTEMPTS" ]; then
+            fail "probe did not finish within ${PROBE_STALL_SECS}s (all $PROBE_MAX_ATTEMPTS attempts stalled)"
+            return 1
+        fi
+        echo "probe stalled (attempt $attempt/$PROBE_MAX_ATTEMPTS), retrying..."
+        attempt=$((attempt + 1))
+    done
 }
 
 # --- assertions ---------------------------------------------------------------
@@ -203,6 +234,10 @@ CHECK_IDS=(
     refresh_clears_fatal_block
     ls_done_fills_panel
     ls_done_windows_names_no_unsafe_warning
+    path_bars_are_focusable_entries
+    local_enter_navigates_and_reverts
+    remote_enter_navigates_and_reverts
+    escape_reverts_focused_path_bars
     cancelled_event_status
     idle_close_paints_and_destroys
     pump_frozen_after_destroy
