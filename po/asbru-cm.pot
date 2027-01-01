@@ -1079,11 +1079,11 @@ msgstr ""
 msgid "%s: %s"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1248
+#: lib/PACFileTransferUI.pm:1268
 msgid "Transfer cancelled"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1256
+#: lib/PACFileTransferUI.pm:1276
 #, perl-format
 msgid "%d queued request(s) dropped"
 msgstr ""
@@ -1110,11 +1110,11 @@ msgstr ""
 msgid "not a directory"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1491
+#: lib/PACFileTransferUI.pm:1511
 msgid "permission denied"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1492
+#: lib/PACFileTransferUI.pm:1512
 msgid "invalid path"
 msgstr ""
 
@@ -1124,15 +1124,15 @@ msgid "Could not read the local directory %s: %s"
 msgstr ""
 
 
-#: lib/PACFileTransferUI.pm:1787
+#: lib/PACFileTransferUI.pm:1807
 msgid "A transfer is in progress. Cancel it and close the window?"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1792
+#: lib/PACFileTransferUI.pm:1812
 msgid "A connection is being established. Close the window anyway?"
 msgstr ""
 
-#: lib/PACFileTransferUI.pm:1793
+#: lib/PACFileTransferUI.pm:1813
 msgid "A directory listing is in progress. Close the window anyway?"
 msgstr ""
 
@@ -4674,11 +4674,11 @@ msgstr ""
 msgid "GUI Password Change"
 msgstr ""
 
-#: lib/PACUtils.pm:3123
+#: lib/PACUtils.pm:3138
 msgid "Please, enter <b>OLD</b> GUI Password..."
 msgstr ""
 
-#: lib/PACUtils.pm:3129
+#: lib/PACUtils.pm:3144
 msgid "ERROR: Wrong <b>OLD</b> password!!"
 msgstr ""
 
@@ -4686,30 +4686,30 @@ msgstr ""
 msgid "<b>GUI Password Change</b>"
 msgstr ""
 
-#: lib/PACUtils.pm:3135
+#: lib/PACUtils.pm:3150
 msgid "Please, enter <b>NEW</b> GUI Password..."
 msgstr ""
 
-#: lib/PACUtils.pm:3141
+#: lib/PACUtils.pm:3156
 msgid "Please, <b>confirm NEW</b> GUI Password..."
 msgstr ""
 
-#: lib/PACUtils.pm:3147
+#: lib/PACUtils.pm:3162
 msgid ""
 "<b>ERROR</b>: Provided <b>NEW</b> passwords <span color=\"red\"><b>DO NOT "
 "MATCH</b></span>!!!"
 msgstr ""
 
-#: lib/PACUtils.pm:4202
+#: lib/PACUtils.pm:4217
 #, perl-format
 msgid "<b>Variable substitution '%s'</b>"
 msgstr ""
 
-#: lib/PACUtils.pm:4203
+#: lib/PACUtils.pm:4218
 msgid "<b>Choose variable value:</b>"
 msgstr ""
 
-#: lib/PACUtils.pm:4204
+#: lib/PACUtils.pm:4219
 msgid "<b>Variable substitution</b>"
 msgstr ""
 
@@ -4717,15 +4717,15 @@ msgstr ""
 msgid "Wake On LAN"
 msgstr ""
 
-#: lib/PACUtils.pm:4385
+#: lib/PACUtils.pm:4400
 msgid "<b>Enter the following data and press 'OK' to send Magic Packet:</b>"
 msgstr ""
 
-#: lib/PACUtils.pm:4395
+#: lib/PACUtils.pm:4410
 msgid "MAC Address: "
 msgstr ""
 
-#: lib/PACUtils.pm:4427
+#: lib/PACUtils.pm:4442
 msgid "Port Number: "
 msgstr ""
 
@@ -4733,27 +4733,27 @@ msgstr ""
 msgid "Send to broadcast"
 msgstr ""
 
-#: lib/PACUtils.pm:4449
+#: lib/PACUtils.pm:4464
 #, perl-format
 msgid "Checking MAC for '%s' ..."
 msgstr ""
 
-#: lib/PACUtils.pm:4512
+#: lib/PACUtils.pm:4527
 msgid "No IP/hostname to test reachability"
 msgstr ""
 
-#: lib/PACUtils.pm:4516
+#: lib/PACUtils.pm:4531
 msgid "Selected saved MAC"
 msgstr ""
 
-#: lib/PACUtils.pm:4562
+#: lib/PACUtils.pm:4577
 #, perl-format
 msgid ""
 "ERROR: Sending magic packet to %s (MAC: %s) failed:\n"
 "%s"
 msgstr ""
 
-#: lib/PACUtils.pm:4579
+#: lib/PACUtils.pm:4594
 #, perl-format
 msgid ""
 "Wake On Lan 'Magic Packet'\n"
