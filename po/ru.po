@@ -939,9 +939,8 @@ msgstr ""
 "Время ожидания подключения истекло (лимит подключения превышен на %s секунд)"
 
 #: lib/PACFileTransferUI.pm:337
-#, perl-format
-msgid "Session error: %s"
-msgstr "Ошибка сессии: %s"
+msgid "Session error"
+msgstr "Ошибка сессии"
 
 #: lib/PACFileTransferUI.pm:338
 msgid "The sftp session ended unexpectedly"

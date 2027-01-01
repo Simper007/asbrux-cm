@@ -953,9 +953,8 @@ msgstr ""
 "secondi)"
 
 #: lib/PACFileTransferUI.pm:337
-#, perl-format
-msgid "Session error: %s"
-msgstr "Errore della sessione: %s"
+msgid "Session error"
+msgstr "Errore della sessione"
 
 #: lib/PACFileTransferUI.pm:338
 msgid "The sftp session ended unexpectedly"

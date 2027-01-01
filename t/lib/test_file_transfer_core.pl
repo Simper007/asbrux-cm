@@ -176,6 +176,12 @@ sub FakeSession::expect {
         if ($kind eq 'error') {
             return (undef, "4:$step->[1]", undef, undef, undef, undef);
         }
+        if ($kind eq 'die') {
+            # Harness hook (K5): model an expect() that DIES instead of
+            # returning - the manager's eval catches $@ and raises the
+            # coded session_error.  No real process is involved.
+            die $step->[1];
+        }
         die "FakeSession: unknown script step kind '$kind'\n";
     }
 
@@ -1615,6 +1621,46 @@ subtest 'manager: connect-phase death derives a friendly reason from leftover ou
     } @ev);
     ok(index($blob, 'SuperSecret42') < 0,
        'the echoed password appears in no event');
+};
+
+subtest 'manager: a dying expect() becomes session_error with detail-only text' => sub {
+    # K5: expect() itself can die - the eval around it catches $@.  The raw
+    # death text may carry echoed session data, so it rides ONLY as the
+    # log-pane detail of the fatal event (the _fatal contract): event args
+    # stay empty and the UI renders a fixed msgid for the code.
+    my $fs = FakeSession->new(
+        model  => {},
+        script => [ [ 'die', 'synthetic Expect failure: password echo SuperSecret42' ] ],
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;    # _start_connect
+    $mgr->pump;    # the scripted expect() death
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    ok($fatal && $fatal->{code} eq 'session_error', 'fatal session_error');
+    is_deeply($fatal->{args}, [], 'the raw death text never rides the args');
+    like($fatal->{detail}, qr/synthetic Expect failure/,
+         'the death text rides the fatal detail (log pane only)');
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'session_error', 'the queued request failed with it');
+    is_deeply($rf->{args}, [], 'request_failed args stay empty');
+    ok(!exists $rf->{detail}, 'request_failed carries no detail');
+
+    # SECURITY: the die text may carry the echoed password.  With empty args
+    # on every event, the blob WITHOUT detail must be clean; the fatal
+    # detail is the one accepted technical surface (log pane).
+    my $blob = join("\n", map {
+        join('|', $_->{type}, $_->{code} // '',
+             join(' ', @{ $_->{args} // [] }))
+    } @ev);
+    ok(index($blob, 'SuperSecret42') < 0,
+       'the echoed password appears in no event outside the detail');
+    ok(defined $fatal->{detail}
+       && index($fatal->{detail}, 'SuperSecret42') >= 0,
+       'the secret survives only in the fatal detail');
 };
 
 subtest 'manager: spawn failure is fatal and carries the reason' => sub {

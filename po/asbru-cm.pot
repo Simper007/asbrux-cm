@@ -855,8 +855,7 @@ msgid "Connection timed out (the connect limit was exceeded by %s seconds)"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:337
-#, perl-format
-msgid "Session error: %s"
+msgid "Session error"
 msgstr ""
 
 #: lib/PACFileTransferUI.pm:338

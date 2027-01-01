@@ -99,7 +99,7 @@ my %mapper = (
     spawn_failed       => [0, 1, 'Could not start sftp: %s'],
     connect_timeout    => [1, 1, 'Connection timed out (the connect limit was exceeded by %s seconds)'],
     connect_failed     => [0, 0, 'Connection failed'],
-    session_error      => [1, 1, 'Session error: %s'],
+    session_error      => [0, 0, 'Session error'],
     session_eof        => [0, 0, 'The sftp session ended unexpectedly'],
     session_exit       => [0, 0, 'The sftp client exited unexpectedly'],
     bad_auth_type      => [0, 1, 'Unsupported authentication type: %s'],
@@ -795,6 +795,48 @@ subtest 'fatal: the concrete reason stays on the status bar (MINOR-7)' => sub {
     PACFileTransferUI::_apply_event($o,
         { type => 'phase', phase => 'failed' }, \@dialogs);
     is($status->{text}, 'Failed', 'after a reconnect the generic Failed returns');
+};
+
+subtest 'fatal: session_error keeps the raw text in the log only (K5)' => sub {
+    # K5: the raw expect() death text rides ONLY as the indented detail log
+    # line; dialog, status bar and the remembered reason are the fixed
+    # 'Session error' msgid - never the raw text (it may echo a password).
+    my $status = FakeLabel->new();
+    my $o = bless {
+        gui             => { lbl_status => $status },
+        log             => [],
+        destroyed       => 0,
+        manager         => bless({ calls => [] }, 'FakeMgr'),
+        active          => 1,
+        queued          => 1,
+        job_mirror      => [ { local_root => '/l' } ],
+        remote_blocked  => 0,
+        remote_inflight => 1,
+    }, 'PACFileTransferUI';
+    my @dialogs;
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fatal', code => 'session_error', args => [],
+          detail => 'synthetic Expect failure: password echo SuperSecret42' },
+        \@dialogs);
+    is(scalar @dialogs, 1, 'the fatal collects one error dialog');
+    is($dialogs[0]{class}, 'w-error', 'the dialog is an error window');
+    is($dialogs[0]{msg}, 'Session error',
+        'the dialog carries the fixed msgid, not the raw text');
+    is($o->{fatal_reason}, 'Session error',
+        'the remembered reason is the fixed msgid');
+    is($status->{text}, 'Session error',
+        'the status bar shows the fixed msgid');
+    is($status->{tooltip}, 'Session error',
+        'the status tooltip carries the fixed msgid too');
+    is(scalar @{ $o->{log} }, 2, 'the log carries exactly the two lines');
+    is($o->{log}[0], 'Session error', 'the log opens with the friendly line');
+    is($o->{log}[1],
+       '  synthetic Expect failure: password echo SuperSecret42',
+       'the raw death text rides only the indented detail line');
+    my $visible = join("\n", $o->{fatal_reason}, $status->{text},
+                       $status->{tooltip}, $dialogs[0]{msg}, $o->{log}[0]);
+    ok(index($visible, 'SuperSecret42') < 0,
+       'the secret appears nowhere outside the indented log line');
 };
 
 subtest 'local listing errors ride the log (MINOR-2)' => sub {

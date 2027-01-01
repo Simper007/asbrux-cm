@@ -1765,8 +1765,10 @@ sub _pump_connect {
     };
     if ($@) {
         # A dying expect() must not escape the pump tick and kill the UI
-        # timer callback; the session is gone either way.
-        $self->_fatal('session_error', ["$@"]);
+        # timer callback; the session is gone either way.  The raw death
+        # text may carry an echoed password, so it rides along as detail
+        # (log pane only, _fatal contract) and never as event args.
+        $self->_fatal('session_error', [], "$@");
         return;
     }
     my ($nr, $err, $match, $before) = @res;
@@ -1828,7 +1830,7 @@ sub _send_line {
         1;
     };
     if (!$ok) {
-        $self->_fatal('session_error', ["$@"]);
+        $self->_fatal('session_error', [], "$@");
     }
     return;
 }
@@ -1861,7 +1863,9 @@ sub _fatal_from_expect {
         # from them any more (BUG-3) - the text rides along as detail.
         $self->_fatal('session_exit', ["$err"], "$err");
     } else {
-        $self->_fatal('session_error', ["$err"]);
+        # Unlike session_exit above, no pin depends on these args, so the
+        # raw death text rides along as detail (log pane) only.
+        $self->_fatal('session_error', [], "$err");
     }
     return;
 }
@@ -1982,7 +1986,7 @@ sub _pump_active {
         if ($@) {
             # See _pump_connect: a dying expect() becomes a coded fatal,
             # never an exception escaping the UI timer callback.
-            $self->_fatal('session_error', ["$@"]);
+            $self->_fatal('session_error', [], "$@");
             return;
         }
         my ($nr, $err, $match, $before) = @res;
@@ -2029,7 +2033,7 @@ sub _pump_browse {
         };
         if ($@) {
             # See _pump_connect: a dying expect() becomes a coded fatal.
-            $self->_fatal('session_error', ["$@"]);
+            $self->_fatal('session_error', [], "$@");
             return;
         }
         my ($nr, $err, $match, $before) = @res;
@@ -2290,7 +2294,7 @@ sub _send_cmd {
     };
     if (!$ok) {
         $state->{awaiting} = 0;
-        $self->_fatal('session_error', ["$@"]);
+        $self->_fatal('session_error', [], "$@");
         return;
     }
     $state->{awaiting} = 1;

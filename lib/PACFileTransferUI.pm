@@ -335,7 +335,7 @@ sub event_text {
     elsif ($code eq 'spawn_failed')     { $text = _t('Could not start sftp: %s'); }
     elsif ($code eq 'connect_timeout')  { $text = _t('Connection timed out (the connect limit was exceeded by %s seconds)'); }
     elsif ($code eq 'connect_failed')   { $text = _t('Connection failed'); }
-    elsif ($code eq 'session_error')    { $text = _t('Session error: %s'); }
+    elsif ($code eq 'session_error')    { $text = _t('Session error'); }
     elsif ($code eq 'session_eof')      { $text = _t('The sftp session ended unexpectedly'); }
     elsif ($code eq 'session_exit')     { $text = _t('The sftp client exited unexpectedly'); }
     elsif ($code eq 'bad_auth_type')    { $text = _t('Unsupported authentication type: %s'); }
