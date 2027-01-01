@@ -329,6 +329,7 @@ sub event_text {
     elsif ($code eq 'hostkey_changed')  { $text = _t('The host key has changed (%s) - connection refused. known_hosts was not modified.'); }
     elsif ($code eq 'hostkey_refused')  { $text = _t('The host key was refused: %s'); }
     elsif ($code eq 'conn_lost')        { $text = _t('Connection lost: %s'); }
+    elsif ($code eq 'connect_lost')     { $text = _t('Connection could not be established: %s'); }
     elsif ($code eq 'dns_error')        { $text = _t('Could not resolve the host name: %s'); }
     elsif ($code eq 'auth_denied')      { $text = _t('Authentication failed: %s'); }
     elsif ($code eq 'no_passphrase')    { $text = _t('The private key needs a passphrase: %s'); }

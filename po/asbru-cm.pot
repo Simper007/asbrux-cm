@@ -831,6 +831,11 @@ msgstr ""
 
 #: lib/PACFileTransferUI.pm:332
 #, perl-format
+msgid "Connection could not be established: %s"
+msgstr ""
+
+#: lib/PACFileTransferUI.pm:332
+#, perl-format
 msgid "Could not resolve the host name: %s"
 msgstr ""
 

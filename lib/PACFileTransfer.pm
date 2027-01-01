@@ -116,21 +116,31 @@ my $RE_HOSTKEY_CHANGED = qr/REMOTE HOST IDENTIFICATION HAS CHANGED/i;
 # Fatal connection-level failures (checked before the prompt on every wait).
 my $RE_HOSTKEY_REFUSED = qr/Host key verification failed/i;
 my $RE_CONN_LOST       = qr/Connection (?:closed|reset) by|Connection refused|Connection timed out|Network is unreachable|No route to host/i;
+# K6: connect-phase variant - the SAME alternatives minus 'Connection timed
+# out'.  A timed-out connect is reported as connect_timeout, never through
+# this heuristic ('Connection lost' would be wrong there - the connection
+# was never established): the expect list no longer wakes on it, a child
+# that dies printing ssh's own timeout message is classified in
+# _connect_death_reason, and a silent child runs out the deadline.
+my $RE_CONNECT_LOST    = qr/Connection (?:closed|reset) by|Connection refused|Network is unreachable|No route to host/i;
 my $RE_NAME_RESOLUTION = qr/Name or service not known|Could not resolve hostname|nodename nor servname/i;
 my $RE_AUTH_DENIED     = qr/Permission denied/i;
 
 # BUG-3: connect-phase death classification.  When the child dies while the
 # connect wait is still running, Expect returns its leftover output as
 # $before - the only place the child's error text survives (the session is
-# hard-closed by then).  Scan it with the SAME patterns the live wait uses,
-# in the live order, and report the matched FRAGMENT only: $before may
-# carry an echoed password, so the full leftover text is never returned or
-# rendered.  Anything unrecognised falls back to the generic connect_failed;
-# the technical death text rides along as log-only detail (see _fatal).
+# hard-closed by then).  Scan it with the SAME patterns the live connect
+# wait uses, in the live order ($RE_CONNECT_LOST: no 'Connection timed out'
+# - ssh's own timeout message is classified as connect_timeout right below
+# the scan, because the child usually dies before the deadline fires), and
+# report the matched FRAGMENT only: $before may carry an echoed password,
+# so the full leftover text is never returned or rendered.  Anything
+# unrecognised falls back to the generic connect_failed; the technical
+# death text rides along as log-only detail (see _fatal).
 my @CONNECT_DEATH_CHECKS = (
     [ $RE_HOSTKEY_CHANGED => 'hostkey_changed' ],
     [ $RE_HOSTKEY_REFUSED => 'hostkey_refused' ],
-    [ $RE_CONN_LOST       => 'conn_lost' ],
+    [ $RE_CONNECT_LOST    => 'connect_lost' ],
     [ $RE_NAME_RESOLUTION => 'dns_error' ],
     [ $RE_AUTH_DENIED     => 'auth_denied' ],
 );
@@ -1759,7 +1769,7 @@ sub _pump_connect {
 
     my @res = eval {
         $self->{session}->expect($self->{tick},
-            $RE_HOSTKEY_CHANGED, $RE_HOSTKEY_REFUSED, $RE_CONN_LOST,
+            $RE_HOSTKEY_CHANGED, $RE_HOSTKEY_REFUSED, $RE_CONNECT_LOST,
             $RE_NAME_RESOLUTION, $RE_AUTH_DENIED, $RE_PASSPHRASE,
             $RE_HOSTKEY_NEW, $RE_PROMPT);
     };
@@ -1776,7 +1786,7 @@ sub _pump_connect {
     if (defined $match) {
         if    ($match =~ $RE_HOSTKEY_CHANGED)  { $self->_fatal('hostkey_changed', [$match]) }
         elsif ($match =~ $RE_HOSTKEY_REFUSED)  { $self->_fatal('hostkey_refused', [$match]) }
-        elsif ($match =~ $RE_CONN_LOST)        { $self->_fatal('conn_lost', [$match]) }
+        elsif ($match =~ $RE_CONNECT_LOST)     { $self->_fatal('connect_lost', [$match]) }
         elsif ($match =~ $RE_NAME_RESOLUTION)  { $self->_fatal('dns_error', [$match]) }
         elsif ($match =~ $RE_AUTH_DENIED)      { $self->_fatal('auth_denied', [$match]) }
         elsif ($match =~ /pass\s*phrase/i) {
@@ -1873,7 +1883,9 @@ sub _fatal_from_expect {
 # Classify a connect-phase death from the leftover output: the first live
 # pattern that matches wins (same order as _pump_connect), and ONLY the
 # matched fragment is returned - the full buffer may echo the password, so
-# it is never handed back.  No leftover, no match => connect_failed.
+# it is never handed back.  ssh's own 'Connection timed out' message =>
+# connect_timeout (the usual real TCP-timeout path).  No leftover, no match
+# => connect_failed.
 sub _connect_death_reason {
     my ($before) = @_;
     if (defined $before) {
@@ -1882,6 +1894,14 @@ sub _connect_death_reason {
                 return ($p->[1], [$&]);
             }
         }
+        # K6 review MAJOR: ssh -o ConnectTimeout=N prints 'ssh: connect to
+        # host ... Connection timed out' and EXITS at N - before the
+        # N+grace deadline fires - so a real TCP timeout almost always
+        # arrives HERE, not through the deadline branch.  Without this, the
+        # generic connect_failed would hide the timeout cause.  Same code
+        # and grace args as the deadline path.
+        return ('connect_timeout', [ _CONNECT_GRACE() ])
+            if $before =~ /Connection timed out/i;
     }
     return ('connect_failed', []);
 }

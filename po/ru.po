@@ -914,6 +914,11 @@ msgstr "Соединение потеряно: %s"
 
 #: lib/PACFileTransferUI.pm:332
 #, perl-format
+msgid "Connection could not be established: %s"
+msgstr "Не удалось установить соединение: %s"
+
+#: lib/PACFileTransferUI.pm:332
+#, perl-format
 msgid "Could not resolve the host name: %s"
 msgstr "Не удалось разрешить имя хоста: %s"
 

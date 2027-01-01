@@ -1520,6 +1520,52 @@ subtest 'manager: 1:TIMEOUT ticks are not fatal; the connect deadline is' => sub
     is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
 };
 
+subtest 'manager: a connect-phase Connection timed out match waits for the deadline' => sub {
+    # K6: the connect scan uses $RE_CONNECT_LOST, which deliberately omits
+    # 'Connection timed out'.  Real Expect cannot even return this match
+    # (the text hits no pattern of the connect expect list), so this pins
+    # the pump's tolerance: an unexpected match is ignored and the deadline
+    # still fires.  The real ssh-timeout death path is pinned in the next
+    # subtest.
+    my $now = 0;
+    my $fs = FakeSession->new(model => {},
+                              script => [ [ 'match', 'Connection timed out' ] ]);
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET),
+                              now_cb => sub { $now });
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;    # _start_connect: deadline 0+40+20
+    $mgr->pump;    # the scripted match - unexpected, ignored, keeps waiting
+    $mgr->pump;    # script exhausted: 1:TIMEOUT - keeps waiting
+    is($mgr->phase(), 'connecting', 'the timed-out match keeps the session waiting');
+    ok(!(grep { $_->{type} eq 'fatal' } @{ $mgr->drain_events }),
+       'no fatal on the timed-out match');
+    $now = 61;
+    $mgr->pump;
+    is($mgr->phase(), 'failed', 'deadline exceeded -> failed');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @{ $mgr->drain_events };
+    is($fatal->{code}, 'connect_timeout', 'connect_timeout fatal');
+    is_deeply($fatal->{args}, [ 20 ], 'grace carried in args');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: a connect-phase ssh timeout death is connect_timeout' => sub {
+    # The REAL TCP-timeout path (K6 review MAJOR): ssh -o ConnectTimeout=N
+    # prints 'ssh: connect to host ... Connection timed out' and exits at
+    # N, BEFORE the N+grace deadline fires, so the death arrives through
+    # _connect_death_reason, not the deadline branch.  It must classify as
+    # connect_timeout (same grace args) - not the generic connect_failed,
+    # which would hide the timeout cause.
+    my ($fs, $ev) = connect_fatal_case('connect timeout',
+        [ 'exit', 255,
+          'ssh: connect to host 10.0.0.99 port 22: Connection timed out' ],
+        'connect_timeout');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @$ev;
+    is_deeply($fatal->{args}, [ 20 ], 'grace carried in args');
+    is($fatal->{detail}, '3:Child PID 4242 exited with status 255',
+       'technical death text rides as detail');
+};
+
 subtest 'manager: connect-phase deaths are fatal' => sub {
     # BUG-3: a connect-phase death with no leftover output falls back to the
     # generic connect_failed; the technical Expect text rides as log-only
@@ -1540,8 +1586,8 @@ subtest 'manager: connect-phase deaths are fatal' => sub {
 
     connect_fatal_case('auth denied',
                        [ 'match', 'Permission denied' ], 'auth_denied');
-    connect_fatal_case('conn lost',
-                       [ 'match', 'Connection refused' ], 'conn_lost');
+    connect_fatal_case('connect refused',
+                       [ 'match', 'Connection refused' ], 'connect_lost');
     connect_fatal_case('dns error',
                        [ 'match', 'Name or service not known' ], 'dns_error');
     connect_fatal_case('hostkey refused',
@@ -1561,7 +1607,7 @@ subtest 'manager: connect-phase death derives a friendly reason from leftover ou
     # rides as log-only detail on the fatal event.
     my @cases = (
         [ 'ssh: connect to host 10.0.0.99 port 22: Connection refused',
-          'conn_lost', 'Connection refused' ],
+          'connect_lost', 'Connection refused' ],
         [ 'ssh: Could not resolve hostname nosuchhost: Name or service not known',
           'dns_error', 'Could not resolve hostname' ],
         [ 'Permission denied (publickey,password).',

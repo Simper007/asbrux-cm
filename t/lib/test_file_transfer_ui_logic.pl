@@ -93,6 +93,7 @@ my %mapper = (
     hostkey_changed    => [1, 1, 'The host key has changed (%s) - connection refused. known_hosts was not modified.'],
     hostkey_refused    => [1, 1, 'The host key was refused: %s'],
     conn_lost          => [1, 1, 'Connection lost: %s'],
+    connect_lost       => [1, 1, 'Connection could not be established: %s'],
     dns_error          => [1, 1, 'Could not resolve the host name: %s'],
     auth_denied        => [1, 1, 'Authentication failed: %s'],
     no_passphrase      => [1, 1, 'The private key needs a passphrase: %s'],

@@ -927,6 +927,11 @@ msgstr "Connessione persa: %s"
 
 #: lib/PACFileTransferUI.pm:332
 #, perl-format
+msgid "Connection could not be established: %s"
+msgstr "Impossibile stabilire la connessione: %s"
+
+#: lib/PACFileTransferUI.pm:332
+#, perl-format
 msgid "Could not resolve the host name: %s"
 msgstr "Impossibile risolvere il nome dell'host: %s"
 
