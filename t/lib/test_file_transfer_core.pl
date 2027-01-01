@@ -1877,6 +1877,34 @@ subtest 'manager: explicit-files download lands FLAT in the target' => sub {
     ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
 };
 
+subtest 'manager: a malformed files shape ends terminally with bad_files' => sub {
+    # Reviewer C2 MAJOR-1: enqueue stores files verbatim, so a non-arrayref
+    # shape must not die in the request_start payload copy - it has to ride
+    # to _scan_new and come back as a coded bad_files request_failed (the
+    # every-request-ends-terminally invariant, queue stays usable).
+    my $dl_target = "$TMP/mgr_files_bad";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model  => { '/remote/badf' => [ { name => 'a.txt', type => 'file', size => 3 } ] },
+        files  => { '/remote/badf/a.txt' => 'AAA' },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/remote/badf',
+                  local_target => $dl_target, files => 'a.txt');
+    is(pump_until($mgr, 20, 'finished', 'failed', 'cancelled'), 'finished',
+        'the malformed request ends without dying');
+    my @ev = @{ $mgr->drain_events };
+    my ($rs) = grep { $_->{type} eq 'request_start' } @ev;
+    ok($rs, 'request_start emitted');
+    ok(!exists $rs->{files}, 'no files payload for a malformed shape');
+    my ($rf) = grep { $_->{type} eq 'request_failed' } @ev;
+    ok($rf && $rf->{code} eq 'bad_files', 'terminal bad_files request_failed');
+    ok(!(grep { $_->{type} eq 'fatal' } @ev), 'not fatal');
+    is($mgr->phase(), 'finished', 'phase back to finished');
+    ok(!-f "$dl_target/a.txt", 'nothing written locally');
+};
+
 subtest 'manager: a failing get counts in failed like a failing put' => sub {
     # BUG-2: 'failed' covers BOTH directions - the put side is pinned above;
     # this pins the same _command_done branch for a get_error download.

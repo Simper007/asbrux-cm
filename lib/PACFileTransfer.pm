@@ -1681,9 +1681,11 @@ Event shapes (all are C<{ type => ..., ... }> hashes):
 =item * C<phase> - C<{ phase }>
 
 =item * C<request_start> / C<request_done> / C<request_failed> -
-C<{ direction, remote_base }>; C<request_done> also C<{ n, m, skipped,
-failed }> (C<n> counts put/get ATTEMPTS, C<failed> the put/get ops that
-ended in a per-file error, C<skipped> the existing-target skips),
+C<{ direction, remote_base }>; C<request_start> also carries C<{ files }>
+(an arrayref of the requested names) for explicit-file downloads only, so
+the UI can log one started line per file; C<request_done> also C<{ n, m,
+skipped, failed }> (C<n> counts put/get ATTEMPTS, C<failed> the put/get ops
+that ended in a per-file error, C<skipped> the existing-target skips),
 C<request_failed> also C<{ code, args }>
 
 =item * C<progress> - C<{ n, m, name, size }>: the C<n>-th file attempt
@@ -1957,10 +1959,13 @@ sub _start_request {
     $self->_set_phase('transferring');
     # Explicit-file downloads (TODO MAJOR-1/C10; owner decision, 2027-01-01) carry the
     # requested names so the UI can log one started line per file; dir mode
-    # and uploads emit no files payload.
+    # and uploads emit no files payload.  The ref check (not just defined)
+    # keeps a malformed files shape out of the copy: _scan_new rejects it
+    # with a coded bad_files event, so the request still ends terminally
+    # instead of dying here before validation (reviewer C2 MAJOR-1).
     my %start = (direction => $dir, remote_base => $req->{remote_base});
     $start{files} = [ @{ $req->{files} } ]
-        if $dir eq 'download' && defined $req->{files};
+        if $dir eq 'download' && ref $req->{files} eq 'ARRAY';
     $self->_event(request_start => %start);
 
     my %spec = (
