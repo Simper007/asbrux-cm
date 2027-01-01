@@ -41,6 +41,7 @@ use lib "$RealBin/../../lib", "$RealBin/../../lib/ex",
 use Test::More;
 use File::Path qw(make_path);
 use Cwd qw(abs_path);
+use POSIX qw(setlocale LC_ALL);
 
 my $tmp;
 BEGIN {
@@ -58,6 +59,15 @@ delete local $ENV{ASBRU_CRYPT_PROFILE};
 # Hard require on purpose: a silent skip would mask regressions in the very
 # code path this test guards (same reasoning as test_save_cipher_failure.pl).
 require PACMain;
+
+# Pin translations to "none" exactly like the headless logic tests: the
+# PACMain load chain (Gtk3 -init and friends in PACUtils) resets LC_ALL from
+# the ambient LANG, and the redirected RealBin points bindtextdomain at the
+# repo's res/locale - under a login shell carrying LANG=ru_RU.UTF-8 dgettext
+# would answer in Russian and break the assertions that pin the English
+# msgids.  setlocale AFTER the require, because the load chain is what
+# rewrites the locale (same pattern as t/gui/filetransfer_probe.pl).
+setlocale(LC_ALL, 'C');
 
 # _purgeUnusedOrMissingScreenshots() opens $CFG_DIR/screenshots and dies when
 # the directory is missing.
