@@ -2830,6 +2830,32 @@ sub _wPopUpMenu {
     }
  }
 
+# Resolve the GTK message type and the CSS class for a message dialog.
+# An explicit $msg_type wins over the /error/i text heuristic; an
+# explicitly passed $class wins over the w-error sync that an explicit
+# $msg_type of GTK_MESSAGE_ERROR triggers.  With neither, ERROR is
+# inferred from the text and the default is WARNING - and on that
+# heuristic path the inferred w-error replaces even an explicitly passed
+# $class (legacy behaviour, preserved and pinned by the resolution test).
+# Private helper (not exported), extracted from _wMessage so the
+# resolution is covered by a headless test.
+sub _message_style {
+    my ($msg, $class, $msg_type) = @_;
+    my $class_given = defined $class;
+    $class //= 'w-warning';
+    if (defined $msg_type) {
+        # Explicit type: skip the text heuristic, but keep the CSS class in
+        # sync so an ERROR dialog does not render with the warning style
+        # (an explicitly passed $class still wins).
+        $class = 'w-error' if !$class_given && $msg_type eq 'GTK_MESSAGE_ERROR';
+    } elsif ($msg =~ /error/i) {
+        $msg_type = 'GTK_MESSAGE_ERROR';
+        $class = 'w-error';
+    }
+    $msg_type //= 'GTK_MESSAGE_WARNING';
+    return ($msg_type, $class);
+}
+
 sub _wMessage {
     my $window = shift;
     my $msg = shift;
@@ -2842,8 +2868,6 @@ sub _wMessage {
     # unchanged: WARNING by default, ERROR (with the w-error class) when the
     # message text matches /error/i. When given, it wins over that heuristic.
     my $msg_type = shift;
-    my $class_given = defined $class;
-    $class //= 'w-warning';
 
     if (defined $window && ref $window ne 'Gtk3::Window') {
         print STDERR "WARN: Wrong parent parameter received _wMessage ",ref $window,"\n";
@@ -2852,16 +2876,7 @@ sub _wMessage {
     if (!$window) {
         $window = $PACMain::FUNCS{_MAIN}{_GUI}{main};
     }
-    if (defined $msg_type) {
-        # Explicit type: skip the text heuristic, but keep the CSS class in
-        # sync so an ERROR dialog does not render with the warning style
-        # (an explicitly passed $class still wins).
-        $class = 'w-error' if !$class_given && $msg_type eq 'GTK_MESSAGE_ERROR';
-    } elsif ($msg =~ /error/i) {
-        $msg_type = 'GTK_MESSAGE_ERROR';
-        $class = 'w-error';
-    }
-    $msg_type //= 'GTK_MESSAGE_WARNING';
+    ($msg_type, $class) = _message_style($msg, $class, $msg_type);
     my $windowConfirm = Gtk3::MessageDialog->new(
         $window,
         'GTK_DIALOG_DESTROY_WITH_PARENT',
