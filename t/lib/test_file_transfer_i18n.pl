@@ -138,8 +138,8 @@ my @lits = $ui =~ /_t\('([^']*)'\)/g;
 my %seen;
 $seen{$_}++ for @lits;
 my @ui_msgids = sort keys %seen;
-is(scalar @ui_msgids, 104,
-   'PACFileTransferUI.pm carries 104 unique _t() msgids');
+is(scalar @ui_msgids, 118,
+   'PACFileTransferUI.pm carries 118 unique _t() msgids');
 
 # No dynamic _t() call in the UI module: xgettext cannot see a variable
 # argument, so one would silently escape the catalogs.  Full-line
@@ -175,7 +175,7 @@ for my $msgid (@pacmain_msgids) {
 
 my %all = map { $_ => 1 } (@ui_msgids, @pacmain_msgids);
 my @MSGIDS = sort keys %all;
-is(scalar @MSGIDS, 110, '110 unique F4 msgids under test (104 UI + 6 PACMain)');
+is(scalar @MSGIDS, 124, '124 unique F4 msgids under test (118 UI + 6 PACMain)');
 
 ###################################################################
 # 2. Every catalog carries each msgid exactly once
@@ -233,6 +233,8 @@ my %lang_checks = (
         'Transfer files...' => ['Передача файлов'],
         '_Overwrite existing files' => ['_Перезаписывать'],
         '_Cancel'          => ['_Отмена'],
+        'Create directory' => ['Создать каталог'],
+        'Delete the selected item(s)?' => ['Удалить'],
         'Could not read the password from KeePassXC'
                                 => ['KeePassXC'],
         'The host key has changed (%s) - connection refused. '
@@ -249,6 +251,8 @@ my %lang_checks = (
         'Transfer files...' => ['Trasferimento file'],
         '_Overwrite existing files' => ['S_ovrascrivi'],
         '_Cancel'          => ['_Annulla'],
+        'Create directory' => ['Crea cartella'],
+        'Delete the selected item(s)?' => ['Eliminare'],
         'Could not read the password from KeePassXC'
                                 => ['KeePassXC'],
         'The host key has changed (%s) - connection refused. '

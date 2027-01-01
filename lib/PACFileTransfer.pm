@@ -151,7 +151,9 @@ my @CONNECT_DEATH_CHECKS = (
 # sftp-client.c): glob misses print  File "..." not found. , a non-regular
 # download prints  download ...: not a regular file , mkdir prints
 # remote mkdir "...": <reason> , and ls prints  Can't ls: "..." not found .
-my $RE_FILE_FAIL = qr/Permission denied|No such file or directory|Not a directory|Is a directory|No space left on device|Disk quota exceeded|Read-only file system|not found|Too many matches|not a regular file|Failure|Couldn't/i;
+# Protocol-level refusals ride the same line (C4 review MINOR-2): a request
+# the server cannot service prints  Bad message  or  Operation unsupported .
+my $RE_FILE_FAIL = qr/Permission denied|No such file or directory|Not a directory|Is a directory|No space left on device|Disk quota exceeded|Read-only file system|not found|Too many matches|not a regular file|Failure|Couldn't|Bad message|Operation unsupported/i;
 
 # Noise lines that parse_ls_long() silently drops before parsing entries.
 my $RE_LS_NOISE = qr/^(?:sftp>|ls\s|Listing\b|total\s)/;
@@ -1689,6 +1691,16 @@ fatal paths (C<fsop_failed> carries the fatal code), and L</cancel>
 terminates it with C<fsop_failed{code=>cancelled}> and no Ctrl-C.  An
 C<enqueue()> during an operation is queued normally and starts after it
 completes.
+
+Two documented limitations (C4 NITs, kept by decision).  The rename
+precheck is check-then-act: between the C<ls> check and the C<rename>
+command, a name taken at the target can be silently overwritten -
+neither sftp nor Perl C<rename> exposes an atomic no-replace variant on
+every platform (NIT-3).  And C<rmdir> whose target is a FILE is
+classified C<not_empty> by the precheck (the C<ls> probe prints the
+file's own entry), while the real C<rmdir> would fail with ENOTDIR -
+the entry-based mapping is kept because the operation is refused either
+way and no more precise msgid exists for it (NIT-1).
 
 =cut
 

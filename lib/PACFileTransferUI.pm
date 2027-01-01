@@ -241,6 +241,10 @@ sub local_mkdir {
 # EMPTY directory, so a collision must be caught BEFORE the call (-e OR -l:
 # a dangling symlink occupies the name just like a real file).  Any other
 # failure (missing source, permissions, ...) is the generic 'error'.
+# Known limitation (C4 NIT-3, kept): the precheck leaves a TOCTOU window -
+# a name taken at $target after the check can be silently overwritten,
+# because neither POSIX rename() nor sftp exposes an atomic no-replace
+# variant on every platform.
 sub local_rename {
     my ($path, $target) = @_;
     return { ok => 0, error => 'bad_path' }
@@ -403,8 +407,16 @@ sub event_text {
     elsif ($code eq 'browse_busy')      { $text = _t('The connection is busy, try again later'); }
     elsif ($code eq 'manager_shutdown') { $text = _t('The transfer session is already closed'); }
     elsif ($code eq 'not_found')        { $text = _t('Directory not found'); }
-    elsif ($code eq 'error')            { $text = _t('Could not read the directory: %s'); }
-    elsif ($code eq 'cancelled')        { $text = _t('Listing cancelled'); }
+    # C5 fsop codes: the operation results (the local FS helpers map their
+    # coded results to the SAME msgids) and the synchronous refusals of
+    # fs_op.  The error/cancelled branches below are fsop-only now: the
+    # ls_failed error/cancelled texts are built inline in _apply_event.
+    elsif ($code eq 'exists')           { $text = _t('A file or directory with that name already exists.'); }
+    elsif ($code eq 'not_empty')        { $text = _t('Cannot delete a non-empty directory.'); }
+    elsif ($code eq 'bad_op')           { $text = _t('Unsupported operation: %s'); }
+    elsif ($code eq 'fsop_busy')        { $text = _t('The connection is busy, try again later'); }
+    elsif ($code eq 'error')            { $text = _t('File operation failed: %s'); }
+    elsif ($code eq 'cancelled')        { $text = _t('Operation cancelled'); }
     elsif ($code eq 'hostkey_changed')  { $text = _t('The host key has changed (%s) - connection refused. known_hosts was not modified.'); }
     elsif ($code eq 'hostkey_refused')  { $text = _t('The host key was refused: %s'); }
     elsif ($code eq 'conn_lost')        { $text = _t('Connection lost: %s'); }
@@ -624,6 +636,11 @@ sub open_for {
         active_dir      => undef,
         active_base     => undef,
         job_mirror      => [],              # enqueued jobs awaiting request_start
+        fsop_queue      => [],              # C5: queued remote file operations (one fs_op at a time)
+        fsop_inflight   => 0,               # C5: an fs_op was accepted, awaiting its terminal event
+        fsop_batch      => undef,           # C5: active multi-delete batch {total, ok, fail}
+        fsop_drain      => 0,               # C5: a terminal event arrived; drain the queue at end of tick
+        fsop_refresh    => 0,               # C5: a remote fs op succeeded; re-list the panel at end of tick
         warnings_count  => 0,
         errors_count    => 0,
         log             => [],
@@ -789,6 +806,7 @@ sub _initGUI {
     $g->{btn_local_refresh}  = $local->{btn_refresh};
     $g->{lbl_local_path}     = $local->{lbl_path};
     $g->{lbl_local_empty}    = $local->{lbl_empty};
+    $g->{eb_local_empty}     = $local->{eb_empty};
     $g->{lbl_local_error}    = $local->{lbl_error};
 
     $g->{tree_remote}         = $remote->{tree};
@@ -798,6 +816,7 @@ sub _initGUI {
     $g->{btn_remote_refresh}  = $remote->{btn_refresh};
     $g->{lbl_remote_path}     = $remote->{lbl_path};
     $g->{lbl_remote_empty}    = $remote->{lbl_empty};
+    $g->{eb_remote_empty}     = $remote->{eb_empty};
     $g->{lbl_remote_error}    = $remote->{lbl_error};
 
     # 3. Action row (A.3: Upload, Download, [Overwrite] on the left; Cancel
@@ -901,9 +920,13 @@ sub _initGUI {
 
     $win->show_all();
     # show_all() re-shows everything: re-hide the conditional labels; the
-    # store-fill / error paths show them again as needed.
+    # store-fill / error paths show them again as needed.  The EventBox
+    # wrappers (M1) toggle alongside their labels - hiding/showing a
+    # container also acts on its children, so both flags stay in sync.
+    $g->{eb_local_empty}->hide();
     $g->{lbl_local_empty}->hide();
     $g->{lbl_local_error}->hide();
+    $g->{eb_remote_empty}->hide();
     $g->{lbl_remote_empty}->hide();
     $g->{lbl_remote_error}->hide();
 }
@@ -994,7 +1017,16 @@ sub _build_panel {
     # whole area (ui review nit: it used to hug the bottom edge).  Gtk3
     # valign is a GtkAlign enum, not the old Gtk2 0..1 float.
     $lbl_empty->set_valign('center');
-    $box->pack_start($lbl_empty, 1, 1, 0);
+    # C5 ui review M1: a GtkLabel is WINDOWLESS - it never receives button
+    # events, so the context menu could not open in an EMPTY panel, exactly
+    # where 'Create directory' matters most.  The EventBox owns a real
+    # GdkWindow and routes the right button to the same handler (the
+    # PACTerminal tab labels use the same trick); with an empty store
+    # get_path_at_pos() returns undef, so the menu comes up with the D4
+    # empty-area sensitivity (Create live, Rename/Delete greyed).
+    my $eb_empty = Gtk3::EventBox->new();
+    $eb_empty->add($lbl_empty);
+    $box->pack_start($eb_empty, 1, 1, 0);
 
     my $lbl_error = Gtk3::Label->new('');
     $lbl_error->set_xalign(0);
@@ -1010,6 +1042,7 @@ sub _build_panel {
         btn_refresh => $btn_refresh,
         lbl_path    => $lbl_path,
         lbl_empty   => $lbl_empty,
+        eb_empty    => $eb_empty,
         lbl_error   => $lbl_error,
     };
 }
@@ -1113,6 +1146,32 @@ sub _setupCallbacks {
         $self->_update_controls();
         1;
     });
+    # C5 (owner batch): right-click opens the file-operation context menu on
+    # the panel's OWN selection (Create directory / Rename / Delete).  The
+    # handler does its own hit-test + selection (D4) and returns 1 only for
+    # the right button; every other button falls through to the default
+    # TreeView behaviour (selection, focus).
+    $g->{tree_local}->signal_connect('button-press-event' => sub {
+        my ($tree, $ev) = @_;
+        return $self->_on_context_menu('local', $ev);
+    });
+    $g->{tree_remote}->signal_connect('button-press-event' => sub {
+        my ($tree, $ev) = @_;
+        return $self->_on_context_menu('remote', $ev);
+    });
+    # C5 ui review M1: the "Empty directory" labels sit in EventBoxes (a
+    # windowless GtkLabel never receives button events), so right-clicking
+    # the empty panel body opens the SAME menu.  The hidden tree's
+    # get_path_at_pos() returns undef, so the shared handler applies the D4
+    # empty-area sensitivity (Create live, Rename/Delete greyed).
+    $g->{eb_local_empty}->signal_connect('button-press-event' => sub {
+        my ($eb, $ev) = @_;
+        return $self->_on_context_menu('local', $ev);
+    });
+    $g->{eb_remote_empty}->signal_connect('button-press-event' => sub {
+        my ($eb, $ev) = @_;
+        return $self->_on_context_menu('remote', $ev);
+    });
 
     $g->{btn_upload}->signal_connect('clicked'   => sub { $self->_enqueue_selected_from_local(); 1 });
     $g->{btn_download}->signal_connect('clicked' => sub { $self->_enqueue_selected_from_remote(); 1 });
@@ -1165,6 +1224,13 @@ sub _tick {
     my @dialogs;
     for my $ev (@$events) {
         $self->_apply_event($ev, \@dialogs);
+    }
+    # C5: drain the remote fs-op queue once per tick (see _fsop_submit).  The
+    # fatal branch above may have cleared it; the batch summary and the
+    # listing refresh it raises land in the passes below.
+    if ($self->{fsop_drain}) {
+        $self->{fsop_drain} = 0;
+        $self->_fsop_next();
     }
     # MINOR-8: the control refresh is gated on a dirty flag - the 20 Hz pump
     # no longer recomputes sensitivity/tooltips every tick while idle (deep
@@ -1350,6 +1416,14 @@ sub _apply_event {
         @{ $self->{job_mirror} } = ();
         $self->{remote_blocked}  = 1;
         $self->{remote_inflight} = 0;
+        # C5: a fatal death ends the run - drop any queued remote file
+        # operations and the delete batch BEFORE the end-of-tick drain runs
+        # (the manager drops an in-flight fs_op silently after shutdown, so
+        # no terminal event would ever advance the queue on its own).
+        @{ $self->{fsop_queue} } = ();
+        $self->{fsop_batch}   = undef;
+        $self->{fsop_inflight} = 0;
+        $self->{fsop_refresh} = 0;
         my $line = event_text($ev->{code} // '', $ev->{args});
         $self->_log($line);
         # BUG-3: the technical death text (PID/exit status) goes to the log
@@ -1447,19 +1521,38 @@ sub _apply_event {
         $self->_revert_remote_entry();
 
     } elsif ($type eq 'fsop_done') {
-        # C4 placeholder: the manager can now run remote file operations
-        # (fs_op), but nothing in the UI triggers them yet - the context
-        # menus and the per-operation status text land in C5 (i18n pin: no
-        # new msgids in C4).  The event is consumed here; C5 refreshes the
-        # panel listing and logs the result.
+        # C5: one accepted remote file operation succeeded.  Log the concrete
+        # result (the msgids are shared with the local inline actions) and
+        # mark the queue for draining at end of tick - the fatal branch may
+        # clear it first, and the refresh must not run inside event
+        # processing.  Only rm/rmdir count toward a delete batch's summary
+        # (an interleaved mkdir/rename must not pollute it).
+        my $op = $ev->{op} // '';
+        $self->_log(_fsop_done_text($op, $ev->{path}, $ev->{target}));
+        if (ref($self->{fsop_batch}) eq 'HASH'
+            && ($op eq 'rm' || $op eq 'rmdir')) {
+            $self->{fsop_batch}{ok}++;
+        }
+        $self->{fsop_refresh} = 1;
+        $self->{fsop_drain} = 1;
     } elsif ($type eq 'fsop_failed') {
-        # C4 placeholder: log through the existing mapper - the fatal codes
-        # (conn_lost, ...) render correctly, and the unknown fsop codes
-        # ('exists', 'not_empty') fall back to the catalogued 'Unrecognized
-        # transfer message: %s'.  C5 adds dedicated msgids for the fsop
-        # codes.  Never silent: even a failure the user cannot trigger yet
-        # must not vanish.
-        $self->_log(event_text($ev->{code} // '', $ev->{args}));
+        # C5: one accepted remote file operation failed.  event_text renders
+        # the coded reason (exists/not_empty/error/cancelled + the fatal
+        # family); never silent.  A user cancel ends the whole batch (the
+        # remaining ops are dropped); a fatal code is handled by clearing the
+        # batch in the 'fatal' branch below, which arrives in the same tick
+        # BEFORE the end-of-tick drain runs.
+        my $code = $ev->{code} // '';
+        $self->_log(event_text($code, $ev->{args}));
+        if (ref($self->{fsop_batch}) eq 'HASH'
+            && ($ev->{op} // '') =~ /\A(?:rm|rmdir)\z/) {
+            $self->{fsop_batch}{fail}++;
+        }
+        if ($code eq 'cancelled') {
+            @{ $self->{fsop_queue} } = ();
+            $self->{fsop_batch} = undef;
+        }
+        $self->{fsop_drain} = 1;
     }
     # MINOR-8: any applied event can change control-relevant state (active,
     # queued, remote_inflight, remote_blocked, ...); the gated refresh in
@@ -1671,17 +1764,18 @@ sub _fill_local_store {
     my $n = $self->_fill_store($self->{gui}{store_local}, $entries, 0);
     # Empty store: swap the tree for the centered "Empty directory" label so
     # the label owns the whole panel body (ui review nit: it used to hug the
-    # bottom edge under an empty tree).
-    if ($n > 0) { $self->{gui}{sw_local}->show(); $self->{gui}{lbl_local_empty}->hide(); }
-    else        { $self->{gui}{sw_local}->hide(); $self->{gui}{lbl_local_empty}->show(); }
+    # bottom edge under an empty tree).  The EventBox wrapper (M1) toggles
+    # alongside the label so right-clicks reach the menu in an empty panel.
+    if ($n > 0) { $self->{gui}{sw_local}->show(); $self->{gui}{eb_local_empty}->hide(); $self->{gui}{lbl_local_empty}->hide(); }
+    else        { $self->{gui}{sw_local}->hide(); $self->{gui}{eb_local_empty}->show(); $self->{gui}{lbl_local_empty}->show(); }
 }
 
 sub _fill_remote_store {
     my ($self, $entries) = @_;
     my $n = $self->_fill_store($self->{gui}{store_remote}, $entries, 1);
-    # Same tree/label swap as the local panel (see _fill_local_store).
-    if ($n > 0) { $self->{gui}{sw_remote}->show(); $self->{gui}{lbl_remote_empty}->hide(); }
-    else        { $self->{gui}{sw_remote}->hide(); $self->{gui}{lbl_remote_empty}->show(); }
+    # Same tree/label/EventBox swap as the local panel (see _fill_local_store).
+    if ($n > 0) { $self->{gui}{sw_remote}->show(); $self->{gui}{eb_remote_empty}->hide(); $self->{gui}{lbl_remote_empty}->hide(); }
+    else        { $self->{gui}{sw_remote}->hide(); $self->{gui}{eb_remote_empty}->show(); $self->{gui}{lbl_remote_empty}->show(); }
 }
 
 # Translate a local_list error code into its msgid (A.4).
@@ -1845,6 +1939,338 @@ sub _enqueue_selected_from_remote {
 }
 
 # ---------------------------------------------------------------------------
+# C5: context-menu file operations (Create directory / Rename / Delete)
+# ---------------------------------------------------------------------------
+
+# Right-click on one panel's TreeView (D4).  The handler does its own
+# hit-test: a clicked row that is NOT selected becomes the ONLY selection
+# (the action then targets what was clicked, never a stale multi-selection);
+# a clicked row that IS selected keeps the whole selection; an empty area
+# leaves the selection untouched.  The menu is transient - its sensitivity
+# is computed HERE, not in _update_controls (A.3), and it follows WHERE the
+# user clicked (D4): Create is always live (a directory-level action, D3);
+# Rename/Delete act on the selection and stay greyed out for an empty-area
+# click even when rows are selected; Rename additionally needs a SINGLE
+# selection (D2).  Returns 1 for the right button (consumed), 0 for every
+# other button so the default TreeView behaviour (selection, focus) runs.
+sub _on_context_menu {
+    my ($self, $panel, $ev) = @_;
+    return 0 unless defined $ev && $ev->button == 3;
+    return 1 if $self->{destroyed} || $self->{closing};
+    my $tree = $self->{gui}{"tree_$panel"};
+    return 0 unless ref $tree;
+
+    my ($path) = $tree->get_path_at_pos($ev->x, $ev->y);
+    my $on_row = defined $path;
+    if ($on_row) {
+        my ($aref) = $tree->get_selection()->get_selected_rows();
+        my @cur = (ref $aref eq 'ARRAY') ? @$aref : ();
+        my $hit = grep { "$_" eq "$path" } @cur;
+        if (!$hit) {
+            # D4: right-click on an unselected row selects it ALONE.
+            $tree->get_selection()->unselect_all();
+            $tree->get_selection()->select_path($path);
+        }
+    }
+
+    my $rows = $self->_selected_rows($tree);
+    my $n = scalar @$rows;
+    my @items = (
+        {
+            label     => _t('Create directory'),
+            # C5 ui review m1: a REMOTE create needs the live listing's
+            # directory (remote_path, D3) - before the first ls completes
+            # _on_create_dir would be a silent no-op, so grey it out.  The
+            # local panel always has its cwd.
+            sensitive => ($panel eq 'local' || defined $self->{remote_path}) ? 1 : 0,
+            code      => sub { $self->_on_create_dir($panel) },
+        },
+        { separator => 1 },
+        {
+            label     => _t('Rename'),
+            sensitive => ($on_row && $n == 1) ? 1 : 0,
+            code      => sub { $self->_on_rename($panel) },
+        },
+        {
+            label     => _t('Delete'),
+            sensitive => ($on_row && $n >= 1) ? 1 : 0,
+            code      => sub { $self->_on_delete($panel) },
+        },
+    );
+    _wPopUpMenu(\@items, $ev);
+    return 1;
+}
+
+# C5: validate one NAME typed into a create/rename prompt (D2/D3).  Trims
+# the surrounding whitespace and requires a single path component (no '/',
+# no control characters, not '.' or '..').  Returns ($name, $state): 'ok'
+# with the usable name, 'empty' for a blank entry (a silent no-op) or 'bad'
+# with the trimmed name (the caller logs the refusal).  _wEnterValue's
+# Cancel (undef) is handled by the caller before this runs.
+sub _fsop_check_name {
+    my ($typed) = @_;
+    my $name = defined $typed ? $typed : '';
+    $name =~ s/\A\s+//;
+    $name =~ s/\s+\z//;
+    return ($name, 'empty') if $name eq '';
+    return ($name, 'bad') if $name eq '.' || $name eq '..';
+    return ($name, 'bad') if $name =~ m{/};
+    return ($name, 'bad') if $name =~ /[\x00-\x1f\x7f]/;
+    return ($name, 'ok');
+}
+
+# C5 D3: "Create directory" - one new subdirectory in the panel's CURRENT
+# directory.  Local: the synchronous helper, then a re-list.  Remote: fs_op
+# mkdir (the terminal event logs the result and re-lists).  A malformed name
+# is logged and nothing is created.
+sub _on_create_dir {
+    my ($self, $panel) = @_;
+    return if $self->{destroyed} || $self->{closing};
+    my $typed = _wEnterValue($self->{window},
+        _t('Create directory'), _t('Directory name:'), '');
+    return unless defined $typed;
+    my ($name, $state) = _fsop_check_name($typed);
+    return if $state eq 'empty';
+    if ($state eq 'bad') {
+        $self->_log(sprintf($panel eq 'local'
+            ? _t('Invalid local path: %s') : _t('Invalid remote path: %s'),
+            $name));
+        return;
+    }
+    if ($panel eq 'local') {
+        my $path = remote_child($self->{local_cwd} // '/', $name);
+        my $r = local_mkdir($path);
+        if ($r->{ok}) {
+            $self->_log(sprintf(_t('Created directory: %s'), $path));
+            $self->_local_refresh();
+        } else {
+            $self->_log(_fsop_error_text($r->{error}, $path));
+        }
+    } else {
+        return unless defined $self->{remote_path};
+        $self->_fsop_submit(op => 'mkdir',
+            path => remote_child($self->{remote_path}, $name));
+    }
+}
+
+# C5 D2: rename the SINGLE selected entry (the menu item is insensitive on
+# any other selection count).  Local: the synchronous helper, then a re-list.
+# Remote: fs_op rename - the manager prechecks the destination (ls -ln), so
+# a collision fails with 'exists' without overwriting anything.
+sub _on_rename {
+    my ($self, $panel) = @_;
+    return if $self->{destroyed} || $self->{closing};
+    my $tree = $self->{gui}{"tree_$panel"};
+    return unless ref $tree;
+    my $rows = $self->_selected_rows($tree);
+    return unless @$rows == 1;
+    my $row = $rows->[0];
+    my $typed = _wEnterValue($self->{window},
+        _t('Rename'), _t('Rename to'), $row->{name});
+    return unless defined $typed;
+    my ($name, $state) = _fsop_check_name($typed);
+    return if $state eq 'empty';
+    if ($state eq 'bad') {
+        $self->_log(sprintf($panel eq 'local'
+            ? _t('Invalid local path: %s') : _t('Invalid remote path: %s'),
+            $name));
+        return;
+    }
+    return if $name eq $row->{name};    # same name: nothing to do
+    if ($panel eq 'local') {
+        my $src = remote_child($self->{local_cwd} // '/', $row->{name});
+        my $dst = remote_child($self->{local_cwd} // '/', $name);
+        my $r = local_rename($src, $dst);
+        if ($r->{ok}) {
+            $self->_log(sprintf(_t('Renamed %s to %s'), $src, $dst));
+            $self->_local_refresh();
+        } else {
+            $self->_log(_fsop_error_text($r->{error}, $src));
+        }
+    } else {
+        return unless defined $self->{remote_path};
+        $self->_fsop_submit(op => 'rename',
+            path   => remote_child($self->{remote_path}, $row->{name}),
+            target => remote_child($self->{remote_path}, $name));
+    }
+}
+
+# C5 D1+D5: delete the selected entries - ONE confirmation for the whole
+# selection (default 'no'), then one operation per item.  Local: the
+# synchronous helper per item (a symlink unlinks, an empty dir rmdirs, a
+# non-empty dir is refused with 'not_empty'), then ONE re-list.  Remote: one
+# fs_op per item, sequenced by the UI queue (the manager's session is
+# strictly sequential); the batch summary lands when the queue drains.
+sub _on_delete {
+    my ($self, $panel) = @_;
+    return if $self->{destroyed} || $self->{closing};
+    my $tree = $self->{gui}{"tree_$panel"};
+    return unless ref $tree;
+    my $rows = $self->_selected_rows($tree);
+    return unless @$rows;
+    # C5 review MINOR-1: a second REMOTE delete while the previous batch is
+    # still draining would overwrite fsop_batch - the old results would be
+    # counted into the new batch and the first summary lost.  Refuse with
+    # the manager's own busy wording (same msgid as the fsop_busy event);
+    # the local branch touches no fsop state and stays unguarded.
+    if ($panel eq 'remote'
+        && ($self->{fsop_inflight} || @{ $self->{fsop_queue} }
+            || (ref $self->{fsop_batch} eq 'HASH'))) {
+        $self->_log(_t('The connection is busy, try again later'));
+        # ui review MINOR-1: the log pane is collapsed by default, so the
+        # refusal also rides the status bar (same pattern as the fatal
+        # branch) - otherwise the click looks like a dead menu item.
+        $self->_set_status(_t('The connection is busy, try again later'));
+        return;
+    }
+    return unless $self->_show_confirm(_t('Delete the selected item(s)?'));
+
+    if ($panel eq 'local') {
+        my ($ok, $fail) = (0, 0);
+        for my $row (@$rows) {
+            my $path = remote_child($self->{local_cwd} // '/', $row->{name});
+            my $r = local_delete($path);
+            if ($r->{ok}) {
+                $self->_log(sprintf(_t('Deleted: %s'), $path));
+                $ok++;
+            } else {
+                $self->_log(_fsop_error_text($r->{error}, $path));
+                $fail++;
+            }
+        }
+        if (@$rows > 1) {
+            $self->_log(sprintf(_t('Deleted %s. Failed: %s.'), $ok, $fail));
+        }
+        $self->_local_refresh();
+        return;
+    }
+
+    return unless defined $self->{remote_path};
+    # One confirm, then the queue: the first fs_op goes out now, the rest
+    # drain one per terminal event (see _fsop_submit/_fsop_next).  is_dir is
+    # '1' ONLY for real remote directories (a symlink stays '0' and unlinks
+    # like a file, plan 2 p.4).
+    $self->{fsop_batch} = { total => scalar(@$rows), ok => 0, fail => 0 };
+    for my $row (@$rows) {
+        my $rc = $self->_fsop_submit(
+            op   => ((defined($row->{is_dir}) && $row->{is_dir} eq '1')
+                    ? 'rmdir' : 'rm'),
+            path => remote_child($self->{remote_path}, $row->{name}));
+        # A synchronous refusal (fsop_busy / bad_remote_base / shutdown)
+        # already emitted its coded error event AND dropped the batch - stop
+        # queuing so the refusal is not repeated once per row.
+        last unless $rc;
+    }
+    return;
+}
+
+# C5: queue ONE remote file operation.  The manager's sftp session is
+# strictly sequential - a parallel fs_op is rejected with fsop_busy - so the
+# UI drains its own queue: the first call goes out immediately, the rest wait
+# for the terminal event (fsop_done/fsop_failed -> _fsop_next at end of
+# tick).  Returns 1 when the op was accepted or queued; 0 on a synchronous
+# refusal, which already emitted its coded error event AND dropped the whole
+# batch (the queue must not stall or spin on refusals that produce no
+# terminal event).  A THROWN exception is logged and drops the batch the
+# same way (fs_op answers refusals with coded events, so a die is an
+# internal bug - C5 review MINOR-2); the no-manager branch resets for the
+# same "a refusal drops the batch" contract (NIT-2).
+sub _fsop_submit {
+    my ($self, %args) = @_;
+    my $m = $self->{manager};
+    if (!$m) {
+        @{ $self->{fsop_queue} } = ();
+        $self->{fsop_batch} = undef;
+        return 0;
+    }
+    if ($self->{fsop_inflight}) {
+        push @{ $self->{fsop_queue} }, {
+            op   => $args{op},
+            path => $args{path},
+            ($args{op} eq 'rename' ? (target => $args{target}) : ()),
+        };
+        return 1;
+    }
+    my $rc = eval { $m->fs_op(%args) };
+    if (!$rc) {
+        # MINOR-2 (C5 review): a die from fs_op must not vanish - log it
+        # (the _tick/_maybe_browse pattern) and drop the batch like any
+        # refusal.  A plain coded rejection leaves $@ empty.
+        my $why = $@;
+        if ($why) {
+            $why =~ s/\s+\z//;
+            $self->_log(sprintf(_t('ERROR: %s'), $why));
+        }
+        @{ $self->{fsop_queue} } = ();
+        $self->{fsop_batch} = undef;
+        return 0;
+    }
+    $self->{fsop_inflight} = 1;
+    return 1;
+}
+
+# C5: end-of-tick drain of the remote fs-op queue.  Submits the next queued
+# op, or finishes the batch: the multi-delete summary (counts - the per-item
+# lines above already name every file) and a forced re-list when anything
+# succeeded, so the tree shows the result.
+sub _fsop_next {
+    my ($self) = @_;
+    $self->{fsop_inflight} = 0;
+    my $next = shift @{ $self->{fsop_queue} };
+    if (ref $next eq 'HASH') {
+        $self->_fsop_submit(%$next);
+        return;
+    }
+    my $b = $self->{fsop_batch};
+    $self->{fsop_batch} = undef;
+    if (ref $b eq 'HASH' && ($b->{total} // 0) > 1) {
+        $self->_log(sprintf(_t('Deleted %s. Failed: %s.'),
+            $b->{ok} // 0, $b->{fail} // 0));
+    }
+    if (delete $self->{fsop_refresh}) {
+        $self->_remote_refresh();
+    }
+    return;
+}
+
+# C5: the per-operation success line (fsop_done; the local inline actions
+# build the same strings).  $target is the rename destination (rename only).
+# The defensive last branch names an op the UI never sends (the manager
+# rejects bad_op before an operation can run, so it is unreachable in
+# practice) rather than dropping the line.
+sub _fsop_done_text {
+    my ($op, $path, $target) = @_;
+    $op = defined $op ? $op : '';
+    $path = defined $path ? $path : '';
+    if ($op eq 'mkdir') {
+        return sprintf(_t('Created directory: %s'), $path);
+    } elsif ($op eq 'rename') {
+        return sprintf(_t('Renamed %s to %s'),
+            $path, defined $target ? $target : '');
+    } elsif ($op eq 'rm' || $op eq 'rmdir') {
+        return sprintf(_t('Deleted: %s'), $path);
+    }
+    return sprintf(_t('Unsupported operation: %s'), $op);
+}
+
+# C5: map a coded FS-op failure to its log line.  'exists' and 'not_empty'
+# have dedicated msgids (shared by the local helpers and the fsop codes);
+# anything else - the generic 'error', which carries no reason of its own -
+# names the path under the generic fsop msgid.  'bad_path' cannot reach the
+# local handlers (the path is built from the current directory and a
+# validated name), so it falls through to the generic line too.
+sub _fsop_error_text {
+    my ($code, $path) = @_;
+    $code = defined $code ? $code : '';
+    $path = defined $path ? $path : '';
+    return _t('A file or directory with that name already exists.')
+        if $code eq 'exists';
+    return _t('Cannot delete a non-empty directory.')
+        if $code eq 'not_empty';
+    return sprintf(_t('File operation failed: %s'), $path);
+}
+
+# ---------------------------------------------------------------------------
 # Control sensitivity (single writer: every set_sensitive lives here, A.3)
 # ---------------------------------------------------------------------------
 
@@ -1901,9 +2327,14 @@ sub _update_controls {
     $g->{btn_download}->set_sensitive(
         ($m && defined($self->{local_cwd}) && defined($self->{remote_path})
             && !$closing && $remote_sel_ok) ? 1 : 0);
+    # C5 review MINOR-3: fs ops (delete/rename/create) are cancellable by
+    # the manager too (fsop_failed{cancelled}), so Cancel must light up
+    # while a batch is in flight or queued - otherwise a mistaken batch
+    # could not be stopped.
     $g->{btn_cancel}->set_sensitive(
         ($m && !$closing
             && ($self->{active} || $self->{queued} > 0 || $self->{remote_inflight}
+                || $self->{fsop_inflight} || @{ $self->{fsop_queue} }
                 || $phase eq 'connecting' || $phase eq 'transferring')) ? 1 : 0);
     $g->{btn_close}->set_sensitive($closing ? 0 : 1);
     # MINOR-1 (C20 ui review): with the synchronous 'Closing...' grey
@@ -2057,7 +2488,11 @@ sub _on_close {
     my ($self) = @_;
     return 1 if $self->{closing};
 
-    my $busy    = $self->{active} || $self->{queued} > 0;
+    # C5 review MINOR-3: fs ops count as busy too - closing mid-batch must
+    # confirm and cancel (the manager ends it with fsop_failed{cancelled},
+    # which the UI handles) instead of silently dropping the queue.
+    my $busy    = $self->{active} || $self->{queued} > 0
+        || $self->{fsop_inflight} || @{ $self->{fsop_queue} };
     my $listing = $self->{remote_inflight};
     # A listing accepted while the session is still connecting/opening (the
     # open flow primes remote_desired='/' and the first tick connects on

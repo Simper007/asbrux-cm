@@ -4,8 +4,10 @@
 # window (lib/PACFileTransferUI.pm): the event_text mapper (msgids, argument
 # arity, ref/undef normalisation), the path helpers, format_size,
 # sort_entries, local_list, the local FS operation helpers
-# (local_mkdir/local_rename/local_delete) and the prepare_auth credential
-# chain (happy path, every error code, the KeePass branch, live-cfg laziness).
+# (local_mkdir/local_rename/local_delete), the C5 context-menu file
+# operations (name validation, D4 menu dispatch, the fs-op queue sequencing,
+# the cancel/fatal batch clearing) and the prepare_auth credential chain
+# (happy path, every error code, the KeePass branch, live-cfg laziness).
 #
 # No Gtk widget is created, no D-Bus is touched and no process is spawned;
 # the only GTK dependency is the gtk_init that PACUtils runs at load time
@@ -89,8 +91,12 @@ my %mapper = (
     browse_busy        => [0, 0, 'The connection is busy, try again later'],
     manager_shutdown   => [0, 0, 'The transfer session is already closed'],
     not_found          => [0, 0, 'Directory not found'],
-    error              => [0, 1, 'Could not read the directory: %s'],
-    cancelled          => [0, 0, 'Listing cancelled'],
+    exists             => [0, 0, 'A file or directory with that name already exists.'],
+    not_empty          => [0, 0, 'Cannot delete a non-empty directory.'],
+    bad_op             => [1, 1, 'Unsupported operation: %s'],
+    fsop_busy          => [0, 0, 'The connection is busy, try again later'],
+    error              => [0, 1, 'File operation failed: %s'],
+    cancelled          => [0, 0, 'Operation cancelled'],
     hostkey_changed    => [1, 1, 'The host key has changed (%s) - connection refused. known_hosts was not modified.'],
     hostkey_refused    => [1, 1, 'The host key was refused: %s'],
     conn_lost          => [1, 1, 'Connection lost: %s'],
@@ -185,10 +191,23 @@ subtest 'event_text: mapping, arity and argument handling' => sub {
          qr/known_hosts was not modified/, 'hostkey_changed mentions known_hosts');
     is(PACFileTransferUI::event_text('not_found'), 'Directory not found',
        'ls_failed not_found is the panel label');
-    is(PACFileTransferUI::event_text('cancelled'), 'Listing cancelled',
-       'ls_failed cancelled is the panel label');
+    # C5: error/cancelled are fsop-only now (the ls_failed texts are inline
+    # in _apply_event); the fsop codes carry the file-operation msgids.
+    is(PACFileTransferUI::event_text('cancelled'), 'Operation cancelled',
+       'fsop cancelled is the batch-level label');
     is(PACFileTransferUI::event_text('error', ['boom']),
-       'Could not read the directory: boom', 'ls_failed error carries the reason');
+       'File operation failed: boom', 'fsop error carries the reason');
+    is(PACFileTransferUI::event_text('exists'),
+       'A file or directory with that name already exists.',
+       'a create/rename collision gets the dedicated msgid');
+    is(PACFileTransferUI::event_text('not_empty'),
+       'Cannot delete a non-empty directory.',
+       'rmdir on a non-empty directory gets the dedicated msgid');
+    is(PACFileTransferUI::event_text('bad_op', ['chmod']),
+       'Unsupported operation: chmod', 'an unknown fs op names itself');
+    is(PACFileTransferUI::event_text('fsop_busy'),
+       'The connection is busy, try again later',
+       'fsop_busy reuses the busy msgid');
     # BUG-3: connect-phase death and session_exit render friendly - the
     # technical death text (PID/exit status) never reaches the user; the
     # core still carries it in args (pins keep passing) and in the fatal
@@ -478,6 +497,367 @@ subtest 'local FS operation helpers (mkdir/rename/delete)' => sub {
         ok(PACFileTransferUI::local_delete($broken)->{ok},
            'delete: a dangling symlink is removed');
         ok(!-l $broken, 'delete: the dangling link is gone');
+    }
+};
+
+subtest 'C5 context-menu file operations (headless)' => sub {
+    # --- name validation ------------------------------------------------------
+    is_deeply([ PACFileTransferUI::_fsop_check_name('  new dir  ') ],
+              [ 'new dir', 'ok' ], 'a padded name is trimmed');
+    is_deeply([ PACFileTransferUI::_fsop_check_name('ok.name') ],
+              [ 'ok.name', 'ok' ], 'dots inside a name are fine');
+    is_deeply([ PACFileTransferUI::_fsop_check_name('') ],
+              [ '', 'empty' ], 'a blank entry is a silent no-op');
+    is_deeply([ PACFileTransferUI::_fsop_check_name(undef) ],
+              [ '', 'empty' ], 'undef counts as blank');
+    is_deeply([ PACFileTransferUI::_fsop_check_name('.') ],
+              [ '.', 'bad' ], 'a dot-alone name is refused');
+    is_deeply([ PACFileTransferUI::_fsop_check_name('..') ],
+              [ '..', 'bad' ], 'dot-dot is refused');
+    is_deeply([ PACFileTransferUI::_fsop_check_name('a/b') ],
+              [ 'a/b', 'bad' ], 'a slash is refused (one component only)');
+    is_deeply([ PACFileTransferUI::_fsop_check_name("tab\there") ],
+              [ "tab\there", 'bad' ], 'control characters are refused');
+
+    # --- menu dispatch + sensitivity (D4) ------------------------------------
+    # _wPopUpMenu records the item list; the handler subs are stubbed so the
+    # dispatch is observed without touching the FS or a display.
+    my (@menu, @dispatched);
+    {
+        no warnings 'redefine';
+        local *PACFileTransferUI::_wPopUpMenu = sub { push @menu, $_[0]; };
+        local *PACFileTransferUI::_on_create_dir =
+            sub { push @dispatched, "create:$_[1]"; };
+        local *PACFileTransferUI::_on_rename =
+            sub { push @dispatched, "rename:$_[1]"; };
+        local *PACFileTransferUI::_on_delete =
+            sub { push @dispatched, "delete:$_[1]"; };
+
+        my $rows = {
+            '0' => { name => 'f1', type => 'file', is_dir => '0' },
+            '1' => { name => 'd1', type => 'dir',  is_dir => '1' },
+        };
+        my $o = bless {
+            gui       => { tree_local => FakeTree->new(hit => '0', sel => [], rows => $rows) },
+            log       => [],
+            destroyed => 0,
+            closing   => 0,
+        }, 'PACFileTransferUI';
+
+        # right-click on an UNSELECTED row: it becomes the only selection and
+        # all three actions go live (single row).
+        my $rc = PACFileTransferUI::_on_context_menu($o, 'local',
+            FakeEvent->new(button => 3));
+        is($rc, 1, 'the right button is consumed');
+        is(scalar @menu, 1, 'the menu popped up');
+        is_deeply([ map { $_->{label} // '-' } @{ $menu[0] } ],
+                  [ 'Create directory', '-', 'Rename', 'Delete' ],
+                  'the menu carries Create / Rename / Delete with a separator');
+        is($menu[0][0]{sensitive}, 1, 'Create is always live (D3)');
+        is($menu[0][2]{sensitive}, 1, 'a single clicked row enables Rename');
+        is($menu[0][3]{sensitive}, 1, 'a single clicked row enables Delete');
+        is_deeply($o->{gui}{tree_local}{sel}{paths}, [ '0' ],
+            'the unselected clicked row became the ONLY selection');
+
+        # every item dispatches to its handler on the OWN panel
+        $menu[0][0]{code}->();
+        $menu[0][2]{code}->();
+        $menu[0][3]{code}->();
+        is_deeply(\@dispatched, [ 'create:local', 'rename:local', 'delete:local' ],
+            'the items dispatch to the local panel handlers');
+
+        # left button: no menu, the event falls through
+        @menu = (); @dispatched = ();
+        $rc = PACFileTransferUI::_on_context_menu($o, 'local',
+            FakeEvent->new(button => 1));
+        is($rc, 0, 'the left button is not consumed');
+        is(scalar @menu, 0, 'the left button pops no menu');
+
+        # empty area (hit undef) with an existing selection: Create only (D4);
+        # the selection is left alone.
+        @menu = ();
+        $o->{gui}{tree_local} =
+            FakeTree->new(hit => undef, sel => [ '0', '1' ], rows => $rows);
+        $rc = PACFileTransferUI::_on_context_menu($o, 'local',
+            FakeEvent->new(button => 3));
+        is($rc, 1, 'an empty-area right-click is still consumed');
+        is($menu[0][0]{sensitive}, 1, 'Create stays live on an empty area');
+        is($menu[0][2]{sensitive}, 0, 'an empty-area click greys Rename out (D4)');
+        is($menu[0][3]{sensitive}, 0, 'an empty-area click greys Delete out (D4)');
+        is_deeply($o->{gui}{tree_local}{sel}{paths}, [ '0', '1' ],
+            'an empty-area click leaves the selection untouched');
+        is_deeply($o->{gui}{tree_local}{sel}{ops}, [],
+            'no selection ops ran for an empty area');
+
+        # right-click on a row INSIDE a multi-selection: the selection stays,
+        # Rename greys out (n>1), Delete stays live.
+        @menu = ();
+        $o->{gui}{tree_local} =
+            FakeTree->new(hit => '0', sel => [ '0', '1' ], rows => $rows);
+        PACFileTransferUI::_on_context_menu($o, 'local',
+            FakeEvent->new(button => 3));
+        is($menu[0][2]{sensitive}, 0, 'Rename greys out on a multi-selection');
+        is($menu[0][3]{sensitive}, 1, 'Delete stays live on a multi-selection');
+        is_deeply($o->{gui}{tree_local}{sel}{paths}, [ '0', '1' ],
+            'a selected clicked row keeps the whole selection');
+
+        # m1 (C5 ui review): a REMOTE Create needs the live listing's
+        # directory - before the first ls completes it greys out (the click
+        # would be a silent no-op), once the listing lands it goes live.
+        # The LOCAL panel always has its cwd (the case above).
+        @menu = ();
+        $o->{gui}{tree_remote} =
+            FakeTree->new(hit => '0', sel => [], rows => $rows);
+        PACFileTransferUI::_on_context_menu($o, 'remote',
+            FakeEvent->new(button => 3));
+        is($menu[0][0]{sensitive}, 0,
+            'remote Create greys out before the first listing (m1)');
+        $o->{remote_path} = '/r';
+        @menu = ();
+        PACFileTransferUI::_on_context_menu($o, 'remote',
+            FakeEvent->new(button => 3));
+        is($menu[0][0]{sensitive}, 1,
+            'remote Create goes live once the listing lands (m1)');
+
+        # a dying window swallows the menu
+        @menu = ();
+        $o->{destroyed} = 1;
+        $rc = PACFileTransferUI::_on_context_menu($o, 'local',
+            FakeEvent->new(button => 3));
+        is($rc, 1, 'a destroyed window still consumes the right button');
+        is(scalar @menu, 0, 'a destroyed window pops no menu');
+    }
+
+    # --- remote fs-op sequencing ----------------------------------------------
+    # A stub window wide enough for the fsop event branches (log, status,
+    # progress, remote error label) plus the queue state; FakeMgr records the
+    # fs_op calls and serves the configured rc.
+    my $mk_seq = sub {
+        my (%over) = @_;
+        # 'defined', not ref(): an override is a BLESSED FakeMgr (same parser
+        # workaround as the _maybe_browse stub - a nested 'bless {...}' next
+        # to a %over expansion trips the Perl 5.40 parser).
+        my $mgr = delete $over{manager};
+        $mgr = bless { calls => [], fsop_calls => [], fsop_rc => 1 }, 'FakeMgr'
+            unless defined $mgr;
+        return bless {
+            gui             => { lbl_status       => FakeLabel->new(),
+                                 progress         => FakeProgress->new(),
+                                 lbl_remote_error => FakeLabel->new() },
+            log             => [],
+            destroyed       => 0,
+            closing         => 0,
+            manager         => $mgr,
+            remote_path     => '/r',
+            remote_desired  => undef,
+            remote_inflight => 0,
+            remote_blocked  => 0,
+            active          => 0,
+            queued          => 0,
+            job_mirror      => [],
+            fsop_queue      => [],
+            fsop_inflight   => 0,
+            fsop_batch      => undef,
+            fsop_drain      => 0,
+            fsop_refresh    => 0,
+            %over,
+        }, 'PACFileTransferUI';
+    };
+
+    # first submit goes out; a second one queues (the manager is sequential)
+    my $o = $mk_seq->();
+    is(PACFileTransferUI::_fsop_submit($o, op => 'mkdir', path => '/r/new'), 1,
+        'the first fs_op is accepted');
+    is($o->{fsop_inflight}, 1, 'the in-flight flag is raised');
+    is(PACFileTransferUI::_fsop_submit($o, op => 'rm', path => '/r/f1'), 1,
+        'the busy op is accepted (queued)');
+    is(scalar @{ $o->{manager}{fsop_calls} }, 1, 'the queued op is NOT sent yet');
+    is(scalar @{ $o->{fsop_queue} }, 1, 'the op sits in the UI queue');
+
+    # the terminal event logs, raises the refresh + drain flags
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fsop_done', op => 'mkdir', path => '/r/new' }, []);
+    is($o->{fsop_drain}, 1, 'fsop_done raises the end-of-tick drain');
+    is($o->{fsop_refresh}, 1, 'fsop_done raises the listing refresh');
+    ok((grep { /Created directory: \/r\/new/ } @{ $o->{log} }),
+        'fsop_done names the created directory');
+
+    # the drain sends the queued op in order
+    PACFileTransferUI::_fsop_next($o);
+    is_deeply($o->{manager}{fsop_calls}[1], { op => 'rm', path => '/r/f1' },
+        'the queued op drains in order');
+    is($o->{fsop_inflight}, 1, 'the drained op is in flight');
+    is_deeply($o->{fsop_queue}, [], 'the queue is empty after the drain');
+
+    # a delete batch: counts only rm/rmdir, summary at total > 1 on drain
+    $o->{fsop_batch} = { total => 2, ok => 0, fail => 0 };
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fsop_done', op => 'rm', path => '/r/f1' }, []);
+    is($o->{fsop_batch}{ok}, 1, 'a successful rm advances the batch');
+    $o->{fsop_queue} = [];
+    PACFileTransferUI::_fsop_next($o);
+    ok((grep { /Deleted 1\. Failed: 0\./ } @{ $o->{log} }),
+        'the batch summary lands when the queue drains (total > 1)');
+    ok(!defined $o->{fsop_batch}, 'the batch is consumed');
+    is_deeply($o->{manager}{calls}, [ '/r' ],
+        'the pending refresh re-lists the remote directory');
+
+    # a user cancel drops the rest of the batch
+    $o = $mk_seq->();
+    $o->{fsop_batch} = { total => 2, ok => 0, fail => 0 };
+    $o->{fsop_queue} = [ { op => 'rm', path => '/r/f2' } ];
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fsop_failed', op => 'rm', path => '/r/f1',
+          code => 'cancelled' }, []);
+    is_deeply($o->{fsop_queue}, [], 'a cancel drops the rest of the queue');
+    ok(!defined $o->{fsop_batch}, 'a cancel drops the batch');
+    is($o->{fsop_drain}, 1, 'a cancel still raises the drain');
+    ok((grep { /Operation cancelled/ } @{ $o->{log} }),
+        'the cancel is logged');
+
+    # a coded failure logs its dedicated msgid and counts toward the batch
+    $o = $mk_seq->();
+    $o->{fsop_batch} = { total => 1, ok => 0, fail => 0 };
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fsop_failed', op => 'rmdir', path => '/r/d',
+          code => 'not_empty' }, []);
+    is($o->{fsop_batch}{fail}, 1, 'a failed rmdir counts toward the batch');
+    ok((grep { /Cannot delete a non-empty directory\./ } @{ $o->{log} }),
+        'not_empty gets the dedicated msgid');
+
+    # a fatal death clears the WHOLE fs-op state (before the drain runs)
+    $o = $mk_seq->();
+    $o->{fsop_queue}     = [ { op => 'rm', path => '/r/x' } ];
+    $o->{fsop_batch}     = { total => 3, ok => 1, fail => 0 };
+    $o->{fsop_inflight}  = 1;
+    $o->{fsop_refresh}   = 1;
+    $o->{active}         = 1;
+    $o->{queued}         = 1;
+    $o->{remote_inflight} = 1;
+    PACFileTransferUI::_apply_event($o,
+        { type => 'fatal', code => 'conn_lost', args => ['down'] }, []);
+    is_deeply($o->{fsop_queue}, [], 'a fatal death drops the fs-op queue');
+    ok(!defined $o->{fsop_batch}, 'a fatal death drops the batch');
+    is($o->{fsop_inflight}, 0, 'a fatal death clears the inflight flag');
+    is($o->{fsop_refresh}, 0, 'a fatal death clears the pending refresh');
+
+    # a synchronous refusal (fs_op returns 0) drops queue+batch and stops
+    # the delete loop after ONE attempt - no error event per row
+    my $confirm_yes = 0;
+    {
+        no warnings 'redefine';
+        local *PACFileTransferUI::_wConfirm = sub { return $confirm_yes; };
+        my $mgr = bless { calls => [], fsop_calls => [], fsop_rc => 0 },
+                      'FakeMgr';
+        $o = $mk_seq->(
+            manager => $mgr,
+            gui     => { tree_remote => FakeTree->new(
+                            hit => '0', sel => [ '0', '1' ],
+                            rows => {
+                                '0' => { name => 'f1', type => 'file', is_dir => '0' },
+                                '1' => { name => 'f2', type => 'file', is_dir => '0' },
+                            } ) });
+        # declined at the confirm: nothing runs
+        PACFileTransferUI::_on_delete($o, 'remote');
+        is_deeply($o->{manager}{fsop_calls}, [], 'a declined confirm deletes nothing');
+        ok(!defined $o->{fsop_batch}, 'a declined confirm leaves no batch');
+
+        # accepted confirm, refused fs_op: ONE attempt, no per-row loop
+        $confirm_yes = 1;
+        PACFileTransferUI::_on_delete($o, 'remote');
+        is(scalar @{ $o->{manager}{fsop_calls} }, 1,
+            'a refused fs_op is attempted ONCE (no per-row repetition)');
+        is_deeply($o->{manager}{fsop_calls}[0],
+            { op => 'rm', path => '/r/f1' },
+            'the single attempt names the first selected row');
+        is_deeply($o->{fsop_queue}, [], 'the refusal drops the queue');
+        ok(!defined $o->{fsop_batch}, 'the refusal drops the batch');
+    }
+
+    # MINOR-2 (C5 review): a THROWN fs_op exception is an internal bug - it
+    # must be logged (the shared ERROR msgid), not swallowed, and still drop
+    # the batch like any refusal.
+    {
+        my $mgr = bless { calls => [], fsop_calls => [], fsop_die => 1 },
+                      'FakeMgr';
+        $o = $mk_seq->(manager => $mgr);
+        $o->{fsop_batch} = { total => 1, ok => 0, fail => 0 };
+        is(PACFileTransferUI::_fsop_submit($o, op => 'rm', path => '/r/f1'), 0,
+            'a thrown fs_op exception is treated as a refusal');
+        ok(!defined $o->{fsop_batch}, 'the throw drops the batch');
+        is_deeply($o->{fsop_queue}, [], 'the throw drops the queue');
+        is(scalar @{ $o->{log} }, 1, 'the throw logs exactly one line');
+        like($o->{log}[0], qr/^ERROR: stub fs_op failure$/,
+            'the throw rides the shared ERROR msgid (MINOR-2)');
+    }
+
+    # NIT-2 (C5 review): the no-manager branch keeps the same "refusal drops
+    # the batch" contract - a batch set before a vanished manager must not
+    # survive.  ($mk_seq always installs a manager, so the stub is direct.)
+    $o = bless {
+        gui           => { lbl_status       => FakeLabel->new(),
+                           progress         => FakeProgress->new(),
+                           lbl_remote_error => FakeLabel->new() },
+        log           => [],
+        destroyed     => 0,
+        closing       => 0,
+        manager       => undef,
+        fsop_queue    => [ { op => 'rm', path => '/r/x' } ],
+        fsop_batch    => { total => 2, ok => 0, fail => 0 },
+        fsop_inflight => 0,
+    }, 'PACFileTransferUI';
+    is(PACFileTransferUI::_fsop_submit($o, op => 'mkdir', path => '/r/new'), 0,
+        'a vanished manager refuses the op');
+    is_deeply($o->{fsop_queue}, [],
+        'the no-manager branch drops the queue too (NIT-2)');
+    ok(!defined $o->{fsop_batch}, 'and the batch (NIT-2)');
+
+    # MINOR-1 (C5 review): a second REMOTE delete while the previous batch
+    # is still draining would overwrite fsop_batch (mixed counters, lost
+    # summary) - refuse with the busy msgid BEFORE the confirm dialog.  The
+    # LOCAL branch touches no fsop state and stays unguarded.  _show_confirm
+    # records and refuses (0), so nothing touches the FS either way.
+    {
+        no warnings 'redefine';
+        my @confirms;
+        local *PACFileTransferUI::_show_confirm =
+            sub { push @confirms, $_[1]; return 0; };
+        my $mgr = bless { calls => [], fsop_calls => [], fsop_rc => 1 },
+                      'FakeMgr';
+        my $rows1 = { '0' => { name => 'f1', type => 'file', is_dir => '0' } };
+        $o = $mk_seq->(manager => $mgr, fsop_inflight => 1);
+        $o->{gui}{tree_remote} = FakeTree->new(hit => '0', sel => [ '0' ],
+                                               rows => $rows1);
+        $o->{gui}{tree_local}  = FakeTree->new(hit => '0', sel => [ '0' ],
+                                               rows => $rows1);
+        PACFileTransferUI::_on_delete($o, 'remote');
+        is(scalar @confirms, 0,
+            'an in-flight batch refuses a second delete BEFORE the confirm (MINOR-1)');
+        ok((grep { /The connection is busy/ } @{ $o->{log} }),
+            "the refusal rides the manager's busy msgid");
+        is($o->{gui}{lbl_status}{text},
+            'The connection is busy, try again later',
+            'the refusal also rides the status bar (ui review MINOR-1)');
+        is_deeply($o->{manager}{fsop_calls}, [], 'and submits nothing');
+
+        # a queued op counts as busy too, and the refusal leaves it alone
+        @confirms = ();
+        $o->{log} = [];
+        $o->{fsop_inflight} = 0;
+        $o->{fsop_queue} = [ { op => 'rm', path => '/r/f2' } ];
+        PACFileTransferUI::_on_delete($o, 'remote');
+        is(scalar @confirms, 0, 'a queued fs-op also refuses a second delete');
+        is_deeply($o->{fsop_queue}, [ { op => 'rm', path => '/r/f2' } ],
+            'the refusal leaves the running queue untouched');
+
+        # the LOCAL branch is not guarded: with fsop state live it still
+        # reaches the confirm (refused here, so no FS access)
+        @confirms = ();
+        $o->{fsop_inflight} = 1;
+        PACFileTransferUI::_on_delete($o, 'local');
+        is(scalar @confirms, 1, 'a local delete is not busy-guarded (MINOR-1)');
+        is_deeply($o->{manager}{fsop_calls}, [],
+            'the local delete path submits no fs_op');
     }
 };
 
@@ -1219,6 +1599,7 @@ subtest 'C3 path Entries: Enter navigates, failures revert the bar' => sub {
                 lbl_remote_error => FakeLabel->new(),
                 store_remote     => $store,
                 sw_remote        => FakeVis->new(),
+                eb_remote_empty  => FakeVis->new(),
                 lbl_remote_empty => FakeLabel->new(),
             },
             log            => [],
@@ -1227,6 +1608,10 @@ subtest 'C3 path Entries: Enter navigates, failures revert the bar' => sub {
             remote_path    => undef,
             remote_pending => '/srv/gone',
         }, 'PACFileTransferUI';
+        # M1: the empty label AND its EventBox wrapper start visible (the
+        # _initGUI re-hide leaves them that way after show_all) and must
+        # toggle together once the store fills.
+        $o->{gui}{lbl_remote_empty}->show();
         PACFileTransferUI::_apply_event($o,
             { type => 'ls_done', path => '/srv/gone', entries => [
                 { name => 'x.txt', type => 'file', size => 3 },
@@ -1236,6 +1621,37 @@ subtest 'C3 path Entries: Enter navigates, failures revert the bar' => sub {
             'the bar mirrors the committed listing');
         ok(!exists $o->{remote_pending}, 'ls_done consumes the anchor');
         is(scalar @{ $store->{rows} }, 1, 'the row lands in the store');
+        is($o->{gui}{sw_remote}{shown}, 1, 'the tree is shown');
+        is($o->{gui}{eb_remote_empty}{shown}, 0,
+            'the EventBox hides with the label once the store fills (M1)');
+        is($o->{gui}{lbl_remote_empty}{shown}, 0,
+            'and so does the empty label');
+    }
+
+    # An EMPTY listing swaps the tree for the label AND its EventBox wrapper
+    # (M1): a right-click on an empty panel must still reach the menu.
+    {
+        my $o = bless {
+            gui => {
+                lbl_remote_path  => FakeEntry->new('/srv/empty'),
+                lbl_remote_error => FakeLabel->new(),
+                store_remote     => FakeStore->new(),
+                sw_remote        => FakeVis->new(),
+                eb_remote_empty  => FakeVis->new(0),
+                lbl_remote_empty => FakeLabel->new(),
+            },
+            log            => [],
+            destroyed      => 0,
+            closing        => 0,
+            remote_path    => undef,
+            remote_pending => '/srv/empty',
+        }, 'PACFileTransferUI';
+        PACFileTransferUI::_apply_event($o,
+            { type => 'ls_done', path => '/srv/empty', entries => [] }, []);
+        is($o->{gui}{sw_remote}{shown}, 0, 'an empty listing hides the tree');
+        is($o->{gui}{eb_remote_empty}{shown}, 1,
+            'and shows the EventBox wrapper (M1)');
+        is($o->{gui}{lbl_remote_empty}{shown}, 1, 'with the label inside');
     }
 
     # Escape focus guard (D6): with a path bar focused, Escape reverts the
@@ -1452,6 +1868,10 @@ subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => s
             remote_blocked  => 0,
             active          => 0,
             queued          => 0,
+            # MINOR-3 (C5 review): _update_controls reads the fs-op state
+            # for Cancel sensitivity - the stub must carry it.
+            fsop_inflight   => 0,
+            fsop_queue      => [],
             %over,
         );
         return bless \%obj, 'PACFileTransferUI';
@@ -1537,6 +1957,21 @@ subtest '_update_controls: remote navigation busy gating (MINOR-4/MINOR-5)' => s
     PACFileTransferUI::_update_controls($o);
     is($o->{gui}{chk_overwrite}{sensitive}, 1,
         'the overwrite checkbox is live when idle');
+
+    # MINOR-3 (C5 review): an fs-op batch is cancellable too - Cancel
+    # lights up while one is in flight or queued, with no transfer running.
+    $o = $mk_ui->(fsop_inflight => 1);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_cancel}{sensitive}, 1,
+        'an in-flight fs-op batch lights Cancel up');
+    $o = $mk_ui->(fsop_queue => [ { op => 'rm', path => '/r/x' } ]);
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_cancel}{sensitive}, 1,
+        'a queued fs-op batch lights Cancel up too');
+    $o = $mk_ui->();
+    PACFileTransferUI::_update_controls($o);
+    is($o->{gui}{btn_cancel}{sensitive}, 0,
+        'Cancel stays dark when nothing runs');
 
     # Closing greys the whole control surface, Close itself included
     # (MINOR-1: the checkbox used to stay live inside the grey surface).
@@ -1703,6 +2138,10 @@ subtest '_on_close: Closing... first, teardown deferred (MINOR-6)' => sub {
             active          => 0,
             queued          => 0,
             remote_inflight => 0,
+            # MINOR-3 (C5 review): _on_close counts an fs-op batch as busy -
+            # the stub must carry the state it reads.
+            fsop_inflight   => 0,
+            fsop_queue      => [],
             manager         => bless({ calls => [], phase => 'ready' },
                                      'FakeMgr'),
             %over,
@@ -1741,6 +2180,20 @@ subtest '_on_close: Closing... first, teardown deferred (MINOR-6)' => sub {
     $idle[0]->();
     is_deeply($o2->{manager}{calls}, ['cancel', 'shutdown'],
         'the deferred teardown cancels before shutting down');
+
+    # An fs-op batch counts as busy too (MINOR-3): the same confirm wording
+    # and cancel-before-shutdown - no silent drop of a draining queue.
+    @msgs = (); @idle = (); @destroyed = ();
+    $answer = 1;
+    my $o2b = $mk->(fsop_inflight => 1,
+                    fsop_queue    => [ { op => 'rm', path => '/r/f2' } ]);
+    PACFileTransferUI::_on_close($o2b);
+    is(scalar @msgs, 1, 'an in-flight fs-op batch asks for confirmation');
+    like($msgs[0], qr/Cancel it and close/,
+        'the cancelling wording is reused (no separate fs-op text)');
+    $idle[0]->();
+    is_deeply($o2b->{manager}{calls}, ['cancel', 'shutdown'],
+        'the deferred teardown cancels the batch before shutting down');
 
     # Refusing the confirmation changes nothing at all.
     @msgs = (); @idle = (); @destroyed = ();
@@ -1803,6 +2256,10 @@ subtest 'shutdown_all wins the race: the deferred teardown no-ops (MINOR-6)' => 
         active          => 0,
         queued          => 0,
         remote_inflight => 0,
+        # MINOR-3 (C5 review): _on_close reads the fs-op state for its
+        # busy check - the direct bless must carry it too.
+        fsop_inflight   => 0,
+        fsop_queue      => [],
         uuid            => 'race-1',
         manager         => bless({ calls => [], phase => 'ready' },
                                  'FakeMgr'),
@@ -1948,9 +2405,10 @@ sub applyMask {
 }
 
 # ---------------------------------------------------------------------------
-# Minimal transfer-manager stand-in for the _maybe_browse/_tick/_on_close
-# tests: records the browse_ls calls and the lifecycle calls, never touches
-# a session.  rc => 0 simulates a rejection, die => 1 a thrown exception;
+# Minimal transfer-manager stand-in for the _maybe_browse/_tick/_on_close and
+# the C5 fs-op tests: records the browse_ls and fs_op calls and the lifecycle
+# calls, never touches a session.  rc => 0 simulates a rejection, die => 1 a
+# thrown exception; fsop_rc/fsop_die shape the fs_op answer;
 # events/pump_rc/phase feed the pump-shaped tests.
 # ---------------------------------------------------------------------------
 package FakeMgr;
@@ -1960,6 +2418,12 @@ sub browse_ls {
     push @{ $self->{calls} }, $path;
     die "stub browse_ls failure\n" if $self->{die};
     return $self->{rc} // 1;
+}
+sub fs_op {
+    my ($self, %args) = @_;
+    push @{ $self->{fsop_calls} }, { %args };
+    die "stub fs_op failure\n" if $self->{fsop_die};
+    return $self->{fsop_rc} // 1;
 }
 sub cancel       { push @{ $_[0]{calls} }, 'cancel'; }
 sub shutdown     { push @{ $_[0]{calls} }, 'shutdown'; }
@@ -2009,7 +2473,8 @@ sub set    { my ($s, $it, @cols) = @_; %{ $s->{rows}[$it] } = @cols; }
 # ---------------------------------------------------------------------------
 package FakeVis;
 
-sub new  { my ($class) = @_; return bless { shown => 1 }, $class; }
+sub new  { my ($class, $shown) = @_;
+           return bless { shown => (defined $shown ? $shown : 1) }, $class; }
 sub show { $_[0]{shown} = 1; }
 sub hide { $_[0]{shown} = 0; }
 
@@ -2073,3 +2538,64 @@ sub grab_focus       { $_[0]{grabbed} = 1; }
 package FakeKey;
 
 sub keyval { return $_[0]{kv} }
+
+# ---------------------------------------------------------------------------
+# Minimal TreeView/selection/model stand-ins for the C5 context-menu tests:
+# get_path_at_pos serves the configured hit path (undef = an empty area),
+# the selection records its unselect/select ops, and the model serves the
+# row values the sensitivity rules read (columns 1/3/4 = name/type/is_dir).
+# ---------------------------------------------------------------------------
+package FakeModel;
+
+# BEGIN-time: the named subs below are hoisted at compile time, but the
+# subtests run long before the interpreter reaches this file end - a plain
+# runtime 'my %COL = (...)' would still be EMPTY when they call get_value
+# (2027-01-02: every model-derived name came out undef).
+my %COL;
+BEGIN { %COL = (1 => 'name', 3 => 'type', 4 => 'is_dir'); }
+
+sub new       { my ($class, %rows) = @_; return bless { rows => \%rows }, $class; }
+sub get_iter  { my ($s, $p) = @_; return exists $s->{rows}{$p} ? $p : undef; }
+sub get_value { my ($s, $p, $col) = @_; return $s->{rows}{$p}{ $COL{$col} // '' }; }
+
+package FakeSel;
+
+sub new {
+    my ($class, @paths) = @_;
+    return bless { paths => [@paths], ops => [] }, $class;
+}
+sub get_selected_rows { my $s = shift; return ([ @{ $s->{paths} } ], $s->{model}); }
+sub unselect_all { my $s = shift; push @{ $s->{ops} }, 'unselect'; $s->{paths} = []; }
+sub select_path  {
+    my ($s, $p) = @_;
+    push @{ $s->{ops} }, "select:$p";
+    push @{ $s->{paths} }, $p;
+}
+
+package FakeTree;
+
+# rows: path-string => { name, type, is_dir }; sel: initially selected paths;
+# hit: the path get_path_at_pos serves (undef = an empty area).
+sub new {
+    my ($class, %a) = @_;
+    my $sel = FakeSel->new();
+    $sel->{model} = FakeModel->new(%{ $a{rows} // {} });
+    $sel->{paths} = [ @{ $a{sel} // [] } ];
+    return bless { hit => $a{hit}, sel => $sel }, $class;
+}
+sub get_path_at_pos { return $_[0]{hit}; }
+sub get_selection   { return $_[0]{sel}; }
+
+# ---------------------------------------------------------------------------
+# Minimal event stand-in for the context-menu tests (button/x/y only).
+# ---------------------------------------------------------------------------
+package FakeEvent;
+
+sub new {
+    my ($class, %a) = @_;
+    return bless { button => $a{button} // 3, x => $a{x} // 0, y => $a{y} // 0 },
+                 $class;
+}
+sub button { return $_[0]{button}; }
+sub x      { return $_[0]{x}; }
+sub y      { return $_[0]{y}; }

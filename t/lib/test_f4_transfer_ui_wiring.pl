@@ -9,7 +9,10 @@
 #     the C21 keyboard access (mnemonic action row, Escape/F5 accelerators,
 #     tab-chain exclusions) and the C3 editable path bars (Enter navigates,
 #     Escape reverts a focused bar, failed navigation reverts the text,
-#     empty bars and a closing window are inert);
+#     empty bars and a closing window are inert); plus the C5 context-menu
+#     file operations (right-click menu on both panels, Create directory /
+#     Rename / Delete with D4 sensitivity, the fs-op queue plumbing and the
+#     fsop_done/fsop_failed event bookkeeping);
 #   - PACMain: ONE 'Transfer files...' tree menu item gated by
 #     PACFileTransfer::evaluate_gate (lazy require of the UI module inside
 #     code) and the _quitProgram shutdown_all hook after the terminal loop;
@@ -120,8 +123,12 @@ my %mapper = (
     browse_busy        => [0, 0, 'The connection is busy, try again later'],
     manager_shutdown   => [0, 0, 'The transfer session is already closed'],
     not_found          => [0, 0, 'Directory not found'],
-    error              => [0, 1, 'Could not read the directory: %s'],
-    cancelled          => [0, 0, 'Listing cancelled'],
+    exists             => [0, 0, 'A file or directory with that name already exists.'],
+    not_empty          => [0, 0, 'Cannot delete a non-empty directory.'],
+    bad_op             => [1, 1, 'Unsupported operation: %s'],
+    fsop_busy          => [0, 0, 'The connection is busy, try again later'],
+    error              => [0, 1, 'File operation failed: %s'],
+    cancelled          => [0, 0, 'Operation cancelled'],
     hostkey_changed    => [1, 1, 'The host key has changed (%s) - connection refused. known_hosts was not modified.'],
     hostkey_refused    => [1, 1, 'The host key was refused: %s'],
     conn_lost          => [1, 1, 'Connection lost: %s'],
@@ -160,10 +167,12 @@ for my $code (sort keys %mapper) {
 }
 like($event_src, qr/sprintf\(_t\('Unrecognized transfer message: %s'\), \$code\)/,
     'unknown codes fall back to a message naming the code');
-# ls_failed-specific texts (plan 2 p.3): pinned exactly.
+# ls_failed-specific texts (plan 2 p.3): pinned exactly.  C5 moved the
+# cancelled text inline into _apply_event - the event_text 'cancelled'
+# branch is fsop-only now.
 like($event_src, qr/\$code eq 'not_found'\)\s*\{\s*\$text = _t\('Directory not found'\); \}/,
     'ls_failed not_found text is the panel label, not a dialog');
-like($event_src, qr/\$code eq 'cancelled'\)\s*\{\s*\$text = _t\('Listing cancelled'\); \}/,
+like($apply, qr/_set_remote_error\(_t\('Listing cancelled'\)\);/,
     'ls_failed cancelled text is the panel label');
 
 # --- 6. secret safety -------------------------------------------------------------
@@ -386,5 +395,132 @@ like($ui, qr/\$log_view->set_can_focus\(0\);/,
     'the read-only log is not focusable');
 my $n_nofocus = () = $ui_code =~ /set_can_focus\(0\)/g;
 is($n_nofocus, 2, 'exactly two widgets leave the tab chain');
+
+# --- 13. C5 context-menu file operations ------------------------------------------
+# Both TreeViews AND both empty-label EventBoxes route the right button
+# through the shared handler; the handler hit-tests the clicked row, fixes
+# the selection (D4) and pops the shared transient menu with per-item
+# sensitivity.
+my @bp = $ui =~ /signal_connect\('button-press-event' => sub \{/g;
+is(scalar(@bp), 4, 'button-press-event is connected on both trees AND both empty-label EventBoxes');
+like($ui, qr/return \$self->_on_context_menu\('local', \$ev\);/,
+    'the local tree routes the context menu to the shared handler');
+like($ui, qr/return \$self->_on_context_menu\('remote', \$ev\);/,
+    'the remote tree routes it too');
+# M1 (ui review): a windowless GtkLabel never receives button events, so
+# the "Empty directory" labels sit in EventBoxes - a right-click on an
+# EMPTY panel opens the same menu (hidden tree => get_path_at_pos undef =>
+# D4 empty-area sensitivity).
+like($ui, qr/my \$eb_empty = Gtk3::EventBox->new\(\);\s*\n\s*\$eb_empty->add\(\$lbl_empty\);/,
+    'the empty label is wrapped in an EventBox (M1)');
+like($ui, qr/\$box->pack_start\(\$eb_empty, 1, 1, 0\);/,
+    'the EventBox takes the label\'s old slot with the same geometry');
+like($ui, qr/\$g->\{eb_local_empty\}\s*= \$local->\{eb_empty\};/,
+    'the local EventBox is aliased into the gui hash');
+like($ui, qr/\$g->\{eb_remote_empty\}\s*= \$remote->\{eb_empty\};/,
+    'the remote EventBox too');
+like($ui, qr/\$g->\{eb_local_empty\}->hide\(\);\s*\n\s*\$g->\{lbl_local_empty\}->hide\(\);/,
+    "show_all's re-hide covers the EventBox beside the label");
+like($ui, qr/\$g->\{eb_remote_empty\}->hide\(\);\s*\n\s*\$g->\{lbl_remote_empty\}->hide\(\);/,
+    'the remote re-hide too');
+like($ui, qr/\$self->\{gui\}\{eb_local_empty\}->show\(\); \$self->\{gui\}\{lbl_local_empty\}->show\(\);/,
+    'the fill pass shows the EventBox and the label together');
+like($ui, qr/\$self->\{gui\}\{eb_remote_empty\}->hide\(\); \$self->\{gui\}\{lbl_remote_empty\}->hide\(\);/,
+    'and hides them together once the store fills');
+my $cm = extract_sub($ui, '_on_context_menu');
+ok(defined $cm, '_on_context_menu body extracted');
+like($cm, qr/return 0 unless defined \$ev && \$ev->button == 3;/,
+    'only the right button is consumed');
+like($cm, qr/return 1 if \$self->\{destroyed\} \|\| \$self->\{closing\};/,
+    'a dying window swallows the menu');
+like($cm, qr/get_path_at_pos\(\$ev->x, \$ev->y\)/,
+    'the handler hit-tests the clicked row');
+like($cm, qr/\$tree->get_selection\(\)->unselect_all\(\);\s*\n\s*\$tree->get_selection\(\)->select_path\(\$path\);/,
+    'an unselected clicked row becomes the ONLY selection (D4)');
+like($cm, qr/_wPopUpMenu\(\\\@items, \$ev\);/, 'the menu is the shared transient popup');
+like($cm, qr/label\s*=> _t\('Create directory'\),\s*\n(?:\s*#[^\n]*\n)*\s*sensitive => \(\$panel eq 'local' \|\| defined \$self->\{remote_path\}\) \? 1 : 0,/,
+    'Create needs a live directory: local always, remote only after the first listing (m1)');
+like($cm, qr/label\s*=> _t\('Rename'\),\s*\n\s*sensitive => \(\$on_row && \$n == 1\) \? 1 : 0,/,
+    'Rename needs a single selection on a row (D2/D4)');
+like($cm, qr/label\s*=> _t\('Delete'\),\s*\n\s*sensitive => \(\$on_row && \$n >= 1\) \? 1 : 0,/,
+    'Delete needs a row under the cursor (D4)');
+# Name validation: one trimmed path component, no slashes/control chars.
+my $cn = extract_sub($ui, '_fsop_check_name');
+ok(defined $cn, '_fsop_check_name body extracted');
+like($cn, qr/\$name =~ s\/\\A\\s\+\/\/;/, 'the typed name is left-trimmed');
+like($cn, qr/return \(\$name, 'bad'\) if \$name =~ m\{\/\};/, 'a slash is refused');
+like($cn, qr/return \(\$name, 'bad'\) if \$name =~ \/\[\\x00-\\x1f\\x7f\]\//,
+    'control characters are refused');
+# The three handlers: shared entry dialog, sync local helpers, fs_op remote.
+my $cd = extract_sub($ui, '_on_create_dir');
+ok(defined $cd, '_on_create_dir body extracted');
+like($cd, qr/_wEnterValue\(\$self->\{window\},/,
+    'the create prompt is the shared entry dialog (no MessageDialog)');
+like($cd, qr/local_mkdir\(/, 'the local create uses the sync helper');
+like($cd, qr/_fsop_submit\(op => 'mkdir'/, 'the remote create is an fs_op mkdir');
+my $rnm = extract_sub($ui, '_on_rename');
+ok(defined $rnm, '_on_rename body extracted');
+like($rnm, qr/_wEnterValue\(\$self->\{window\},/, 'the rename prompt is the shared entry dialog');
+like($rnm, qr/return unless \@\$rows == 1;/, 'rename re-checks the single selection');
+like($rnm, qr/local_rename\(/, 'the local rename uses the sync helper');
+like($rnm, qr/_fsop_submit\(op => 'rename'/, 'the remote rename is an fs_op rename');
+my $dl = extract_sub($ui, '_on_delete');
+ok(defined $dl, '_on_delete body extracted');
+like($dl, qr/_show_confirm\(_t\('Delete the selected item\(s\)\?'\)\)/,
+    'delete always asks first, one confirm for the whole selection (D5)');
+like($dl, qr/local_delete\(/, 'the local delete uses the sync helper');
+like($dl, qr/last unless \$rc;/,
+    'a synchronous remote refusal stops the batch (no error per row)');
+# MINOR-1 (C5 review): a second REMOTE delete while the previous batch is
+# still draining would overwrite fsop_batch (mixed counters, lost summary)
+# - refuse with the manager's own busy wording, BEFORE the confirm dialog.
+like($dl, qr/if \(\$panel eq 'remote'\s*\n\s*&& \(\$self->\{fsop_inflight\} \|\| \@\{ \$self->\{fsop_queue\} \}\s*\n\s*\|\| \(ref \$self->\{fsop_batch\} eq 'HASH'\)\)\) \{\s*\n\s*\$self->_log\(_t\('The connection is busy, try again later'\)\);/,
+    'a second remote delete during an active batch is refused with the busy msgid (MINOR-1)');
+like($dl, qr/\$self->_log\(_t\('The connection is busy, try again later'\)\);\s*\n(?:\s*#[^\n]*\n)*\s*\$self->_set_status\(_t\('The connection is busy, try again later'\)\);/,
+    'the busy refusal also rides the status bar (ui review MINOR-1)');
+ok(index($dl, 'The connection is busy') < index($dl, '_show_confirm'),
+    'the busy refusal comes BEFORE the confirm dialog (no wasted prompt)');
+# Queue plumbing: submit guards on the in-flight op, the tick drains.
+my $fs = extract_sub($ui, '_fsop_submit');
+ok(defined $fs, '_fsop_submit body extracted');
+like($fs, qr/if \(\$self->\{fsop_inflight\}\) \{/, 'submit queues while an fs_op is in flight');
+like($fs, qr/push \@\{ \$self->\{fsop_queue\} \}/, 'the busy op is queued, not lost');
+like($fs, qr/\@\{ \$self->\{fsop_queue\} \} = \(\);\s*\n\s*\$self->\{fsop_batch\} = undef;/,
+    'a synchronous refusal drops the queue AND the batch');
+# NIT-2 (C5 review): the no-manager branch keeps the same "refusal drops
+# the batch" contract - a batch set before a vanished manager must not
+# survive.
+like($fs, qr/if \(!\$m\) \{\s*\n\s*\@\{ \$self->\{fsop_queue\} \} = \(\);\s*\n\s*\$self->\{fsop_batch\} = undef;\s*\n\s*return 0;\s*\}/,
+    'the no-manager branch drops the queue and the batch too (NIT-2)');
+# MINOR-2 (C5 review): fs_op answers refusals with coded events, so a THROWN
+# exception is an internal bug - it must be logged, not swallowed.
+like($fs, qr/my \$rc = eval \{ \$m->fs_op\(%args\) \};\s*\n\s*if \(!\$rc\) \{\s*\n(?:\s*#[^\n]*\n)*\s*my \$why = \$@;/,
+    'a thrown fs_op exception is captured (MINOR-2)');
+like($fs, qr/if \(\$why\) \{\s*\n\s*\$why =~ s\/\\s\+\\z\/\/;\s*\n\s*\$self->_log\(sprintf\(_t\('ERROR: %s'\), \$why\)\);/,
+    'and logged through the shared ERROR msgid (MINOR-2)');
+like($tick, qr/if \(\$self->\{fsop_drain\}\) \{\s*\n\s*\$self->\{fsop_drain\} = 0;\s*\n\s*\$self->_fsop_next\(\);/,
+    'the tick drains the fs-op queue once per pass');
+# Terminal events: per-op log + batch bookkeeping + drain; fatal clears all.
+like($apply, qr/_fsop_done_text\(\$op, \$ev->\{path\}, \$ev->\{target\}\)/,
+    'fsop_done logs the concrete result');
+like($apply, qr/\$self->\{fsop_batch\}\{ok\}\+\+;/,
+    'a successful rm/rmdir advances the delete batch');
+like($apply, qr/\$self->\{fsop_refresh\} = 1;\s*\n\s*\$self->\{fsop_drain\} = 1;/,
+    'fsop_done raises the listing refresh and the drain');
+like($apply, qr/\$self->\{fsop_batch\}\{fail\}\+\+;/,
+    'a failed rm/rmdir counts toward the batch summary');
+like($apply, qr/if \(\$code eq 'cancelled'\) \{\s*\n\s*\@\{ \$self->\{fsop_queue\} \} = \(\);\s*\n\s*\$self->\{fsop_batch\} = undef;/,
+    'a user cancel drops the rest of the batch');
+like($apply, qr/\@\{ \$self->\{fsop_queue\} \} = \(\);\s*\n\s*\$self->\{fsop_batch\}\s*= undef;\s*\n\s*\$self->\{fsop_inflight\} = 0;\s*\n\s*\$self->\{fsop_refresh\} = 0;/,
+    'a fatal death clears the whole fs-op state');
+# MINOR-3 (C5 review): fs ops are cancellable by the manager too, so the
+# control surface must reflect them - Cancel lights up during a batch, and
+# closing mid-batch confirms + cancels instead of silently dropping it.
+like($upd, qr/\$self->\{fsop_inflight\} \|\| \@\{ \$self->\{fsop_queue\} \}\s*\n\s*\|\| \$phase eq 'connecting'/,
+    'Cancel lights up while an fs-op batch is in flight or queued (MINOR-3)');
+my $oc = extract_sub($ui, '_on_close');
+ok(defined $oc, '_on_close body extracted');
+like($oc, qr/my \$busy\s*=\s*\$self->\{active\} \|\| \$self->\{queued\} > 0\s*\n\s*\|\| \$self->\{fsop_inflight\} \|\| \@\{ \$self->\{fsop_queue\} \};/,
+    'an fs-op batch counts as busy on close: confirm + cancel, no silent drop (MINOR-3)');
 
 done_testing();

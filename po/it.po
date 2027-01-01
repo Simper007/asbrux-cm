@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: asbrux-cm 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Simper007/asbrux-cm/issues\n"
 "POT-Creation-Date: 2026-12-30 05:30+0500\n"
-"PO-Revision-Date: 2027-01-01 11:31+0500\n"
+"PO-Revision-Date: 2027-01-02 11:31+0500\n"
 "Last-Translator: Michele Salerno <mikysal78@gmail.com>\n"
 "Language-Team: Italian\n"
 "Language: it\n"
@@ -896,11 +896,6 @@ msgstr "La sessione di trasferimento è già chiusa"
 msgid "Directory not found"
 msgstr "Cartella non trovata"
 
-#: lib/PACFileTransferUI.pm:327
-#, perl-format
-msgid "Could not read the directory: %s"
-msgstr "Impossibile leggere la cartella: %s"
-
 #: lib/PACFileTransferUI.pm:315 lib/PACFileTransferUI.pm:1175
 #: lib/PACFileTransferUI.pm:1177
 msgid "Listing cancelled"
@@ -1238,6 +1233,64 @@ msgstr "Connessione in corso. Chiudere comunque la finestra?"
 #: lib/PACFileTransferUI.pm:1813
 msgid "A directory listing is in progress. Close the window anyway?"
 msgstr "È in corso la lettura di una cartella. Chiudere comunque la finestra?"
+
+#: lib/PACFileTransferUI.pm:1946 lib/PACFileTransferUI.pm:1992
+msgid "Create directory"
+msgstr "Crea cartella"
+
+#: lib/PACFileTransferUI.pm:1992
+msgid "Directory name:"
+msgstr "Nome della cartella:"
+
+#: lib/PACFileTransferUI.pm:2031
+msgid "Rename to"
+msgstr "Rinomina in"
+
+#: lib/PACFileTransferUI.pm:411 lib/PACFileTransferUI.pm:2200
+msgid "Cannot delete a non-empty directory."
+msgstr "Impossibile eliminare una cartella non vuota."
+
+#: lib/PACFileTransferUI.pm:410 lib/PACFileTransferUI.pm:2198
+msgid "A file or directory with that name already exists."
+msgstr "Un file o una cartella con questo nome esiste già."
+
+#: lib/PACFileTransferUI.pm:2089 lib/PACFileTransferUI.pm:2159
+#, perl-format
+msgid "Deleted %s. Failed: %s."
+msgstr "Eliminati: %s. Errori: %s."
+
+#: lib/PACFileTransferUI.pm:412 lib/PACFileTransferUI.pm:2185
+#, perl-format
+msgid "Unsupported operation: %s"
+msgstr "Operazione non supportata: %s"
+
+#: lib/PACFileTransferUI.pm:2006 lib/PACFileTransferUI.pm:2178
+#, perl-format
+msgid "Created directory: %s"
+msgstr "Cartella creata: %s"
+
+#: lib/PACFileTransferUI.pm:2047 lib/PACFileTransferUI.pm:2180
+#, perl-format
+msgid "Renamed %s to %s"
+msgstr "Rinomina %s in %s"
+
+#: lib/PACFileTransferUI.pm:2081 lib/PACFileTransferUI.pm:2183
+#, perl-format
+msgid "Deleted: %s"
+msgstr "Eliminato: %s"
+
+#: lib/PACFileTransferUI.pm:2073
+msgid "Delete the selected item(s)?"
+msgstr "Eliminare gli elementi selezionati?"
+
+#: lib/PACFileTransferUI.pm:415
+msgid "Operation cancelled"
+msgstr "Operazione annullata"
+
+#: lib/PACFileTransferUI.pm:414 lib/PACFileTransferUI.pm:2202
+#, perl-format
+msgid "File operation failed: %s"
+msgstr "Operazione sul file non riuscita: %s"
 
 #: lib/PACGlobalVarEntry.pm:145 lib/PACKeePass.pm:680 lib/PACKeyBindings.pm:624
 #: lib/edit/PACExecEntry.pm:192 lib/edit/PACExpectEntry.pm:168
