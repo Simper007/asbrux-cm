@@ -6,7 +6,7 @@
 # ls, no child queueing) and plan gets for the requested names with the same
 # per-file semantics as the whole-directory scan (skip mode, special files,
 # symlinks).  The files land FLAT in local_target - no <target>/<basename>/
-# subfolder (owner 1.1.2027).  A requested name that resolves to a dir or is
+# subfolder (owner decision, 2027-01-01).  A requested name that resolves to a dir or is
 # missing yields a coded warning instead of failing the plan; malformed
 # `files` shapes fail with bad_files before any observation.
 #
@@ -91,7 +91,7 @@ subtest 'plans only the requested files, one observation' => sub {
         [ 'get', 'get' ], "the gets only - no mkdir_local (flat files-mode)");
     is($plan->{ops}[0]{remote}, '/srv/data/a.txt', "remote path joined onto base");
     is($plan->{ops}[0]{local}, "$target/a.txt",
-        "local path FLAT in the target dir (owner 1.1.2027)");
+        "local path FLAT in the target dir (owner decision, 2027-01-01)");
     is($plan->{ops}[0]{size}, 100, "size taken from the listing");
     is_deeply([ warn_codes($plan) ], [], "no warnings");
 };

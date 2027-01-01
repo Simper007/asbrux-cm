@@ -1870,7 +1870,7 @@ subtest 'manager: explicit-files download lands FLAT in the target' => sub {
     my ($rs) = grep { $_->{type} eq 'request_start' } @ev;
     ok($rs, 'request_start emitted');
     is_deeply($rs->{files}, [ 'a.txt', 'b.txt' ],
-        'request_start carries the requested files payload (owner 1.1.2027)');
+        'request_start carries the requested files payload (owner decision, 2027-01-01)');
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     is($done->{n} + 0, 2, 'two gets counted');
     is($done->{failed} + 0, 0, 'no failures');

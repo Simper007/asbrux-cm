@@ -1142,7 +1142,7 @@ sub _apply_event {
             $self->_log(sprintf(_t('Upload started: %s -> %s'),
                 $job->{local_root} // '', $base));
         } else {
-            # Explicit-file downloads (owner 1.1.2027): one started line per
+            # Explicit-file downloads (owner decision, 2027-01-01): one started line per
             # file, so the log names what is actually transferred (the event
             # carries the requested names).  Directory downloads keep the
             # single base -> target line.

@@ -963,7 +963,7 @@ sub _scan_new {
             return $s;
         }
         if ($s->{files}) {
-            # Explicit-file mode (owner 1.1.2027): the selected files land
+            # Explicit-file mode (owner decision, 2027-01-01): the selected files land
             # FLAT in the local target dir - no <target>/<remote-basename>/
             # subfolder.  An empty root_name makes _local_for_remote() map
             # each file directly onto the target (the target dir itself is
@@ -1186,7 +1186,7 @@ sub _scan_download_after_ls {
     return unless defined $listing;
 
     # The remote dir maps to a local dir; create it before its files land.
-    # Explicit-file mode is the exception (owner 1.1.2027): the files go
+    # Explicit-file mode is the exception (owner decision, 2027-01-01): the files go
     # FLAT into the already-validated local target dir, so there is no
     # mapped subdir to create (root_name stays '' in that mode).
     push @{ $s->{ops} }, { op => 'mkdir_local', path => _local_for_remote($s, $path) }
@@ -1955,7 +1955,7 @@ sub _start_request {
     my $dir = $req->{direction};
 
     $self->_set_phase('transferring');
-    # Explicit-file downloads (TODO MAJOR-1/C10; owner 1.1.2027) carry the
+    # Explicit-file downloads (TODO MAJOR-1/C10; owner decision, 2027-01-01) carry the
     # requested names so the UI can log one started line per file; dir mode
     # and uploads emit no files payload.
     my %start = (direction => $dir, remote_base => $req->{remote_base});
