@@ -836,6 +836,114 @@ subtest 'parse_ls_long' => sub {
     ok($res->{ok} && !@{ $res->{entries} }, 'undef text: ok, empty');
 };
 
+subtest 'parse_ls_long: base-aware acceptance (BUG-4)' => sub {
+    # Windows SFTP hosts list EVERY entry as a full absolute path
+    # ('/C:/Users', '/C:/Program Files (x86)', ...); with the browsed
+    # directory as base the listing is reduced to ONE component (the B12
+    # invariant stays intact: no traversal, no escape from the base).
+    my @accept = (
+        [ '/C:',       '/C:/Users',         'Users'   ],
+        [ '/C:',       'C:\Users',          'Users'   ],
+        [ '/C:',       '/Users',            'Users'   ],
+        [ '/C:',       '/c:/Users',         'Users'   ],
+        [ '/C:',       'Users',             'Users'   ],
+        [ '/',          '/C:',              'C:'      ],
+        [ '/',          '/foo',             'foo'     ],
+        [ '/C:/Users', '/C:/Users/sub.txt', 'sub.txt' ],
+        [ '/C:',       '/1:',               '1:'      ],
+    );
+    for my $row (@accept) {
+        my ($base, $entry, $want) = @$row;
+        my $res = PACFileTransfer::parse_ls_long(
+            "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 $entry\n", $base);
+        is(scalar @{ $res->{entries} }, 1, "accepted: $entry at $base");
+        is($res->{entries}[0]{name}, $want, "reduced to one component: $entry");
+        is(scalar @{ $res->{warnings} }, 0, "no warning: $entry at $base");
+    }
+
+    # Refusals keep riding the single aggregated counter (B12): '..' or '.'
+    # anywhere, a deep path, a drive conflict, an entry inside a drive while
+    # listing the root, an echo of the listed dir, a prefix mismatch, or
+    # control characters.
+    my @refuse = (
+        [ '/C:',          '/C:/../x'      ],
+        [ '/C:',          '/C:/a/../b'    ],
+        [ '/C:',          '/C:/./Users'   ],
+        [ '/C:',          '/C:/a/b'       ],
+        [ '/C:',          '/D:/x'         ],
+        [ '/C:',          '/C:'           ],
+        [ '/',             '/C:/foo'      ],
+        [ '/C:/Users',    '/C:/Windows/x' ],
+        [ '/remote/mixed', 'bad/name'     ],
+        [ '/C:',          "ctrl\x01name"  ],
+    );
+    for my $row (@refuse) {
+        my ($base, $entry) = @$row;
+        my $res = PACFileTransfer::parse_ls_long(
+            "-rw-r--r-- ? 1000 1000 7 Jan 13 18:39 $entry\n", $base);
+        ok(!@{ $res->{entries} }, "refused: $entry at $base");
+        is(scalar @{ $res->{warnings} }, 1, "one aggregated warning: $entry");
+        is($res->{warnings}[0]{code}, 'unsafe_names_skipped',
+            "warning code: $entry");
+        is($res->{warnings}[0]{args}[0], 1, "refusal count is 1: $entry");
+    }
+};
+
+subtest 'parse_ls_long: the owner Windows fixture (BUG-4)' => sub {
+    # The verbatim 'ls -ln /C:' capture from the owner's Windows OpenSSH
+    # host: every entry is a full absolute path.  With the browsed '/C:'
+    # as base all 19 entries parse; without base the old strict rule
+    # refuses them all (what the owner saw: «unsafe names: 18», empty panel).
+    my $fixture = join "\n",
+        'ls -ln /C: ',
+        'drwx------    ? 0        0               0 Apr 19  2025 /C:/$Recycle.Bin',
+        'drwx------    ? 0        0               0 Nov 14 19:51 /C:/Backups',
+        'drwx---r-x    ? 0        0               0 Apr 19  2025 /C:/Documents and Settings',
+        'drwx---rwx    ? 0        0               0 Mar 26  2026 /C:/Games',
+        'drwx---rwx    ? 0        0            4096 Jun 20  2025 /C:/Kuma',
+        'drwx---rwx    ? 0        0               0 Apr 19  2025 /C:/OneDriveTemp',
+        'drwx------    ? 0        0               0 Apr  1  2024 /C:/PerfLogs',
+        'dr-x------    ? 0        0            8192 Oct 13 22:46 /C:/Program Files',
+        'dr-x------    ? 0        0            4096 Apr 20  2025 /C:/Program Files (x86)',
+        'drwx------    ? 0        0            8192 Oct 13 22:46 /C:/ProgramData',
+        'drwx------    ? 0        0               0 May 14  2025 /C:/Recovery',
+        'drwx------    ? 0        0               0 Apr 19  2025 /C:/Shared Files',
+        'drwx------    ? 0        0            8192 Dec 31 11:53 /C:/System Volume Information',
+        'dr-x---r-x    ? 0        0            4096 Oct 15  2025 /C:/Users',
+        'drwx---rwx    ? 0        0               0 Mar 10  2026 /C:/Virtual',
+        'drwx------    ? 0        0           20480 Dec 26 04:40 /C:/Windows',
+        '-rw----rwx    ? 0        0             857 Jan  1 01:52 /C:/group_ssh_kabinet_kabinet-ur-rt-ru.remmina',
+        'drwx------    ? 0        0               0 Apr 19  2025 /C:/inetpub',
+        'drwx---rwx    ? 0        0               0 Mar  9  2026 /C:/tools',
+        '';
+    my $res = PACFileTransfer::parse_ls_long($fixture, '/C:');
+    ok($res->{ok}, 'ok=1');
+    is(scalar @{ $res->{entries} }, 19, 'all 19 entries parse');
+    is_deeply([ map { $_->{name} } @{ $res->{entries} } ],
+        [ '$Recycle.Bin', 'Backups', 'Documents and Settings', 'Games',
+          'Kuma', 'OneDriveTemp', 'PerfLogs', 'Program Files',
+          'Program Files (x86)', 'ProgramData', 'Recovery', 'Shared Files',
+          'System Volume Information', 'Users', 'Virtual', 'Windows',
+          'group_ssh_kabinet_kabinet-ur-rt-ru.remmina', 'inetpub', 'tools' ],
+        'names reduced, listing order preserved');
+    is_deeply([ map { $_->{type} } @{ $res->{entries} } ],
+        [ (('dir') x 16), 'file', 'dir', 'dir' ],
+        'types: dirs plus the one file');
+    is_deeply([ map { $_->{size} + 0 } @{ $res->{entries} } ],
+        [ 0, 0, 0, 0, 4096, 0, 0, 8192, 4096, 8192, 0, 0, 8192, 4096, 0,
+          20480, 857, 0, 0 ],
+        'sizes as printed');
+    is(scalar @{ $res->{warnings} }, 0, 'ZERO warnings (the owner case)');
+
+    # Contrast: the same text WITHOUT base keeps the old strict behaviour -
+    # every path-style name is refused (this is what the owner saw).
+    $res = PACFileTransfer::parse_ls_long($fixture);
+    is(scalar @{ $res->{entries} }, 0, 'no base: nothing parses');
+    is(scalar @{ $res->{warnings} }, 1, 'no base: one aggregated warning');
+    is($res->{warnings}[0]{code}, 'unsafe_names_skipped', 'no base: warning code');
+    is($res->{warnings}[0]{args}[0], 19, 'no base: all 19 refused');
+};
+
 ###############################################################################
 # walk_local - pre-order sorted walk, symlink copying, cycle guard
 ###############################################################################
@@ -1688,6 +1796,93 @@ subtest 'manager: download from a Windows drive base (/C:)' => sub {
     my ($done) = grep { $_->{type} eq 'request_done' } @ev;
     ok($done, 'request_done emitted');
     is($done->{n} + 0, 1, 'n=1');
+    is($done->{failed} + 0, 0, 'no failures');
+    ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
+subtest 'manager: browse a Windows drive listing (path-style names, BUG-4)' => sub {
+    # The owner scenario: inside the C: drive the Windows host answers with
+    # full paths ('/C:/Users', ...); the browsed '/C:' is the base, so the
+    # entries reduce to one component and the panel fills (no unsafe warning).
+    my $fs = FakeSession->new(
+        model  => { '/C:' => [
+            { name => '/C:/Users',         type => 'dir', size => 4096 },
+            { name => '/C:/Program Files', type => 'dir', size => 8192 },
+            { name => '/C:/$Recycle.Bin',  type => 'dir', size => 0 },
+        ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->browse_ls('/C:'), 'browse accepted');
+    my $ev = pump_until_event($mgr, 'ls_done', 20);
+    my ($ls) = grep { $_->{type} eq 'ls_done' } @$ev;
+    ok($ls, 'ls_done emitted');
+    is($ls->{path}, '/C:', 'path echoed verbatim');
+    is_deeply([ map { $_->{name} } @{ $ls->{entries} } ],
+        [ 'Users', 'Program Files', '$Recycle.Bin' ],
+        'path-style names reduced to one component');
+    is_deeply([ map { $_->{type} } @{ $ls->{entries} } ],
+        [ 'dir', 'dir', 'dir' ], 'types preserved');
+    is_deeply($ls->{warnings}, [], 'NO unsafe-names warning (the owner case)');
+};
+
+subtest 'manager: nested download under a Windows drive (BUG-4)' => sub {
+    # Inside '/C:/Users' the host lists full paths again; the WALKED dir is
+    # the base for each ls observation, so the nested tree downloads.
+    my $dl_target = "$TMP/mgr_win_nested";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model  => {
+            '/C:/Users' => [
+                { name => '/C:/Users/notes.txt', type => 'file', size => 3 },
+                { name => '/C:/Users/docs',      type => 'dir',  size => 0 },
+            ],
+            '/C:/Users/docs' => [
+                { name => '/C:/Users/docs/deep.txt', type => 'file', size => 3 },
+            ],
+        },
+        files  => {
+            '/C:/Users/notes.txt'     => 'NNN',
+            '/C:/Users/docs/deep.txt' => 'DDD',
+        },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/C:/Users',
+                  local_target => $dl_target);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+        'the download finishes');
+    ok(-f "$dl_target/Users/notes.txt", 'top-level file downloaded');
+    is(slurp("$dl_target/Users/notes.txt"), 'NNN', 'top-level content intact');
+    ok(-f "$dl_target/Users/docs/deep.txt", 'nested file downloaded');
+    is(slurp("$dl_target/Users/docs/deep.txt"), 'DDD', 'nested content intact');
+    my @ev = @{ $mgr->drain_events };
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 2, 'n=2');
+    is($done->{failed} + 0, 0,
+        'no failures (the nested ls was parsed with the walked dir as base)');
+    ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
+subtest 'manager: upload onto a Windows drive base (BUG-4)' => sub {
+    # The put paths are built by joining the base with the reduced entry
+    # names; quote_sftp_arg/_fake_split round-trip the '/C:/...' paths.
+    my $fs = FakeSession->new(
+        model  => { '/C:/tools' => [ ] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'upload', remote_base => '/C:/tools',
+                  local_root => $MGR_TREE);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+        'the upload finishes');
+    is($fs->{uploaded}{'/C:/tools/work/a.txt'}, 'AAA', 'top-level file uploaded');
+    is($fs->{uploaded}{'/C:/tools/work/sub/b.txt'}, 'BBB', 'nested file uploaded');
+    my @ev = @{ $mgr->drain_events };
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    ok($done, 'request_done emitted');
+    is($done->{n} + 0, 2, 'n=2');
     is($done->{failed} + 0, 0, 'no failures');
     ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
 };

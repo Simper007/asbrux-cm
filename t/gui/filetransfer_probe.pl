@@ -597,6 +597,34 @@ sub run_scenario {
         return 'rows=2, label /, tree shown';
     });
 
+    chk('ls_done_windows_names_no_unsafe_warning', sub {
+        # BUG-4: a Windows drive listing arrives with the full-path entry
+        # names reduced to one component; the panel must fill and NO
+        # unsafe-names warning may surface (the owner's empty-panel case).
+        my @dlg;
+        $w1->_apply_event({
+            type => 'ls_done', path => '/C:', entries => [
+                { name => '$Recycle.Bin',  type => 'dir' },
+                { name => 'Program Files', type => 'dir' },
+                { name => 'Users',         type => 'dir' },
+            ],
+            warnings => [],
+        }, \@dlg);
+        my $store = $w1->{gui}{store_remote};
+        my $rows = $store->iter_n_children(undef);
+        die "rows=$rows want 3" unless $rows == 3;
+        my @want = ('$Recycle.Bin', 'Program Files', 'Users');
+        my @got;
+        for my $i (0 .. $rows - 1) {
+            push @got, $store->get_value($store->iter_nth_child(undef, $i), 1);
+        }
+        die 'store texts: [' . join('|', @got) . '] want [' . join('|', @want) . ']'
+            unless "@got" eq "@want";
+        die 'unsafe-names text leaked into the log'
+            if grep { index($_, 'unsafe names') >= 0 } @{ $w1->{log} };
+        return 'rows=3, names plain-text, no unsafe warning';
+    });
+
     chk('cancelled_event_status', sub {
         my @dlg;
         $w1->_apply_event({ type => 'cancelled' }, \@dlg);

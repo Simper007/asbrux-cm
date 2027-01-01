@@ -201,6 +201,7 @@ CHECK_IDS=(
     phase_init_clears_fatal_guard
     refresh_clears_fatal_block
     ls_done_fills_panel
+    ls_done_windows_names_no_unsafe_warning
     cancelled_event_status
     idle_close_paints_and_destroys
     pump_frozen_after_destroy

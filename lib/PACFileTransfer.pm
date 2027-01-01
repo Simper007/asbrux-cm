@@ -364,10 +364,11 @@ sub quote_sftp_arg {
     return '"' . $escaped . '"';
 }
 
-=head2 parse_ls_long($text)
+=head2 parse_ls_long($text, $base)
 
-Parses C<ls -ln> output from the sftp session.  Returns
-C<{ ok, entries, warnings }>:
+Parses C<ls -ln> output from the sftp session.  C<$base> is the directory
+being listed (optional; the manager threads it from the browse/request
+context).  Returns C<{ ok, entries, warnings }>:
 
 =over 4
 
@@ -377,13 +378,37 @@ the byte count or undef.  C<.> and C<..> are dropped.
 
 =item * C<warnings> - coded C<{ code, args }> entries: C<'malformed_line'>
 for entry-looking lines that do not parse, and one C<'unsafe_names_skipped'>
-(args: the number of entries refused) for names carrying C</>, C<\> or control
-characters (the one-path-component guard; several such lines can aggregate,
-so they are counted, not warned per line).  A Windows drive-mount name
-C</C:> is normalized to the entry C<C:> first (BUG-2: the leading '/' is the
-server's separator, not part of the name), so drives are browsable; the
-guard itself is unchanged.  Known noise (echoed commands, C<sftp> prompts,
-C<Listing>/C<total> headers) is dropped silently.
+(args: the number of entries refused) for names that are not ONE safe path
+component (several such lines can aggregate, so they are counted, not warned
+per line).  Known noise (echoed commands, C<sftp> prompts, C<Listing>/
+C<total> headers) is dropped silently.
+
+=back
+
+Name handling (B12 invariant: every accepted entry is exactly ONE path
+component, so joining it onto the base can never escape the base directory):
+
+=over 4
+
+=item * Without C<$base> (strict mode): a plain name is accepted; the exact
+Windows drive-mount form C</C:> is normalized to C<C:> (BUG-2: the leading
+'/' is the server's separator, not part of the name); every other name
+carrying C</>, C<\> or control characters is refused (aggregated warning).
+
+=item * With C<$base> (BUG-4): Windows SFTP hosts list EVERY entry as a
+full absolute path (C</C:/Users>, C</C:/Program Files (x86)>, ...), so a
+listing inside a drive carries the base as a prefix.  Separators are
+normalised (C<\> to C</>), empty components dropped, the leading C</> and
+an optional drive C<X:> stripped; the entry is ACCEPTED when the remaining
+components are exactly the base components plus ONE more component - that
+one component becomes the entry name (C</C:/Users> listed at C</C:> ->
+C<Users>; C</C:> listed at C</> -> C<C:>, subsuming the BUG-2 form).  A
+drive letter is compared case-insensitively.  Refused (aggregated warning):
+control characters, C<.> or C<..> anywhere, a deep path (more than one
+component beyond the base), a drive conflict (C</D:/x> while listing
+C</C:>), an entry inside a drive while listing C</>, zero remaining
+components (the server echoed the listed directory itself), or a base
+prefix mismatch.
 
 =back
 
@@ -393,7 +418,7 @@ client and the filesystem agree on bytes, decoding is a UI concern).
 =cut
 
 sub parse_ls_long {
-    my ($text) = @_;
+    my ($text, $base) = @_;
     my @entries;
     my @warnings;
     my $unsafe_names = 0;
@@ -420,27 +445,21 @@ sub parse_ls_long {
         if ($line =~ /\A([dbsclpw-][a-zA-ZSt-]{9})\s+(?:\d+|\?)\s+\S+\s+\S+\s+(\d+)\s+[A-Za-z]{3}\s+\d+\s+(?:\d{4}|\d{1,2}:\d{2})\s+(.+)\z/) {
             my ($mode, $size, $name) = ($1, $2, $3);
             next if $name eq '.' || $name eq '..';
-            # BUG-2: a Windows SFTP host lists its drive mounts as '/C:'
-            # (and '/D:' ...) at the listing root.  The leading '/' is the
-            # server's own path separator, not part of the entry name: drop
-            # it so the drive becomes a browsable entry like any other.
-            # The form is deliberately exact ('\A/[A-Za-z]:\z') so the
-            # one-path-component guard below stays fully intact - 'etc/
-            # passwd', 'back\slash', control chars and '..' are still
-            # refused (B12 hard constraint, TODO.md).
-            $name =~ s{\A/([A-Za-z]:)\z}{$1};
-            # An entry name must be ONE path component: '/' or '\' inside a
-            # name means the line is not a plain entry (path traversal, a
-            # broken server, ...).  Refuse it instead of planning operations
-            # that could escape the selected base directory.
-            # B12: count the refusals instead of warning per line - a broken
-            # or hostile host can emit several such entries (e.g. 'etc/
-            # passwd' or '/C:/Users') and the per-line spam buried the
-            # listing; one aggregated warning rides after the loop instead.
-            if (index($name, '/') >= 0 || index($name, '\\') >= 0 || $name =~ $RE_CTRL) {
+            # B12 invariant: the entry name must be ONE path component.
+            # _normalize_ls_name() applies the strict rule without $base
+            # (today's behaviour, incl. the BUG-2 '/C:' drive form) and the
+            # base-aware rule with it (BUG-4: Windows hosts list full
+            # paths; the base prefix is stripped down to one component).
+            # Refusals count into one aggregated warning (B12: a broken or
+            # hostile host can emit several such entries and per-line spam
+            # buried the listing).  The near-miss refusal policy for
+            # path-style names changed by owner request (BUG-4).
+            my $entry = _normalize_ls_name($name, $base);
+            if (!defined $entry) {
                 $unsafe_names++;
                 next;
             }
+            $name = $entry;
             my $type_ch = substr($mode, 0, 1);
             my $type = $type_ch eq 'd' ? 'dir'
                      : $type_ch eq '-' ? 'file'
@@ -461,6 +480,77 @@ sub parse_ls_long {
         if $unsafe_names;
 
     return { ok => 1, entries => \@entries, warnings => \@warnings };
+}
+
+# Normalise one listing entry name against the directory being listed.
+# Returns the entry name (ONE path component) or undef (refusal).
+#
+# Without $base - the strict rule, unchanged from before BUG-4: a plain
+# name passes; the exact Windows drive-mount form '/C:' (and '/D:' ...)
+# becomes 'C:' (BUG-2: the leading '/' is the server's separator, not part
+# of the name); every other name carrying '/' or '\' is refused.
+#
+# With $base - BUG-4: Windows SFTP hosts list EVERY entry as a full
+# absolute path ('/C:/Users', '/C:/Program Files (x86)', ...), so a
+# listing inside a drive carries the base as a prefix.  Normalise
+# separators ('\' -> '/'), drop empty components, strip the leading '/'
+# and an optional drive 'X:'; ACCEPT when the remaining components are
+# exactly the base components plus ONE more (drive letters compare
+# case-insensitively).  REFUSE: control chars, '.'/'..' anywhere, a deep
+# path, a drive conflict ('/D:/x' while listing '/C:'), an entry inside a
+# drive while listing '/', zero components (the server echoed the listed
+# dir itself), a base prefix mismatch.  The '/C:'-at-'/' case (the drive
+# IS the entry) subsumes the BUG-2 exact form.
+#
+# B12 invariant: every accepted entry is ONE path component - no '/', no
+# '\', no '.', no '..', no control chars, drive-consistent - so
+# _join_path($base, $name) can never escape $base and never yields
+# traversal.  Refusals ride the single aggregated counter (B12 spam
+# protection preserved).
+sub _normalize_ls_name {
+    my ($name, $base) = @_;
+
+    return undef if $name =~ $RE_CTRL;
+    # Fast path: a name without separators is already one component.
+    return $name if index($name, '/') < 0 && index($name, '\\') < 0;
+
+    if (!defined $base) {
+        # Strict mode (today's behaviour): only the exact drive form is
+        # normalized, everything else with a separator is refused.
+        (my $m = $name) =~ s{\A/([A-Za-z]:)\z}{$1};
+        return undef if index($m, '/') >= 0 || index($m, '\\') >= 0;
+        return $m;
+    }
+
+    # --- base-aware mode (BUG-4) ---
+    (my $n = $name) =~ tr{\\}{/};
+    $n =~ s{\A/+}{};
+    my ($drv) = $n =~ /\A([A-Za-z]):(?=\/|\z)/;
+    $n =~ s{\A[A-Za-z]:/*}{} if defined $drv;
+    my @c = grep { length } split m{/}, $n;
+    return undef if grep { $_ eq '.' || $_ eq '..' } @c;
+
+    (my $b = $base) =~ tr{\\}{/};
+    $b =~ s{\A/+}{};
+    my ($bdrv) = $b =~ /\A([A-Za-z]):(?=\/|\z)/;
+    $b =~ s{\A[A-Za-z]:/*}{} if defined $bdrv;
+    my @bc = grep { length } split m{/}, $b;
+    return undef if grep { $_ eq '.' || $_ eq '..' } @bc;
+
+    # Drive conflict: the entry lives on a different drive than the base.
+    return undef if defined $drv && defined $bdrv && lc($drv) ne lc($bdrv);
+    # '/C:' listed at '/': the drive IS the entry (subsumes BUG-2).
+    return "$drv:" if defined $drv && !defined $bdrv && !@c;
+    # An entry inside a drive while listing the root is not a child of
+    # '/': the root listing shows the drives themselves, not their
+    # contents.
+    return undef if defined $drv && !defined $bdrv;
+    # Base prefix + exactly one component; that component is the entry.
+    return undef if @c != @bc + 1;
+    for my $i (0 .. $#bc) {
+        return undef if $c[$i] ne $bc[$i];
+    }
+    return $c[-1];
 }
 
 =head2 walk_local($root)
@@ -1974,17 +2064,18 @@ sub _pump_browse {
 }
 
 # Classify the ls output of a completed browse and emit its terminal event.
-# Reuses _ls_result unchanged (not_found / error-line / parse_ls_long), so
-# the Uploading/Fetcheting progress-noise skip and the entry-line skip in
-# the failure scans are inherited; warnings ride on ls_done (one atomic
-# event for the UI).
+# Reuses _ls_result (not_found / error-line / parse_ls_long) with the
+# browsed path as the listing base (BUG-4: Windows hosts emit full-path
+# entry names), so the Uploading/Fetcheting progress-noise skip and the
+# entry-line skip in the failure scans are inherited; warnings ride on
+# ls_done (one atomic event for the UI).
 sub _browse_done {
     my ($self, $out) = @_;
     my $b = $self->{browse} or return;
     my $path = $b->{path};
     $self->{browse} = undef;
 
-    my $r = $self->_ls_result($out);
+    my $r = $self->_ls_result($out, $path);
     if (ref $r eq 'HASH' && $r->{ok}) {
         $self->_event(ls_done =>
             path     => $path,
@@ -2102,7 +2193,7 @@ sub _command_done {
         return unless defined $path;    # prompt without a pending ls: ignore
         # Scanner result protocol (TODO.md F4): Can't ls ... not found =>
         # not_found; any other failure line => error; else parse entries.
-        _scan_feed($a->{scanner}, $path, $self->_ls_result($out));
+        _scan_feed($a->{scanner}, $path, $self->_ls_result($out, $path));
         return;
     }
 
@@ -2143,9 +2234,11 @@ sub _command_done {
 
 # Classify raw 'ls -ln' output (echo stripped) into the scanner result
 # protocol: { ok=>0, code=>'not_found' } / { ok=>0, code=>'error', message }
-# / parse_ls_long().
+# / parse_ls_long().  $base is the directory being listed (threaded from
+# the browse/request context) so parse_ls_long can accept the full-path
+# entry names Windows SFTP hosts emit (BUG-4).
 sub _ls_result {
-    my ($self, $out) = @_;
+    my ($self, $out, $base) = @_;
     for my $line (split /\n/, $out) {
         $line =~ s/\r\z//;
         next if $line =~ /\A[dbsclpw-][a-zA-ZSt-]{9}/;    # entry line
@@ -2157,7 +2250,7 @@ sub _ls_result {
         next if $line =~ /\A(?:Uploading|Fetching)\b/;    # progress line, see _command_done
         return { ok => 0, code => 'error', message => $line } if $line =~ $RE_FILE_FAIL;
     }
-    return parse_ls_long($out);
+    return parse_ls_long($out, $base);
 }
 
 # Local directory creation for downloads: synchronous File::Path::mkpath
