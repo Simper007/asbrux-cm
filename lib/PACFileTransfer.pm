@@ -962,11 +962,20 @@ sub _scan_new {
             $s->{error} = { code => 'bad_local_target', args => [ defined $s->{target} ? "$s->{target}" : '' ] };
             return $s;
         }
-        $s->{root_name} = basename($s->{base});
-        # basename('/') is '/' - the root base has no name of its own (the
-        # local target dir stands in for it), same as walk_local().
-        $s->{root_name} = '' if !length $s->{root_name}
-            || $s->{root_name} eq '.' || $s->{root_name} eq '/';
+        if ($s->{files}) {
+            # Explicit-file mode (owner 1.1.2027): the selected files land
+            # FLAT in the local target dir - no <target>/<remote-basename>/
+            # subfolder.  An empty root_name makes _local_for_remote() map
+            # each file directly onto the target (the target dir itself is
+            # the container, like the '/' base case below).
+            $s->{root_name} = '';
+        } else {
+            $s->{root_name} = basename($s->{base});
+            # basename('/') is '/' - the root base has no name of its own (the
+            # local target dir stands in for it), same as walk_local().
+            $s->{root_name} = '' if !length $s->{root_name}
+                || $s->{root_name} eq '.' || $s->{root_name} eq '/';
+        }
     }
 
     # First observation: the base directory itself.
@@ -1177,7 +1186,11 @@ sub _scan_download_after_ls {
     return unless defined $listing;
 
     # The remote dir maps to a local dir; create it before its files land.
-    push @{ $s->{ops} }, { op => 'mkdir_local', path => _local_for_remote($s, $path) };
+    # Explicit-file mode is the exception (owner 1.1.2027): the files go
+    # FLAT into the already-validated local target dir, so there is no
+    # mapped subdir to create (root_name stays '' in that mode).
+    push @{ $s->{ops} }, { op => 'mkdir_local', path => _local_for_remote($s, $path) }
+        unless $s->{files};
 
     # Explicit-file mode (TODO MAJOR-1/C10): only base is observed and only
     # the requested names are planned; child dirs are never queued.

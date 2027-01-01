@@ -5,9 +5,10 @@
 # inside remote_base.  The scanner must observe ONLY the base directory (one
 # ls, no child queueing) and plan gets for the requested names with the same
 # per-file semantics as the whole-directory scan (skip mode, special files,
-# symlinks).  A requested name that resolves to a dir or is missing yields a
-# coded warning instead of failing the plan; malformed `files` shapes fail
-# with bad_files before any observation.
+# symlinks).  The files land FLAT in local_target - no <target>/<basename>/
+# subfolder (owner 1.1.2027).  A requested name that resolves to a dir or is
+# missing yields a coded warning instead of failing the plan; malformed
+# `files` shapes fail with bad_files before any observation.
 #
 # Synchronous plan-builder level only (ls_cb injection), no session/GTK -
 # same harness style as the build_download_plan subtests in
@@ -87,10 +88,11 @@ subtest 'plans only the requested files, one observation' => sub {
     is_deeply([ get_names($plan) ], [ 'a.txt', 'b.txt' ],
         "gets only for the requested files (listing order)");
     is_deeply([ map { $_->{op} } @{ $plan->{ops} } ],
-        [ 'mkdir_local', 'get', 'get' ], "one mkdir_local then the gets");
-    is($plan->{ops}[1]{remote}, '/srv/data/a.txt', "remote path joined onto base");
-    is($plan->{ops}[1]{local}, "$target/data/a.txt", "local path under target/<basename>/");
-    is($plan->{ops}[1]{size}, 100, "size taken from the listing");
+        [ 'get', 'get' ], "the gets only - no mkdir_local (flat files-mode)");
+    is($plan->{ops}[0]{remote}, '/srv/data/a.txt', "remote path joined onto base");
+    is($plan->{ops}[0]{local}, "$target/a.txt",
+        "local path FLAT in the target dir (owner 1.1.2027)");
+    is($plan->{ops}[0]{size}, 100, "size taken from the listing");
     is_deeply([ warn_codes($plan) ], [], "no warnings");
 };
 
@@ -113,8 +115,7 @@ subtest 'duplicate names are deduplicated' => sub {
 
 subtest 'skip mode skips locally existing files' => sub {
     my $target = tempdir(DIR => $TMP, CLEANUP => 1);
-    make_path("$target/data");
-    open my $fh, '>', "$target/data/a.txt" or die "cannot write: $!";
+    open my $fh, '>', "$target/a.txt" or die "cannot write: $!";
     print $fh 'old';
     close $fh;
     my $count = 0;
@@ -135,11 +136,12 @@ subtest 'skip mode skips locally existing files' => sub {
 
 subtest 'overwrite mode fetches even existing files' => sub {
     my ($plan, $target) = fixture(files => [ 'a.txt' ], overwrite => 1);
-    make_path("$target/data");
-    open my $fh, '>', "$target/data/a.txt" or die "cannot write: $!";
+    open my $fh, '>', "$target/a.txt" or die "cannot write: $!";
     print $fh 'old';
     close $fh;
     is_deeply([ get_names($plan) ], [ 'a.txt' ], "existing local file still fetched");
+    is($plan->{ops}[0]{local}, "$target/a.txt",
+        "the get targets the flat local path");
 };
 
 subtest 'requested special file warns and is skipped' => sub {

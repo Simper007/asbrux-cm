@@ -1832,6 +1832,43 @@ subtest 'manager: download end-to-end' => sub {
     ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
 };
 
+subtest 'manager: explicit-files download lands FLAT in the target' => sub {
+    # Owner 1.1.2027: selected files from a remote dir go directly into the
+    # local target dir - no <target>/<remote-basename>/ subfolder (the
+    # directory download above keeps recreating the tree, untouched).
+    my $dl_target = "$TMP/mgr_files_dl";
+    make_path($dl_target);
+    my $fs = FakeSession->new(
+        model => {
+            '/remote/files' => [
+                { name => 'a.txt', type => 'file', size => 3 },
+                { name => 'sub',   type => 'dir' },
+                { name => 'b.txt', type => 'file', size => 4 },
+            ],
+        },
+        files  => {
+            '/remote/files/a.txt' => 'AAA',
+            '/remote/files/b.txt' => 'BBB',
+        },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    $mgr->enqueue(direction => 'download', remote_base => '/remote/files',
+                  local_target => $dl_target, files => [ 'a.txt', 'b.txt' ]);
+    is(pump_until($mgr, 100, 'finished', 'failed', 'cancelled'), 'finished',
+       'the files-mode download finishes');
+    ok(-f "$dl_target/a.txt", 'a.txt created FLAT in the target');
+    is(slurp("$dl_target/a.txt"), 'AAA', 'a.txt content');
+    ok(-f "$dl_target/b.txt", 'b.txt created FLAT in the target');
+    is(slurp("$dl_target/b.txt"), 'BBB', 'b.txt content');
+    ok(!-d "$dl_target/files", 'no <target>/<basename>/ subfolder created');
+    my @ev = @{ $mgr->drain_events };
+    my ($done) = grep { $_->{type} eq 'request_done' } @ev;
+    is($done->{n} + 0, 2, 'two gets counted');
+    is($done->{failed} + 0, 0, 'no failures');
+    ok(!(grep { $_->{type} eq 'error' } @ev), 'no errors');
+};
+
 subtest 'manager: a failing get counts in failed like a failing put' => sub {
     # BUG-2: 'failed' covers BOTH directions - the put side is pinned above;
     # this pins the same _command_done branch for a get_error download.
