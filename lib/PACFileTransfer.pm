@@ -1451,6 +1451,7 @@ sub new_transfer {
         events           => [],
         active           => undef,       # the one running request
         browse           => undef,       # in-flight remote-panel ls (one at a time)
+        fsop             => undef,       # in-flight remote file op (one at a time)
         connect_deadline => undef,
     };
     return bless $self, __PACKAGE__;
@@ -1472,8 +1473,9 @@ time (C<request_failed> event) so a bad path never wedges the queue.
 After C<failed>/C<cancelled> a new enqueue reconnects on the next pump;
 after L</shutdown> the manager is inert and enqueue returns 0 with a
 C<manager_shutdown> error event.  An enqueue issued during a browse
-(L</browse_ls>) is queued normally and starts after the in-flight listing
-completes - the sftp session is strictly sequential.
+(L</browse_ls>) or a remote file operation (L</fs_op>) is queued normally
+and starts after the in-flight work completes - the sftp session is
+strictly sequential.
 
 =cut
 
@@ -1508,9 +1510,9 @@ Current phase string: C<'init'>, C<'connecting'>, C<'ready'> (connected,
 no request yet), C<'transferring'>, C<'finished'> (idle after at least one
 request - the session stays open for reuse), C<'failed'> or C<'cancelled'>.
 The terminal pair closes the session and drops the queue; enqueueing after
-either reconnects.  Browsing never changes the phase: a connect-on-demand
-browse shows the normal C<connecting>C<->C<ready> events and stays C<ready>
-afterwards (C<finished> stays C<finished>).
+either reconnects.  Browsing and L</fs_op> never change the phase: a
+connect-on-demand browse or operation shows the normal C<connecting>C<->C<ready>
+events and stays C<ready> afterwards (C<finished> stays C<finished>).
 
 =cut
 
@@ -1537,8 +1539,9 @@ sub pump {
         return;
     }
 
-    # Idle: nothing queued, nothing running, no browse in flight.
-    return if !$self->{active} && !$self->{browse} && !@{ $self->{queue} };
+    # Idle: nothing queued, nothing running, no browse in flight, no fsop.
+    return if !$self->{active} && !$self->{browse} && !$self->{fsop}
+        && !@{ $self->{queue} };
 
     # (Re)connect before any request - also after failed/cancelled.
     if (!$self->{session} || $self->{session_closed}) {
@@ -1554,6 +1557,13 @@ sub pump {
     # refuses while either is present).
     if ($self->{browse}) {
         $self->_pump_browse;
+        return;
+    }
+
+    # An fsop in flight owns the session the same way; the three never
+    # coexist (fs_op and browse_ls refuse while any of them is present).
+    if ($self->{fsop}) {
+        $self->_pump_fsop;
         return;
     }
 
@@ -1575,10 +1585,11 @@ event on the same tick (check order: shutdown, busy, path):
 
 =item * C<manager_shutdown> - after L</shutdown> the manager is inert.
 
-=item * C<browse_busy> - a request is active or queued, or another browse is
-in flight: the sftp session is strictly sequential, so browse never queues
-behind a transfer and never overtakes another ls.  The UI retries when the
-manager is idle again.
+=item * C<browse_busy> - a request is active or queued, another browse is in
+flight, or a remote file operation (L</fs_op>) is running: the sftp session is
+strictly sequential, so browse never queues behind a transfer and never
+overtakes another ls or an operation.  The UI retries when the manager is
+idle again.
 
 =item * C<bad_remote_base> - path validation, shared with the transfer
 scanner: absolute, no control chars, no C<..> components (C<args> carries
@@ -1610,7 +1621,9 @@ sub browse_ls {
         $self->_event(error => code => 'manager_shutdown', args => []);
         return 0;
     }
-    if ($self->{active} || $self->{browse} || @{ $self->{queue} }) {
+    if ($self->{active} || $self->{browse} || $self->{fsop}
+        || @{ $self->{queue} })
+    {
         # Strictly sequential session: reject instead of queueing - a queued
         # browse would sit behind an unbounded transfer (owner decision).
         $self->_event(error => code => 'browse_busy', args => []);
@@ -1632,14 +1645,113 @@ sub browse_ls {
     return 1;
 }
 
+=head2 fs_op(%args)
+
+Runs ONE remote file operation (the remote panel's context-menu actions) on
+the sftp session: C<mkdir>, C<rename>, C<rmdir> or C<rm>.  C<%args>: C<op>,
+C<path> (the target of mkdir/rmdir/rm, the SOURCE of rename), C<target> (the
+destination of rename only).  Returns 1 when the operation was accepted, 0
+when it was refused synchronously - a refusal ALWAYS carries a coded C<error>
+event on the same tick (check order: shutdown, busy, op, path):
+
+=over 4
+
+=item * C<manager_shutdown> - after L</shutdown> the manager is inert.
+
+=item * C<fsop_busy> - a request is active or queued, a browse is in flight,
+or another operation is running: the sftp session is strictly sequential, so
+operations never queue behind transfers and never overtake each other (same
+contract as L</browse_ls>).  The UI retries when the manager is idle again.
+
+=item * C<bad_op> - unknown C<op> (only the four above; C<args> carry the
+offending op).
+
+=item * C<bad_remote_base> - path validation shared with the transfer scanner
+(C<args> carry the offending path).  C<rename> validates C<target> too (its
+C<args> carry the target); a missing target is rejected the same way.
+
+=back
+
+An ACCEPTED operation (return 1) ends with exactly ONE C<fsop_done> or
+C<fsop_failed> event (L</drain_events> shapes), except after L</shutdown>,
+which drops the in-flight operation silently.  Every operation except C<rm>
+prechecks its target with C<ls -ln> first, so "name already taken" can be
+told apart from a generic failure - POSIX C<rename> overwrites an existing
+EMPTY target, so the rename precheck is mandatory, not an optimisation; a
+C<not found> precheck means "no collision, proceed", any other precheck
+error fails the operation with C<error> without guessing.  C<rmdir>
+additionally refuses a NON-EMPTY directory with C<fsop_failed{code=>not_empty}>
+WITHOUT sending anything (parity with the local helper).  A path that cannot
+be quoted fails with C<error> and empty C<args>, mirroring L</browse_ls>.
+As with browse: the normal connect flow runs when there is no session yet,
+the operation has NO deadline, EOF/exit/conn-lost end it through the existing
+fatal paths (C<fsop_failed> carries the fatal code), and L</cancel>
+terminates it with C<fsop_failed{code=>cancelled}> and no Ctrl-C.  An
+C<enqueue()> during an operation is queued normally and starts after it
+completes.
+
+=cut
+
+sub fs_op {
+    my ($self, %args) = @_;
+
+    if ($self->{shutdown}) {
+        # Same inert-manager contract as enqueue() and browse_ls().
+        $self->_event(error => code => 'manager_shutdown', args => []);
+        return 0;
+    }
+    if ($self->{active} || $self->{browse} || $self->{fsop}
+        || @{ $self->{queue} })
+    {
+        # Strictly sequential session (same contract as browse_ls()): reject
+        # instead of queueing - an operation would sit behind an unbounded
+        # transfer (owner decision).
+        $self->_event(error => code => 'fsop_busy', args => []);
+        return 0;
+    }
+    my $op = $args{op} // '';
+    if ($op ne 'mkdir' && $op ne 'rename' && $op ne 'rmdir' && $op ne 'rm') {
+        $self->_event(error => code => 'bad_op', args => ["$op"]);
+        return 0;
+    }
+    # Synchronous validation shared with the scanner: a bad path never
+    # reaches the session (same channel as enqueue's bad_direction).
+    my $err = _remote_path_error($args{path});
+    if ($err) {
+        $self->_event(error => %{ $err });
+        return 0;
+    }
+    if ($op eq 'rename') {
+        # rename carries a destination: validate it too, so neither path
+        # reaches the session unvalidated.
+        my $terr = _remote_path_error($args{target});
+        if ($terr) {
+            $self->_event(error => %{ $terr });
+            return 0;
+        }
+    }
+
+    $self->{fsop} = {
+        op       => $op,
+        path     => $args{path},     # echoed verbatim in fsop_done/fsop_failed
+        target   => $args{target},   # rename only
+        # rm needs no probe; the others precheck the target name first.
+        step     => ($op eq 'rm' ? 'send' : 'precheck'),
+        cmd      => undef,           # the sent command (echo strip)
+        awaiting => 0,
+    };
+    return 1;
+}
+
 =head2 cancel()
 
 Requests cancellation of the active transfer and everything queued.  The
 flag is processed on the next L</pump> tick: Ctrl-C (interrupts a running
 file transfer), session close, queue drop (C<queue_dropped> event) and a
 C<cancelled> event carrying the dropped count.  Safe in any phase.  During
-a browse no Ctrl-C is sent; the browse is terminated with
-C<ls_failed{code=>cancelled}>.
+a browse or an fsop no Ctrl-C is sent; the browse is terminated with
+C<ls_failed{code=>cancelled}> and the operation with
+C<fsop_failed{code=>cancelled}>.
 
 =cut
 
@@ -1653,8 +1765,9 @@ sub cancel {
 
 Window-close path: drops the queue, hard-closes the session exactly once
 and marks the manager inert (C<pump> becomes a no-op).  Idempotent.  The
-phase becomes C<'finished'>.  An in-flight browse is dropped silently (no
-C<ls_failed> event) - the caller of shutdown() knows everything is dead.
+phase becomes C<'finished'>.  An in-flight browse or remote file operation
+is dropped silently (no terminal event) - the caller of shutdown() knows
+everything is dead.
 
 =cut
 
@@ -1663,8 +1776,10 @@ sub shutdown {
     return if $self->{shutdown}++;
     $self->{active} = undef;
     # Dropped silently, like the active request - the window is closing;
-    # the POD documents that no ls_failed follows (TODO.md F4 browse).
+    # the POD documents that no terminal event follows (TODO.md F4 browse,
+    # C4 fsop).
     $self->{browse} = undef;
+    $self->{fsop}   = undef;
     $self->_drop_queue;
     $self->_close_session;
     $self->_set_phase('finished');
@@ -1707,6 +1822,19 @@ C<[]>), C<error> (args carry the raw sftp failure line), any fatal code
 (args = the fatal args) when the session dies mid-browse, C<cancelled>
 when L</cancel> drops it.  C<path> echoes the L</browse_ls> argument
 verbatim
+
+=item * C<fsop_done> - C<{ op, path, (target) }>: a remote file operation
+(L</fs_op>) succeeded.  C<target> rides along for C<rename> only; C<path>
+echoes the L</fs_op> argument verbatim
+
+=item * C<fsop_failed> - C<{ op, path, (target), code, args }>: the
+operation did NOT happen.  C<code> is C<exists> (the target name is
+taken), C<not_empty> (a non-empty directory was refused BEFORE anything
+was sent), C<error> (the precheck or the command itself failed; C<args>
+carry the raw sftp failure line, or C<[]> when the path could not be
+quoted), C<cancelled> when L</cancel> drops it, or any fatal code (the
+session died mid-operation; args = the fatal args).  C<target> rides along
+for C<rename> only
 
 =back
 
@@ -2140,6 +2268,171 @@ sub _browse_done {
     return;
 }
 
+# ---- fsop: one remote file operation (mkdir/rename/rmdir/rm) ------------------
+
+# One pump step of an in-flight fsop: send the precheck ls / the op command
+# (deterministic) or perform its single expect() wait.  Same wait discipline
+# as _pump_browse: prompt + connection-lost safety net, no per-op deadline -
+# EOF/exit/conn-lost end the wait through the existing fatal paths, which
+# terminate the operation (_fatal).  The state alternates send/expect exactly
+# like browse (one expect per tick); the precheck answer may advance the step
+# to 'send', whose command goes out on the next tick.
+sub _pump_fsop {
+    my ($self) = @_;
+    my $f = $self->{fsop} or return;
+
+    if ($f->{awaiting}) {
+        my @res = eval {
+            $self->{session}->expect($self->{tick}, $RE_PROMPT, $RE_CONN_LOST);
+        };
+        if ($@) {
+            # See _pump_connect: a dying expect() becomes a coded fatal.
+            $self->_fatal('session_error', [], "$@");
+            return;
+        }
+        my ($nr, $err, $match, $before) = @res;
+        if (!defined $match) {
+            # '1:TIMEOUT' just means "keep waiting" (see _pump_active).
+            return if !defined $err || $err =~ /\A1:/;
+            $self->_fatal_from_expect($err);
+            return;
+        }
+        if ($match =~ $RE_CONN_LOST) {
+            $self->_fatal('conn_lost', [$match]);
+            return;
+        }
+        my $out = $self->_strip_echo($before, $f->{cmd});
+        $f->{awaiting} = 0;
+        if ($f->{step} eq 'precheck') {
+            $self->_fsop_precheck_done($out);
+        } else {
+            $self->_fsop_send_done($out);
+        }
+        return;
+    }
+
+    # Deterministic: send the precheck probe ('precheck' step) or the op
+    # command itself ('send' step).  Paths passed fs_op validation, so
+    # quote_sftp_arg cannot reject them; the undef branches are
+    # belt-and-braces guards (coded, never silent), same shape as
+    # _pump_browse.
+    if ($f->{step} eq 'precheck') {
+        # rename probes the TARGET (the name that must be free), the rest
+        # probe their own path.
+        my $q = quote_sftp_arg($f->{op} eq 'rename' ? $f->{target}
+                                                    : $f->{path});
+        if (!defined $q) {
+            $self->_fsop_fail('error', []);
+            return;
+        }
+        $self->_send_cmd($f, 'ls -ln ' . $q);
+        return;
+    }
+    my @paths = $f->{op} eq 'rename' ? ($f->{path}, $f->{target})
+                                     : ($f->{path});
+    my @quoted;
+    for my $p (@paths) {
+        my $q = quote_sftp_arg($p);
+        if (!defined $q) {
+            $self->_fsop_fail('error', []);
+            return;
+        }
+        push @quoted, $q;
+    }
+    # The op names ARE the sftp command words (mkdir/rename/rmdir/rm).
+    $self->_send_cmd($f, $f->{op} . ' ' . join(' ', @quoted));
+    return;
+}
+
+# Classify the precheck ls output and either fail the operation (target name
+# taken, non-empty dir, ambiguous precheck error) or advance to the send
+# step.  Reuses _ls_result - the same not_found / error-line protocol as
+# browse - with the PROBED path as the listing base.
+sub _fsop_precheck_done {
+    my ($self, $out) = @_;
+    my $f = $self->{fsop} or return;
+    my $probe = $f->{op} eq 'rename' ? $f->{target} : $f->{path};
+    my $r = $self->_ls_result($out, $probe);
+    if (ref $r eq 'HASH' && $r->{ok}) {
+        if ($f->{op} eq 'rmdir') {
+            my @names = map { $_->{name} } @{ $r->{entries} // [] };
+            if (@names) {
+                # Non-empty: refuse WITHOUT sending anything (parity with
+                # the local helper, which maps ENOTEMPTY to this code).
+                $self->_fsop_fail('not_empty', []);
+                return;
+            }
+            # Empty directory: fall through to the send step.
+        } else {
+            # mkdir/rename: the destination name is taken.  POSIX rename
+            # overwrites an existing EMPTY target, so for rename this
+            # refusal is mandatory, not an optimisation (C4 design R3).
+            $self->_fsop_fail('exists', []);
+            return;
+        }
+    } elsif (ref $r eq 'HASH' && ($r->{code} // '') eq 'not_found') {
+        # No collision - proceed (for rmdir on a missing dir the rmdir
+        # itself fails and reports the generic error).
+    } else {
+        # Ambiguous precheck failure (RE_FILE_FAIL line, unparsable output):
+        # do not guess - fail with 'error' and the raw line in args.
+        $self->_fsop_fail('error',
+            [ ref $r eq 'HASH' ? ($r->{message} // 'error') : 'error' ]);
+        return;
+    }
+    # Precheck passed: arm the op command for the next tick.
+    $f->{step} = 'send';
+    return;
+}
+
+# Classify the op command's own output: the sftp client prints ONE failure
+# line and nothing on success (no entry lines can appear here), so any
+# RE_FILE_FAIL line is a generic 'error' (raw line in args) and silence
+# means success.  The entry/progress skips mirror _ls_result's scan.
+sub _fsop_send_done {
+    my ($self, $out) = @_;
+    for my $line (split /\n/, $out) {
+        $line =~ s/\r\z//;
+        next if $line =~ /\A[dbsclpw-][a-zA-ZSt-]{9}/;    # entry line
+        next if $line =~ /\A(?:Uploading|Fetching)\b/;    # progress noise
+        if ($line =~ $RE_FILE_FAIL) {
+            $self->_fsop_fail('error', [$line]);
+            return;
+        }
+    }
+    $self->_fsop_done();
+    return;
+}
+
+# Terminal success: exactly one fsop_done ("accepted op => exactly one
+# terminal event", same contract as browse).
+sub _fsop_done {
+    my ($self) = @_;
+    my $f = $self->{fsop} or return;
+    $self->{fsop} = undef;
+    $self->_event(fsop_done =>
+        op   => $f->{op},
+        path => $f->{path},
+        ($f->{op} eq 'rename' ? (target => $f->{target}) : ()));
+    return;
+}
+
+# Terminal failure: exactly one fsop_failed.  The target rides along for
+# rename only (the UI needs both paths to name the operation).  $args
+# defaults to []; the unquotable guards in _pump_fsop pass [] explicitly.
+sub _fsop_fail {
+    my ($self, $code, $args) = @_;
+    my $f = delete $self->{fsop} or return;
+    $args //= [];
+    $self->_event(fsop_failed =>
+        op       => $f->{op},
+        path     => $f->{path},
+        ($f->{op} eq 'rename' ? (target => $f->{target}) : ()),
+        code     => $code,
+        args     => $args);
+    return;
+}
+
 # Advance the active request through deterministic work: finish planning,
 # create local dirs, send the next remote command.  Loops over purely local
 # steps; a sent command arms the wait and returns (its completion is
@@ -2325,9 +2618,10 @@ sub _mkdir_local {
 # happens on a later pump (one expect per pump).
 sub _send_cmd {
     my ($self, $state, $cmd) = @_;
-    # $state is $self->{active} or $self->{browse}: both carry cmd/awaiting.
-    # Both callers guard it; the check keeps a future undef from dereferencing
-    # outside the eval (the old '$self->{active} or return' did the same).
+    # $state is $self->{active}, $self->{browse} or $self->{fsop}: all three
+    # carry cmd/awaiting.  All callers guard it; the check keeps a future
+    # undef from dereferencing outside the eval (the old '$self->{active} or
+    # return' did the same).
     return unless $state;
     $state->{cmd} = $cmd;
     my $ok = eval {
@@ -2393,6 +2687,19 @@ sub _request_failed {
 sub _fatal {
     my ($self, $code, $args, $detail) = @_;
     $args //= [];
+    # An in-flight fsop never completes: terminate it with a coded
+    # fsop_failed FIRST (same "accepted op => exactly one terminal event"
+    # contract as browse), then the request events.  The session is gone
+    # either way.
+    if ($self->{fsop}) {
+        my $f = delete $self->{fsop};
+        $self->_event(fsop_failed =>
+            op       => $f->{op},
+            path     => $f->{path},
+            ($f->{op} eq 'rename' ? (target => $f->{target}) : ()),
+            code     => $code,
+            args     => $args);
+    }
     # An in-flight browse never completes: terminate it with a coded
     # ls_failed FIRST (the UI contract is "accepted browse => exactly one
     # ls_done or ls_failed"); the session is gone either way.
@@ -2429,26 +2736,36 @@ sub _fatal {
 
 # Cancel processing (from the pump tick): Ctrl-C interrupts a running file
 # transfer (sftp returns to its prompt), then the session closes, the queue
-# is dropped with a report and a browse in flight is terminated with
-# ls_failed{cancelled}.
+# is dropped with a report, a browse in flight is terminated with
+# ls_failed{cancelled} and an fsop with fsop_failed{cancelled}.
 sub _do_cancel {
     my ($self) = @_;
     $self->{cancel_flag} = 0;
     return if $self->{shutdown};
-    # failed/cancelled are terminal for a REQUEST, but a browse in flight is
-    # still cancellable: browse_ls reconnects on demand from those phases
-    # (busy is the only gate), so cancel must end the listing with
-    # ls_failed{cancelled} instead of letting the next pump finish it.
-    return if !$self->{browse} && $self->{phase} =~ /\A(?:failed|cancelled)\z/;
+    # failed/cancelled are terminal for a REQUEST, but a browse or an fsop in
+    # flight is still cancellable: browse_ls/fs_op reconnect on demand from
+    # those phases (busy is the only gate), so cancel must end them with
+    # coded events instead of letting the next pump finish them.
+    return if !$self->{browse} && !$self->{fsop}
+        && $self->{phase} =~ /\A(?:failed|cancelled)\z/;
 
     if ($self->{phase} eq 'transferring'
         && $self->{session} && !$self->{session_closed}) {
         eval { $self->{session}->send("\x03") };
     }
     $self->{active} = undef;
-    # A browse in flight is terminated with a coded ls_failed; no Ctrl-C is
-    # sent for it (the transferring-only guard above already keeps it that
-    # way - an ls is one fast command, nothing to interrupt).
+    # A browse or an fsop in flight is terminated with a coded event; no
+    # Ctrl-C is sent for them (the transferring-only guard above already
+    # keeps it that way - an ls/op is one fast command, nothing to
+    # interrupt).
+    if ($self->{fsop}) {
+        my $f = delete $self->{fsop};
+        $self->_event(fsop_failed =>
+            op       => $f->{op},
+            path     => $f->{path},
+            ($f->{op} eq 'rename' ? (target => $f->{target}) : ()),
+            code     => 'cancelled', args => []);
+    }
     if ($self->{browse}) {
         my $path = $self->{browse}{path};
         $self->{browse} = undef;

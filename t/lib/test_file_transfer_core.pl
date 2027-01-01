@@ -53,7 +53,13 @@
 #   - browse_ls: connect-on-demand, busy refusals (active/queued/second
 #     browse), synchronous path validation, ls_done/ls_failed events,
 #     cancel/shutdown/fatal endings, enqueue-during-browse ordering and
-#     edge paths (empty dir, 300 entries, trailing slash, root).
+#     edge paths (empty dir, 300 entries, trailing slash, root);
+#   - fs_op: connect-on-demand, mandatory target prechecks (mkdir/rename
+#     'exists', rmdir 'not_empty' refused WITHOUT sending, rm skips the
+#     precheck), fsop_busy refusals (second fsop/browse/active/queue),
+#     synchronous op/path validation (rename validates the target too),
+#     fsop_done/fsop_failed events, ambiguous precheck errors, cancel/
+#     shutdown/fatal endings, enqueue-during-fsop ordering.
 
 use strict;
 use warnings;
@@ -226,6 +232,9 @@ sub FakeSession::send {
 
     if    ($line =~ /\Als (.*)\z/s)     { $self->_fake_ls($1); }
     elsif ($line =~ /\Amkdir (.*)\z/s) { $self->_fake_mkdir($1); }
+    elsif ($line =~ /\Arename (.*)\z/s) { $self->_fake_rename($1); }
+    elsif ($line =~ /\Armdir (.*)\z/s) { $self->_fake_rmdir($1); }
+    elsif ($line =~ /\Arm (.*)\z/s)    { $self->_fake_rm($1); }
     elsif ($line =~ /\Aput (.*)\z/s)   { $self->_fake_put($1); }
     elsif ($line =~ /\Aget (.*)\z/s)   { $self->_fake_get($1); }
     # else: secret / host-key answer - echo only (ssh turns tty echo off for
@@ -245,8 +254,23 @@ sub FakeSession::_fake_ls {
         $self->{accum} .= "$err\r\nsftp> ";
         return $self;
     }
-    if ($self->{ls_missing}{$path}
-        || (!exists $self->{model}{$path} && !exists $self->{dirs}{$path})) {
+    if ($self->{ls_missing}{$path}) {
+        $self->{accum} .= qq{Can't ls: "$path" not found\r\nsftp> };
+        return $self;
+    }
+    if (!exists $self->{model}{$path} && !exists $self->{dirs}{$path}) {
+        # A FILE path: the real 'ls -ln file' prints the file's OWN entry
+        # line (name = basename, size = content length).  The fsop prechecks
+        # rely on this - a rename/mkdir/rmdir target that is a file must be
+        # seen as an entry ('exists'), not as 'not found'.
+        my $content = $self->_fake_file_content($path);
+        if (defined $content) {
+            (my $name = $path) =~ s{\A.*/}{};
+            $self->{accum} .= FakeSession::_fake_ls_line(
+                { type => 'file', size => length $content, name => $name })
+                . "\r\nsftp> ";
+            return $self;
+        }
         $self->{accum} .= qq{Can't ls: "$path" not found\r\nsftp> };
         return $self;
     }
@@ -257,9 +281,30 @@ sub FakeSession::_fake_ls {
     return $self;
 }
 
+# A dir path exists when the model fixture or a mkdir created it.
+sub FakeSession::_fake_is_dir {
+    my ($self, $path) = @_;
+    return exists $self->{dirs}{$path} || exists $self->{model}{$path} ? 1 : 0;
+}
+
+# Content of a remote FILE path (a put-written file counts), undef for a
+# dir/missing path.  '' (empty file) is defined content.
+sub FakeSession::_fake_file_content {
+    my ($self, $path) = @_;
+    return $self->{files}{$path}    if exists $self->{files}{$path};
+    return $self->{uploaded}{$path} if exists $self->{uploaded}{$path};
+    return undef;
+}
+
 # Remote 'ls -ln' line layout (ls_file() in sftp-common.c, remote=1): mode,
 # the literal '?' link column, numeric uid/gid, right-aligned size, a
 # "%b %e %H:%M" date (English months under LC_ALL=C) and the name.
+# NOTE: approximate - the real client pads the '?' column to %3s (two
+# extra spaces before it) and prints the user/group NAMES when the server
+# sends them (the fake always uses the numeric 1000).  The tests are
+# unaffected: parse_ls_long tolerates both (\s+ and \S+ in
+# PACFileTransfer.pm) and the fsop entry filter only looks at the mode
+# characters.
 sub FakeSession::_fake_ls_line {
     my ($e) = @_;
     my $mode = $e->{type} eq 'dir'     ? 'drwxr-xr-x'
@@ -283,6 +328,121 @@ sub FakeSession::_fake_mkdir {
         return $self;
     }
     $self->{dirs}{$path} = 1;
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+# rename src dst - POSIX semantics, modelled for the fsop tests:
+#   * missing source            -> failure line (ENOENT)
+#   * file onto an occupied dir -> failure line (EISDIR)
+#   * dir onto a non-empty dir  -> failure line (ENOTEMPTY)
+#   * dir onto a FILE           -> failure line (ENOTDIR)
+#   * dir onto an EMPTY dir     -> SUCCESS (POSIX replaces the empty dir)
+#   * file onto a free/occupied FILE -> SUCCESS (POSIX overwrites)
+# Failure lines use the REAL client format 'remote rename "<a>" to "<b>":
+# <fx2txt>' (sftp-client.c): fx2txt (sftp-common.c) prints "No such file
+# or directory" for ENOENT/ENOTDIR and "Failure" for EISDIR/ENOTEMPTY -
+# both texts match $RE_FILE_FAIL.  The manager's precheck catches
+# collisions BEFORE sending, so the occupied-target paths model
+# honest-client behaviour, not the usual manager flow.
+sub FakeSession::_fake_rename {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 2;
+    my ($src, $dst) = @args;
+    my $src_dir  = $self->_fake_is_dir($src);
+    my $src_file = !$src_dir && defined $self->_fake_file_content($src);
+    if (!$src_dir && !$src_file) {
+        $self->{accum} .= qq{remote rename "$src" to "$dst": No such file or directory\r\nsftp> };
+        return $self;
+    }
+    my $dst_dir  = $self->_fake_is_dir($dst);
+    my $dst_file = !$dst_dir && defined $self->_fake_file_content($dst);
+    if ($dst_dir || $dst_file) {
+        if (!$src_dir) {
+            # file -> dir: POSIX refuses regardless of the dir's emptiness.
+            $self->{accum} .= qq{remote rename "$src" to "$dst": Failure\r\nsftp> };
+            return $self;
+        }
+        # src is a dir: it may replace an EMPTY dir only.
+        my $dst_empty = $dst_dir
+            && !(exists $self->{model}{$dst} && @{ $self->{model}{$dst} });
+        if (!$dst_empty) {
+            # ENOTEMPTY -> "Failure"; ENOTDIR -> "No such file or
+            # directory" (what fx2txt prints for them).
+            $self->{accum} .= $dst_dir
+                ? qq{remote rename "$src" to "$dst": Failure\r\nsftp> }
+                : qq{remote rename "$src" to "$dst": No such file or directory\r\nsftp> };
+            return $self;
+        }
+        # dir onto an empty dir: POSIX replaces the empty dir - fall through
+        # to the move below (the old dir's name simply goes away with it).
+    }
+    # POSIX move: target free, or the empty-dir overwrite above.  Model
+    # fixtures (model{}) are scenery and stay; mkdir-created dirs and files
+    # move between the dirs/files/uploaded maps.
+    if ($src_dir) {
+        delete $self->{dirs}{$src};
+        $self->{dirs}{$dst} = 1;
+    } else {
+        my $content = exists $self->{files}{$src}    ? delete $self->{files}{$src}
+                    : exists $self->{uploaded}{$src} ? delete $self->{uploaded}{$src}
+                    : undef;
+        $self->{files}{$dst} = $content;
+    }
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+# rmdir path - only an EMPTY dir goes; a non-empty one fails (ENOTEMPTY)
+# and a missing/file path fails (ENOENT/ENOTDIR).  Lines use the real
+# client format 'remote rmdir "<path>": <fx2txt>': ENOTEMPTY -> "Failure",
+# ENOENT/ENOTDIR -> "No such file or directory" (both match $RE_FILE_FAIL).
+# The manager precheck refuses non-empty dirs before sending, so that
+# branch models the honest client.
+sub FakeSession::_fake_rmdir {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 1;
+    my $path = $args[0];
+    if (!$self->_fake_is_dir($path)) {
+        # ENOTDIR (a file in the way) and ENOENT both map to the fx2txt
+        # text "No such file or directory".
+        $self->{accum} .= qq{remote rmdir "$path": No such file or directory\r\nsftp> };
+        return $self;
+    }
+    if (exists $self->{model}{$path} && @{ $self->{model}{$path} }) {
+        $self->{accum} .= qq{remote rmdir "$path": Failure\r\nsftp> };
+        return $self;
+    }
+    # Empty dir (mkdir-created or an empty fixture dir): gone.
+    delete $self->{dirs}{$path};
+    delete $self->{model}{$path};
+    $self->{accum} .= 'sftp> ';
+    return $self;
+}
+
+# rm path - removes a FILE only; a dir (EISDIR) or a missing path (ENOENT)
+# fails.  Lines use the real client format 'remote delete <path>: <fx2txt>'
+# (no quotes around the path, sftp-client.c do_delete): EISDIR ->
+# "Failure", ENOENT -> "No such file or directory" (both match
+# $RE_FILE_FAIL).  rm skips the manager's precheck, so these failure lines
+# are reachable through fs_op.
+sub FakeSession::_fake_rm {
+    my ($self, $rest) = @_;
+    my @args = FakeSession::_fake_split($rest);
+    return $self if @args != 1;
+    my $path = $args[0];
+    if ($self->_fake_is_dir($path)) {
+        $self->{accum} .= qq{remote delete $path: Failure\r\nsftp> };
+        return $self;
+    }
+    if (!exists $self->{files}{$path} && !exists $self->{uploaded}{$path}) {
+        $self->{accum} .= qq{remote delete $path: No such file or directory\r\nsftp> };
+        return $self;
+    }
+    delete $self->{files}{$path};
+    delete $self->{uploaded}{$path};
     $self->{accum} .= 'sftp> ';
     return $self;
 }
@@ -2805,6 +2965,575 @@ subtest 'manager: browse edge paths - empty dir, big dir, trailing slash, root' 
 
     is(scalar @$argvs, 1, 'one spawn for all four browses');
     is($fs->{hard_close_calls} + 0, 0, 'session stays open');
+};
+
+###############################################################################
+# fs_op: ONE remote file operation per manager (mkdir/rename/rmdir/rm)
+###############################################################################
+
+subtest 'manager: fs_op mkdir connects on demand and reports fsop_done' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'),
+        'mkdir accepted from init');
+    is(scalar @{ $mgr->drain_events }, 0,
+        'acceptance is synchronous and silent');
+    is($mgr->phase(), 'init', 'phase untouched by acceptance');
+
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    my ($done) = grep { $_->{type} eq 'fsop_done' } @$ev;
+    ok($done, 'fsop_done emitted');
+    is(scalar(grep { $_->{type} eq 'fsop_done' } @$ev), 1,
+        'exactly one fsop_done');
+    is_deeply($done, { type => 'fsop_done', op => 'mkdir',
+                       path => '/remote/base/newdir' },
+        'exact fsop_done shape (no target for mkdir)');
+    is($fs->{dirs}{'/remote/base/newdir'}, 1, 'the directory exists afterwards');
+    is($mgr->phase(), 'ready', 'connect-on-demand ran; fsop never changes phase');
+    ok((grep { $_ eq 'ls -ln "/remote/base/newdir"' . "\n" } @{ $fs->{sends} }),
+        'the precheck ls probed the new name');
+    ok((grep { $_ eq 'mkdir "/remote/base/newdir"' . "\n" } @{ $fs->{sends} }),
+        'the mkdir command went out');
+    is(scalar @$argvs, 1, 'exactly one spawn');
+};
+
+subtest 'manager: fs_op mkdir round-trips a name with a space' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/new dir'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    my ($done) = grep { $_->{type} eq 'fsop_done' } @$ev;
+    ok($done, 'fsop_done');
+    is($done->{path}, '/remote/base/new dir', 'path echoed verbatim (with space)');
+    ok(exists $fs->{dirs}{'/remote/base/new dir'}, 'the spaced dir exists');
+    ok((grep { $_ eq 'mkdir "/remote/base/new dir"' . "\n" } @{ $fs->{sends} }),
+        'the command carries the quoted name as ONE argv');
+};
+
+subtest 'manager: fs_op mkdir refuses a taken name (exists, nothing sent)' => sub {
+    # (a) taken by a FILE: the precheck ls sees the file's OWN entry line
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        files  => { '/remote/base/work/a.txt' => 'AAA',
+                    '/remote/base/newname'    => 'x' },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newname'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($failed) = grep { $_->{type} eq 'fsop_failed' } @$ev;
+    ok($failed, 'fsop_failed emitted');
+    is(scalar(grep { $_->{type} eq 'fsop_failed' } @$ev), 1,
+        'exactly one fsop_failed');
+    is($failed->{code}, 'exists', 'code exists');
+    is($failed->{op}, 'mkdir', 'op echoed');
+    is($failed->{path}, '/remote/base/newname', 'path echoed');
+    is_deeply($failed->{args}, [], 'args empty');
+    ok(!(grep { /\Amkdir/ } @{ $fs->{sends} }), 'mkdir never sent');
+    is($mgr->phase(), 'ready', 'phase ready (fsop never changes it)');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open after a refusal');
+
+    # (b) the slot is free again: the next op is accepted and completes
+    $mgr->drain_events;
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/other'),
+        'the next op is accepted after a refusal');
+    my $ev2 = pump_until_event($mgr, 'fsop_done', 20);
+    ok((grep { $_->{type} eq 'fsop_done' } @$ev2), 'and completes');
+
+    # (c) taken by a DIR: same 'exists' refusal (entry line, not a file)
+    my $fs2 = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr2) = make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->fs_op(op => 'mkdir', path => '/remote/base/work'), 'accepted');
+    my $ev3 = pump_until_event($mgr2, 'fsop_failed', 20);
+    my ($f3) = grep { $_->{type} eq 'fsop_failed' } @$ev3;
+    ok($f3 && $f3->{code} eq 'exists', 'a taken dir name also -> exists');
+    ok(!(grep { /\Amkdir/ } @{ $fs2->{sends} }), 'mkdir still never sent');
+};
+
+subtest 'manager: fs_op rename probes the TARGET and moves the file' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        files  => { '/remote/base/work/a.txt' => 'AAA' },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/base/work/a.txt',
+                   target   => '/remote/base/work/b.txt'), 'rename accepted');
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    my ($done) = grep { $_->{type} eq 'fsop_done' } @$ev;
+    ok($done, 'fsop_done');
+    is($done->{op}, 'rename', 'op echoed');
+    is($done->{path}, '/remote/base/work/a.txt', 'source echoed');
+    is($done->{target}, '/remote/base/work/b.txt', 'target rides along');
+    ok(exists $fs->{files}{'/remote/base/work/b.txt'},
+        'the content followed the name');
+    is($fs->{files}{'/remote/base/work/b.txt'}, 'AAA', 'content intact');
+    ok(!exists $fs->{files}{'/remote/base/work/a.txt'}, 'the old name is gone');
+    # the precheck probed the TARGET (the name that must be free), never
+    # the source - the rename precheck is mandatory (POSIX overwrite)
+    ok((grep { $_ eq 'ls -ln "/remote/base/work/b.txt"' . "\n" } @{ $fs->{sends} }),
+        'the precheck probed the target');
+    ok(!(grep { /\Als -ln "\/remote\/base\/work\/a\.txt"/ } @{ $fs->{sends} }),
+        'the source was never probed');
+    ok((grep { $_ eq 'rename "/remote/base/work/a.txt" "/remote/base/work/b.txt"' . "\n" }
+            @{ $fs->{sends} }), 'rename went out with both paths');
+    is(scalar @$argvs, 1, 'exactly one spawn');
+};
+
+subtest 'manager: fs_op rename refuses a collision BEFORE sending' => sub {
+    # (a) target taken by a FILE: the mandatory precheck catches it
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        files  => { '/remote/base/work/a.txt' => 'AAA',
+                    '/remote/base/work/b.txt' => 'BBB' },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/base/work/a.txt',
+                   target   => '/remote/base/work/b.txt'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($failed) = grep { $_->{type} eq 'fsop_failed' } @$ev;
+    ok($failed, 'fsop_failed emitted');
+    is($failed->{code}, 'exists', 'code exists');
+    is($failed->{op}, 'rename', 'op echoed');
+    is($failed->{path}, '/remote/base/work/a.txt', 'source echoed');
+    is($failed->{target}, '/remote/base/work/b.txt',
+        'target rides along on the failure too');
+    is_deeply($failed->{args}, [], 'args empty');
+    ok(!(grep { /\Arename/ } @{ $fs->{sends} }),
+        'rename never sent (a file would have overwritten b.txt)');
+    is($fs->{files}{'/remote/base/work/b.txt'}, 'BBB', 'the target file intact');
+
+    # (b) target taken by a DIR: same refusal (the precheck cannot tell
+    #     emptiness for a file target; for a dir it sees the entries)
+    my $fs2 = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        files  => { '/remote/base/work/a.txt' => 'AAA' },
+        script => auth_script(),
+    );
+    my ($mgr2) = make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->fs_op(op       => 'rename',
+                    path     => '/remote/base/work/a.txt',
+                    target   => '/remote/base/work'), 'accepted');
+    my $ev2 = pump_until_event($mgr2, 'fsop_failed', 20);
+    my ($f2) = grep { $_->{type} eq 'fsop_failed' } @$ev2;
+    ok($f2 && $f2->{code} eq 'exists', 'a dir target also -> exists');
+    ok(!(grep { /\Arename/ } @{ $fs2->{sends} }), 'rename still never sent');
+};
+
+subtest 'manager: fs_op rename of a MISSING source fails with the real line' => sub {
+    # The precheck probes the TARGET only, so a vanished source reaches the
+    # rename command; the fake prints the real client line ('remote rename
+    # "<a>" to "<b>": <fx2txt>') and the manager must surface it as a
+    # generic 'error' with the raw line in args.
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/base/work/gone.txt',
+                   target   => '/remote/base/work/b.txt'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($failed) = grep { $_->{type} eq 'fsop_failed' } @$ev;
+    ok($failed, 'fsop_failed emitted');
+    is($failed->{code}, 'error', 'generic error');
+    is_deeply($failed->{args},
+        ['remote rename "/remote/base/work/gone.txt" to ' .
+         '"/remote/base/work/b.txt": No such file or directory'],
+        'the real client rename line rides along');
+    ok((grep { /\Arename/ } @{ $fs->{sends} }),
+        'rename WAS sent (the target-only precheck passed)');
+    is($mgr->phase(), 'ready', 'the session survived');
+};
+
+subtest 'manager: fs_op rename validates the target synchronously' => sub {
+    my ($mgr, undef, $argvs) = make_transfer();
+    # missing target: rejected like any bad path, args carry it ('' for undef)
+    is($mgr->fs_op(op => 'rename', path => '/remote/base/work/a.txt'), 0,
+        'a missing target is refused');
+    my @ev = @{ $mgr->drain_events };
+    my ($err) = grep { $_->{type} eq 'error' } @ev;
+    ok($err && $err->{code} eq 'bad_remote_base', 'bad_remote_base');
+    is_deeply($err->{args}, [''], 'args carry the missing target');
+    # bad SOURCE: the path is validated first, args carry the source
+    is($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/../etc',
+                   target   => '/remote/base/work/b.txt'), 0,
+        'a bad source is refused');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        ['bad_remote_base'], 'bad_remote_base for the source');
+    is($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/base/work/a.txt',
+                   target   => "/remote/x\x00y"), 0,
+        'a bad target (control char) is refused');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        ['bad_remote_base'], 'bad_remote_base for the target');
+    is(scalar @$argvs, 0, 'no spawn: refusals never reach the session');
+    is($mgr->phase(), 'init', 'phase untouched');
+};
+
+subtest 'manager: fs_op rmdir refuses a NON-EMPTY dir without sending' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'rmdir', path => '/remote/base/work'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($failed) = grep { $_->{type} eq 'fsop_failed' } @$ev;
+    ok($failed, 'fsop_failed emitted');
+    is($failed->{code}, 'not_empty', 'code not_empty');
+    is($failed->{op}, 'rmdir', 'op echoed');
+    is($failed->{path}, '/remote/base/work', 'path echoed');
+    is_deeply($failed->{args}, [], 'args empty');
+    ok(!(grep { /\Armdir/ } @{ $fs->{sends} }),
+        'rmdir never sent (the precheck refused it)');
+    is($mgr->phase(), 'ready', 'phase ready');
+    is($fs->{hard_close_calls} + 0, 0, 'session stays open');
+};
+
+subtest 'manager: fs_op rmdir removes an empty dir; a missing one is a generic error' => sub {
+    # (a) empty dir: precheck sees NO entries -> rmdir goes out -> done
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL, '/remote/empty' => [] },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'rmdir', path => '/remote/empty'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    my ($done) = grep { $_->{type} eq 'fsop_done' } @$ev;
+    ok($done, 'fsop_done');
+    is_deeply($done, { type => 'fsop_done', op => 'rmdir', path => '/remote/empty' },
+        'exact fsop_done shape');
+    ok(!exists $fs->{dirs}{'/remote/empty'}, 'the empty dir is gone');
+    ok(!exists $fs->{model}{'/remote/empty'}, 'the model fixture too');
+    ok((grep { $_ eq 'rmdir "/remote/empty"' . "\n" } @{ $fs->{sends} }),
+        'rmdir went out');
+
+    # (b) missing dir: precheck not_found -> proceed -> rmdir itself fails
+    #     with the client's ENOENT line -> generic 'error' + raw line
+    my $fs2 = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr2) = make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->fs_op(op => 'rmdir', path => '/remote/gone'), 'accepted');
+    my $ev2 = pump_until_event($mgr2, 'fsop_failed', 20);
+    my ($f2) = grep { $_->{type} eq 'fsop_failed' } @$ev2;
+    ok($f2, 'fsop_failed emitted');
+    is($f2->{code}, 'error', 'generic error (the precheck cannot know)');
+    is_deeply($f2->{args},
+        ['remote rmdir "/remote/gone": No such file or directory'],
+        'the raw client failure line rides along');
+    ok((grep { /\Armdir/ } @{ $fs2->{sends} }),
+        'rmdir WAS sent for a missing dir (precheck passed)');
+};
+
+subtest 'manager: fs_op rm skips the precheck and removes the file' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        files  => { '/remote/base/work/a.txt' => 'AAA' },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'rm', path => '/remote/base/work/a.txt'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    my ($done) = grep { $_->{type} eq 'fsop_done' } @$ev;
+    ok($done, 'fsop_done');
+    is_deeply($done, { type => 'fsop_done', op => 'rm',
+                       path => '/remote/base/work/a.txt' },
+        'exact fsop_done shape');
+    ok(!exists $fs->{files}{'/remote/base/work/a.txt'}, 'the file is gone');
+    ok(!(grep { /\Als -ln/ } @{ $fs->{sends} }),
+        'NO precheck for rm (the first command is rm itself)');
+    ok((grep { $_ eq 'rm "/remote/base/work/a.txt"' . "\n" } @{ $fs->{sends} }),
+        'rm went out');
+
+    # rm on a DIR and on a MISSING file: the command's own failure lines
+    # (rm has no precheck, so these ARE reachable) -> generic 'error'
+    $mgr->drain_events;
+    ok($mgr->fs_op(op => 'rm', path => '/remote/base/work'), 'dir rm accepted');
+    my $ev2 = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($f2) = grep { $_->{type} eq 'fsop_failed' } @$ev2;
+    ok($f2, 'fsop_failed for the dir');
+    is($f2->{code}, 'error', 'generic error');
+    is_deeply($f2->{args},
+        ['remote delete /remote/base/work: Failure'],
+        'the raw EISDIR line rides along (fx2txt maps it to Failure)');
+
+    $mgr->drain_events;
+    ok($mgr->fs_op(op => 'rm', path => '/remote/base/work/gone.txt'),
+        'missing-file rm accepted');
+    my $ev3 = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($f3) = grep { $_->{type} eq 'fsop_failed' } @$ev3;
+    ok($f3, 'fsop_failed for the missing file');
+    is($f3->{code}, 'error', 'generic error');
+    is_deeply($f3->{args},
+        ['remote delete /remote/base/work/gone.txt: No such file or directory'],
+        'the raw ENOENT line rides along');
+    is($mgr->phase(), 'ready', 'the session survived all three ops');
+};
+
+subtest 'manager: an ambiguous precheck error fails with the raw line' => sub {
+    my $fs = FakeSession->new(
+        model    => { %REMOTE_MODEL },
+        ls_error => { '/remote/base/newdir' =>
+                          'ls: /remote/base/newdir: Permission denied' },
+        script   => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'), 'accepted');
+    my $ev = pump_until_event($mgr, 'fsop_failed', 20);
+    my ($failed) = grep { $_->{type} eq 'fsop_failed' } @$ev;
+    ok($failed, 'fsop_failed emitted');
+    is($failed->{code}, 'error', 'code error (the manager does not guess)');
+    is_deeply($failed->{args},
+        ['ls: /remote/base/newdir: Permission denied'],
+        'the raw precheck line rides along');
+    ok(!(grep { /\Amkdir/ } @{ $fs->{sends} }), 'the op was never sent');
+    is($mgr->phase(), 'ready', 'phase ready');
+};
+
+subtest 'manager: fs_op is refused while busy (second fsop, browse, active, queue)' => sub {
+    # (a) second fsop while one is in flight; a browse is refused too
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'),
+        'first op accepted');
+    is($mgr->fs_op(op => 'rmdir', path => '/remote/base/work'), 0,
+        'second fsop refused while in flight');
+    is($mgr->browse_ls('/remote/base'), 0,
+        'a browse is refused while an fsop runs');
+    is($mgr->fs_op(op => 'chmod', path => '/remote/base'), 0,
+        'a bad op while busy is refused too');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        [ 'fsop_busy', 'browse_busy', 'fsop_busy' ],
+        'refusal order: busy beats bad_op');
+    my $ev = pump_until_event($mgr, 'fsop_done', 20);
+    is(scalar(grep { $_->{type} eq 'fsop_done' } @$ev), 1,
+        'the first op still completes');
+
+    # (b) active request: refused; after it finishes the session is reused
+    my $fs2 = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr2, undef, $argvs2) =
+        make_transfer(fs => $fs2, auth => mgr_auth(password => $SECRET));
+    ok($mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE), 'upload enqueued');
+    is(pump_until($mgr2, 30, 'transferring', 'failed', 'cancelled'),
+        'transferring', 'upload is active');
+    is($mgr2->fs_op(op => 'mkdir', path => '/remote/base/newdir'), 0,
+        'fsop refused while a request is active');
+    is(pump_until($mgr2, 100, 'finished', 'failed', 'cancelled'), 'finished',
+        'the request finishes');
+    $mgr2->drain_events;    # clear the request events
+    ok($mgr2->fs_op(op => 'mkdir', path => '/remote/base/newdir'),
+        'fsop accepted once idle again');
+    my $ev2 = pump_until_event($mgr2, 'fsop_done', 20);
+    ok((grep { $_->{type} eq 'fsop_done' } @$ev2),
+        'the op completes on the reused session');
+    is(scalar @$argvs2, 1, 'no reconnect for the fsop');
+
+    # (c) queued request, no session yet: refused without connecting
+    my $fs3 = FakeSession->new(model => {});
+    my ($mgr3, undef, $argvs3) =
+        make_transfer(fs => $fs3, auth => mgr_auth(password => $SECRET));
+    ok($mgr3->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE), 'upload queued');
+    is($mgr3->fs_op(op => 'mkdir', path => '/remote/base'), 0,
+        'fsop refused while the queue is non-empty');
+    ok((grep { $_->{type} eq 'error' && $_->{code} eq 'fsop_busy' }
+        @{ $mgr3->drain_events }), 'fsop_busy error event');
+    is(scalar @$argvs3, 0, 'no spawn for a refused fsop');
+};
+
+subtest 'manager: fs_op refuses unknown ops and invalid paths synchronously' => sub {
+    my ($mgr, undef, $argvs) = make_transfer();
+    # unknown op (check order: busy, then op, then path)
+    is($mgr->fs_op(op => 'chmod', path => '/remote/base'), 0, 'bad op refused');
+    my @ev = @{ $mgr->drain_events };
+    my ($err) = grep { $_->{type} eq 'error' } @ev;
+    ok($err, 'error event');
+    is($err->{code}, 'bad_op', 'bad_op');
+    is_deeply($err->{args}, ['chmod'], 'args carry the offending op');
+    # missing op entirely
+    is($mgr->fs_op(path => '/remote/base'), 0, 'a missing op is refused');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        ['bad_op'], 'bad_op for a missing op');
+    # invalid paths (shared scanner validation)
+    my @bad = (
+        [ undef,               '' ],
+        [ '',                  '' ],
+        [ 'remote/rel',        'remote/rel' ],
+        [ '/remote/../etc',    '/remote/../etc' ],
+        [ "/remote/x\x00y",    "/remote/x\x00y" ],
+    );
+    for my $case (@bad) {
+        my ($path, $expect_args) = @$case;
+        my $name = defined $path ? "'$path'" : 'undef';
+        is($mgr->fs_op(op => 'mkdir', path => $path), 0, "mkdir refuses $name");
+        my @bev = @{ $mgr->drain_events };
+        my ($berr) = grep { $_->{type} eq 'error' } @bev;
+        ok($berr && $berr->{code} eq 'bad_remote_base',
+            "bad_remote_base for $name");
+        is_deeply($berr->{args}, [ $expect_args ],
+            "args carry the offending path for $name");
+    }
+    is(scalar @$argvs, 0, 'no spawn: refusals never reach the session');
+    is($mgr->phase(), 'init', 'phase untouched by refusals');
+};
+
+subtest 'manager: cancel during an fsop sends no Ctrl-C and closes once' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'), 'accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready',
+        'connected');
+    $mgr->pump;    # the precheck ls goes out, the wait is armed
+    ok((grep { /\Als -ln/ } @{ $fs->{sends} }), 'the precheck was sent');
+    $mgr->cancel;
+    $mgr->pump;    # cancel flag processed: op terminated, no Ctrl-C
+    is($mgr->phase(), 'cancelled', 'phase cancelled');
+    ok(!(grep { $_ eq "\x03" } @{ $fs->{sends} }),
+        'no Ctrl-C for an fsop (one fast command, nothing to interrupt)');
+    my @ev = @{ $mgr->drain_events };
+    my ($ff) = grep { $_->{type} eq 'fsop_failed' } @ev;
+    ok($ff, 'fsop_failed emitted');
+    is($ff->{code}, 'cancelled', 'code cancelled');
+    is_deeply($ff->{args}, [], 'args empty');
+    is($ff->{op}, 'mkdir', 'op echoed');
+    is($ff->{path}, '/remote/base/newdir', 'path echoed');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    # the fsop slot is cleared: further pumps stay inert
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'no sends after the cancel');
+};
+
+subtest 'manager: session death mid-fsop fails the op and the phase' => sub {
+    # (a) EOF while waiting for the precheck answer
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => [ @{ auth_script() }, [ 'eof' ], @{ auth_script() } ],
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op       => 'rename',
+                   path     => '/remote/base/work/a.txt',
+                   target   => '/remote/base/work/b.txt'), 'accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready',
+        'connected');
+    $mgr->pump;    # the precheck ls goes out
+    $mgr->pump;    # expect() hits the scripted EOF
+    is($mgr->phase(), 'failed', 'phase failed');
+    my @ev = @{ $mgr->drain_events };
+    my ($ff) = grep { $_->{type} eq 'fsop_failed' } @ev;
+    ok($ff, 'fsop_failed emitted');
+    is($ff->{code}, 'session_eof', 'fsop_failed carries the fatal code');
+    is_deeply($ff->{args}, [], 'fatal args pass through (empty for session_eof)');
+    is($ff->{op}, 'rename', 'op echoed');
+    is($ff->{path}, '/remote/base/work/a.txt', 'source echoed');
+    is($ff->{target}, '/remote/base/work/b.txt',
+        'target rides along on the fatal path too');
+    my ($fatal) = grep { $_->{type} eq 'fatal' } @ev;
+    ok($fatal && $fatal->{code} eq 'session_eof', 'fatal session_eof');
+    # fsop_failed comes FIRST (terminal-first contract, same as browse)
+    my @order = map { $_->{type} } @ev;
+    my ($ff_at) = grep { $order[$_] eq 'fsop_failed' } 0 .. $#order;
+    my ($ft_at) = grep { $order[$_] eq 'fatal' }       0 .. $#order;
+    ok(defined $ff_at && defined $ft_at && $ff_at < $ft_at,
+        'fsop_failed precedes the fatal event');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    is($fs->{self_closes} + 0, 1, 'Expect-side EOF close modelled');
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'no sends after the fatal');
+
+    # (b) the op is accepted again from the failed phase and reconnects
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'),
+        'fsop accepted from the failed phase');
+    my $ev2 = pump_until_event($mgr, 'fsop_done', 20);
+    ok((grep { $_->{type} eq 'fsop_done' } @$ev2),
+        'the second op completes after a reconnect');
+    is(scalar @$argvs, 2, 'exactly one reconnect');
+    is($mgr->phase(), 'ready', 'phase ready again');
+};
+
+subtest 'manager: shutdown drops an in-flight fsop silently and stays inert' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr, undef, $argvs) =
+        make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'), 'accepted');
+    is(pump_until($mgr, 20, 'ready', 'failed', 'cancelled'), 'ready',
+        'connected');
+    $mgr->pump;    # the precheck ls goes out
+    $mgr->shutdown;
+    is($mgr->phase(), 'finished', 'phase finished');
+    my @ev = @{ $mgr->drain_events };
+    ok(!(grep { $_->{type} =~ /\Afsop_/ } @ev),
+        'no fsop_done/fsop_failed after shutdown (dropped silently)');
+    is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+    # inert afterwards: fs_op refused with manager_shutdown
+    is($mgr->fs_op(op => 'mkdir', path => '/remote/base/other'), 0,
+        'fsop after shutdown refused');
+    ok((grep { $_->{type} eq 'error' && $_->{code} eq 'manager_shutdown' }
+        @{ $mgr->drain_events }), 'manager_shutdown error event');
+    is($mgr->fs_op(op => 'chmod', path => '/remote/base'), 0,
+        'a bad op after shutdown is refused too');
+    is_deeply([ event_codes('error', @{ $mgr->drain_events }) ],
+        [ 'manager_shutdown' ],
+        'refusal order: shutdown beats bad_op');
+    my $sends_before = scalar @{ $fs->{sends} };
+    $mgr->pump;
+    is(scalar @{ $fs->{sends} }, $sends_before, 'pump after shutdown is a no-op');
+};
+
+subtest 'manager: enqueue during an fsop waits for the operation (event order)' => sub {
+    my $fs = FakeSession->new(
+        model  => { %REMOTE_MODEL },
+        script => auth_script(),
+    );
+    my ($mgr) = make_transfer(fs => $fs, auth => mgr_auth(password => $SECRET));
+    ok($mgr->fs_op(op => 'mkdir', path => '/remote/base/newdir'), 'accepted');
+    ok($mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                     local_root => $MGR_TREE),
+        'enqueue during the fsop is queued normally');
+    my $ev = pump_until_event($mgr, 'request_start', 40);
+    is(scalar(grep { $_->{type} eq 'fsop_done' } @$ev), 1, 'one fsop_done');
+    is(scalar(grep { $_->{type} eq 'request_start' } @$ev), 1,
+        'one request_start');
+    my @order = map { $_->{type} } @$ev;
+    my ($fd_at) = grep { $order[$_] eq 'fsop_done' }      0 .. $#order;
+    my ($rs_at) = grep { $order[$_] eq 'request_start' }  0 .. $#order;
+    ok(defined $fd_at && defined $rs_at, 'both events collected');
+    ok($fd_at < $rs_at,
+        'fsop_done comes before request_start (the session is sequential)');
 };
 
 done_testing();

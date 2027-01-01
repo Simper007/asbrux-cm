@@ -3,7 +3,7 @@
 # Source-inspection guards for the F4 file-transfer window wiring:
 #   - lib/PACFileTransferUI.pm: the GTK layer - module shape (Gtk3 WITHOUT
 #     -init), the B9 dialog rules (no own ->run(), no Gtk3::MessageDialog, no
-#     events_pending busy loops), the Glib::Timeout pump, all 12 manager
+#     events_pending busy loops), the Glib::Timeout pump, all 14 manager
 #     event branches, the event_text mapper (literal msgids + placeholder
 #     arity), secret safety, the prepare_auth chain, the remote browser,
 #     the C21 keyboard access (mnemonic action row, Escape/F5 accelerators,
@@ -85,7 +85,8 @@ like($tick, qr/eval \{ \$m->pump\(\); 1 \}/, 'pump() runs inside eval (never die
 my $apply = extract_sub($ui, '_apply_event');
 ok(defined $apply, '_apply_event body extracted');
 for my $type (qw(phase request_start request_done request_failed progress
-                 warning error fatal cancelled queue_dropped ls_done ls_failed)) {
+                 warning error fatal cancelled queue_dropped ls_done ls_failed
+                 fsop_done fsop_failed)) {
     like($apply, qr/\$type eq '\Q$type\E'/, "event branch: $type");
 }
 

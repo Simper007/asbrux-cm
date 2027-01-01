@@ -202,6 +202,85 @@ sub local_list {
     return { ok => 1, entries => sort_entries(\@entries) };
 }
 
+# Shared path guard for the local FS operation helpers below: the SAME
+# convention as local_list() - defined, non-empty, absolute POSIX path, no
+# control characters.  Returns 1 when the path may be used, 0 for 'bad_path'.
+sub _local_path_ok {
+    my ($path) = @_;
+    return 0 unless defined $path && $path ne '';
+    return 0 unless substr($path, 0, 1) eq '/';
+    return 0 if $path =~ /[\x00-\x1f\x7f]/;
+    return 1;
+}
+
+# Create ONE local directory (the local panel's "Create directory" action).
+# Returns {ok=>1} or {ok=>0, error=>'bad_path'|'exists'|'error'} - CODED
+# results only, no rendering (C5 maps the codes to msgids).  A dangling
+# symlink counts as existing too (-l, not just -e): the name is taken as
+# much as for a real file, and mkdir over a link would fail anyway.
+sub local_mkdir {
+    my ($path) = @_;
+    return { ok => 0, error => 'bad_path' } unless _local_path_ok($path);
+    return { ok => 0, error => 'exists' } if -e $path || -l $path;
+    my $ok = mkdir($path);
+    if (!$ok) {
+        # Capture errno first (PACRdpRedir lesson): EEXIST is the race where
+        # the name appeared between the precheck and the mkdir - same coded
+        # result as the precheck.
+        my $err = $! + 0;
+        return { ok => 0, error => 'exists' } if $err == $!{EEXIST};
+        return { ok => 0, error => 'error' };
+    }
+    return { ok => 1 };
+}
+
+# Rename ONE local entry (the local panel's "Rename" action).  $target is
+# the NEW PATH of $path, not a directory.  Returns {ok=>1} or
+# {ok=>0, error=>'bad_path'|'exists'|'error'}.  The target-name precheck is
+# MANDATORY, not an optimisation: POSIX rename() overwrites an existing
+# EMPTY directory, so a collision must be caught BEFORE the call (-e OR -l:
+# a dangling symlink occupies the name just like a real file).  Any other
+# failure (missing source, permissions, ...) is the generic 'error'.
+sub local_rename {
+    my ($path, $target) = @_;
+    return { ok => 0, error => 'bad_path' }
+        unless _local_path_ok($path) && _local_path_ok($target);
+    return { ok => 0, error => 'exists' } if -e $target || -l $target;
+    my $ok = rename($path, $target);
+    return { ok => 1 } if $ok;
+    return { ok => 0, error => 'error' };
+}
+
+# Delete ONE local entry (the local panel's "Delete" action).  Returns
+# {ok=>1} or {ok=>0, error=>'bad_path'|'not_empty'|'error'}.  A symlink is
+# UNLINKED (the link itself - its target is never followed, dangling or
+# not); a directory is removed with rmdir, which only ever succeeds on an
+# EMPTY directory and never recurses; a non-empty directory is refused with
+# 'not_empty' (ENOTEMPTY from rmdir, mapped without any recursion attempt).
+# Anything else that fails (missing entry, permissions, ...) is 'error'.
+sub local_delete {
+    my ($path) = @_;
+    return { ok => 0, error => 'bad_path' } unless _local_path_ok($path);
+    my $ok;
+    if (-l $path) {
+        # Symlink first: -l before -d, so a link to a directory removes the
+        # LINK, never the directory it points at.
+        $ok = unlink($path);
+    } elsif (-d $path) {
+        $ok = rmdir($path);
+        if (!$ok) {
+            my $err = $! + 0;
+            return { ok => 0, error => 'not_empty' } if $err == $!{ENOTEMPTY};
+            return { ok => 0, error => 'error' };
+        }
+    } else {
+        # Regular file (or socket/FIFO - unlink removes the name only).
+        $ok = unlink($path);
+    }
+    return { ok => 1 } if $ok;
+    return { ok => 0, error => 'error' };
+}
+
 # Build the enqueue job list for one Upload/Download click.  Returns
 # (\@jobs, \@rejected).  Upload: one job per selected item (the core's local
 # walk accepts a file OR a folder root).  Download (TODO MAJOR-1/C11): per
@@ -1366,6 +1445,21 @@ sub _apply_event {
         # the bar - put the last good path back unless the user typed a newer
         # one (ls_failed is the only place a pending target can die).
         $self->_revert_remote_entry();
+
+    } elsif ($type eq 'fsop_done') {
+        # C4 placeholder: the manager can now run remote file operations
+        # (fs_op), but nothing in the UI triggers them yet - the context
+        # menus and the per-operation status text land in C5 (i18n pin: no
+        # new msgids in C4).  The event is consumed here; C5 refreshes the
+        # panel listing and logs the result.
+    } elsif ($type eq 'fsop_failed') {
+        # C4 placeholder: log through the existing mapper - the fatal codes
+        # (conn_lost, ...) render correctly, and the unknown fsop codes
+        # ('exists', 'not_empty') fall back to the catalogued 'Unrecognized
+        # transfer message: %s'.  C5 adds dedicated msgids for the fsop
+        # codes.  Never silent: even a failure the user cannot trigger yet
+        # must not vanish.
+        $self->_log(event_text($ev->{code} // '', $ev->{args}));
     }
     # MINOR-8: any applied event can change control-relevant state (active,
     # queued, remote_inflight, remote_blocked, ...); the gated refresh in

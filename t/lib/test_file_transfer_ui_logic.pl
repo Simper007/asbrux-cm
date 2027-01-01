@@ -3,8 +3,9 @@
 # Headless behavioural tests for the pure helpers of the F4 file-transfer
 # window (lib/PACFileTransferUI.pm): the event_text mapper (msgids, argument
 # arity, ref/undef normalisation), the path helpers, format_size,
-# sort_entries, local_list and the prepare_auth credential chain (happy
-# path, every error code, the KeePass branch, live-cfg laziness).
+# sort_entries, local_list, the local FS operation helpers
+# (local_mkdir/local_rename/local_delete) and the prepare_auth credential
+# chain (happy path, every error code, the KeePass branch, live-cfg laziness).
 #
 # No Gtk widget is created, no D-Bus is touched and no process is spawned;
 # the only GTK dependency is the gtk_init that PACUtils runs at load time
@@ -315,6 +316,169 @@ subtest 'local_list' => sub {
        'empty path -> bad_path');
     is(PACFileTransferUI::local_list("/tmp/x\x00y")->{error}, 'bad_path',
        'control characters -> bad_path');
+};
+
+subtest 'local FS operation helpers (mkdir/rename/delete)' => sub {
+    my $tmp = tempdir('asbrux-f4ui-fsop-XXXX', TMPDIR => 1, CLEANUP => 1);
+
+    my $f1 = File::Spec->catfile($tmp, 'f1.txt');
+    open my $fh, '>', $f1 or die "cannot create $f1: $!";
+    print $fh 'hello';
+    close $fh;
+    my $sub = File::Spec->catdir($tmp, 'sub');
+    make_path($sub);
+    open my $fh2, '>', File::Spec->catfile($sub, 'b.txt')
+        or die "cannot create b.txt: $!";
+    print $fh2 'world';
+    close $fh2;
+
+    my $have_symlinks = eval {
+        symlink($f1, File::Spec->catfile($tmp, 'link_f1'))
+            or die "symlink to file: $!";
+        symlink($sub, File::Spec->catdir($tmp, 'link_sub'))
+            or die "symlink to dir: $!";
+        1;
+    };
+    my $sym_note = $have_symlinks ? '' : " ($@)";
+
+    # ---- local_mkdir -------------------------------------------------------
+    my $newdir = File::Spec->catdir($tmp, 'brand_new');
+    my $rm = PACFileTransferUI::local_mkdir($newdir);
+    ok($rm->{ok}, 'mkdir: a free name creates the directory');
+    ok(-d $newdir, 'mkdir: the directory exists');
+    is($rm->{error}, undef, 'mkdir: no error on success');
+
+    my $rm2 = PACFileTransferUI::local_mkdir($newdir);
+    is($rm2->{ok}, 0, 'mkdir: an existing dir is refused');
+    is($rm2->{error}, 'exists', 'mkdir: existing dir -> exists');
+    my $rm3 = PACFileTransferUI::local_mkdir($f1);
+    is($rm3->{ok}, 0, 'mkdir: a file in the way is refused');
+    is($rm3->{error}, 'exists', 'mkdir: file collision -> exists');
+
+    is(PACFileTransferUI::local_mkdir(undef)->{error}, 'bad_path',
+       'mkdir: undef -> bad_path');
+    is(PACFileTransferUI::local_mkdir('')->{error}, 'bad_path',
+       'mkdir: empty -> bad_path');
+    is(PACFileTransferUI::local_mkdir('relative/dir')->{error}, 'bad_path',
+       'mkdir: relative -> bad_path');
+    is(PACFileTransferUI::local_mkdir("/tmp/x\x00y")->{error}, 'bad_path',
+       'mkdir: control chars -> bad_path');
+    is(PACFileTransferUI::local_mkdir('/no/such/base/x')->{error}, 'error',
+       'mkdir: unwritable spot -> generic error');
+
+    SKIP: {
+        skip "symlinks not supported here$sym_note", 2 unless $have_symlinks;
+        my $broken = File::Spec->catfile($tmp, 'broken_link');
+        symlink('/definitely/not/here', $broken) or die "broken symlink: $!";
+        my $rmb = PACFileTransferUI::local_mkdir($broken);
+        is($rmb->{ok}, 0, 'mkdir: a dangling symlink occupies the name');
+        is($rmb->{error}, 'exists', 'mkdir: dangling symlink -> exists');
+    }
+
+    # ---- local_rename ------------------------------------------------------
+    my $f2 = File::Spec->catfile($tmp, 'f2.txt');
+    my $rn = PACFileTransferUI::local_rename($f1, $f2);
+    ok($rn->{ok}, 'rename: file -> new name');
+    ok(!-e $f1, 'rename: the old name is gone');
+    ok(-f $f2, 'rename: the new name exists');
+    is(do { open my $g, '<', $f2 or die; local $/; <$g> }, 'hello',
+       'rename: the content followed');
+
+    my $sub2 = File::Spec->catdir($tmp, 'sub2');
+    ok(PACFileTransferUI::local_rename($sub, $sub2)->{ok},
+       'rename: a directory renames');
+    ok(-d $sub2 && !-e $sub, 'rename: the dir moved');
+
+    # collision: the target name is taken -> 'exists', nothing moves
+    my $f3 = File::Spec->catfile($tmp, 'f3.txt');
+    open my $fh3, '>', $f3 or die; print $fh3 'three'; close $fh3;
+    my $rnc = PACFileTransferUI::local_rename($f2, $f3);
+    is($rnc->{ok}, 0, 'rename: a taken target is refused');
+    is($rnc->{error}, 'exists', 'rename: collision -> exists');
+    ok(-f $f2 && -f $f3, 'rename: both files intact after the refusal');
+    is(do { open my $g, '<', $f3 or die; local $/; <$g> }, 'three',
+       'rename: the target content was NOT overwritten');
+
+    # an EMPTY dir target is refused too (POSIX rename would overwrite it)
+    my $empty = File::Spec->catdir($tmp, 'empty_target');
+    make_path($empty);
+    my $rnd = PACFileTransferUI::local_rename($sub2, $empty);
+    is($rnd->{ok}, 0, 'rename: an empty dir target is refused (no overwrite)');
+    is($rnd->{error}, 'exists', 'rename: empty dir target -> exists');
+    ok(-d $sub2, 'rename: the source dir survived');
+
+    # missing source -> generic 'error'
+    my $rnmiss = PACFileTransferUI::local_rename(
+        File::Spec->catfile($tmp, 'gone.txt'),
+        File::Spec->catfile($tmp, 'whatever.txt'));
+    is($rnmiss->{ok}, 0, 'rename: a missing source fails');
+    is($rnmiss->{error}, 'error', 'rename: missing source -> error');
+
+    # target inside a missing dir -> generic 'error'
+    my $rnbad = PACFileTransferUI::local_rename(
+        $f3, File::Spec->catfile($tmp, 'no_such_dir', 'x.txt'));
+    is($rnbad->{ok}, 0, 'rename: an impossible target fails');
+    is($rnbad->{error}, 'error', 'rename: impossible target -> error');
+
+    is(PACFileTransferUI::local_rename(undef, $f2)->{error}, 'bad_path',
+       'rename: undef source -> bad_path');
+    is(PACFileTransferUI::local_rename($f2, '')->{error}, 'bad_path',
+       'rename: empty target -> bad_path');
+    is(PACFileTransferUI::local_rename('rel/a', 'rel/b')->{error}, 'bad_path',
+       'rename: relative paths -> bad_path');
+    is(PACFileTransferUI::local_rename($f2, "/tmp/x\x00y")->{error}, 'bad_path',
+       'rename: control chars in target -> bad_path');
+
+    # ---- local_delete ------------------------------------------------------
+    my $del_f = File::Spec->catfile($tmp, 'delete_me.txt');
+    open my $fh4, '>', $del_f or die; print $fh4 'bye'; close $fh4;
+    ok(PACFileTransferUI::local_delete($del_f)->{ok}, 'delete: a file goes');
+    ok(!-e $del_f, 'delete: the file is gone');
+
+    my $empty2 = File::Spec->catdir($tmp, 'empty2');
+    make_path($empty2);
+    ok(PACFileTransferUI::local_delete($empty2)->{ok},
+       'delete: an EMPTY directory goes');
+    ok(!-d $empty2, 'delete: the empty dir is gone');
+
+    # non-empty dir: refused with 'not_empty', contents intact
+    my $rnn = PACFileTransferUI::local_delete($sub2);
+    is($rnn->{ok}, 0, 'delete: a non-empty dir is refused');
+    is($rnn->{error}, 'not_empty', 'delete: non-empty -> not_empty');
+    ok(-d $sub2, 'delete: the dir survived');
+    ok(-f File::Spec->catfile($sub2, 'b.txt'),
+       'delete: the contents were NOT touched');
+
+    my $delmiss = PACFileTransferUI::local_delete(
+        File::Spec->catfile($tmp, 'gone.txt'));
+    is($delmiss->{ok}, 0, 'delete: a missing path fails');
+    is($delmiss->{error}, 'error', 'delete: missing path -> error');
+
+    is(PACFileTransferUI::local_delete(undef)->{error}, 'bad_path',
+       'delete: undef -> bad_path');
+    is(PACFileTransferUI::local_delete('')->{error}, 'bad_path',
+       'delete: empty -> bad_path');
+    is(PACFileTransferUI::local_delete('relative')->{error}, 'bad_path',
+       'delete: relative -> bad_path');
+    is(PACFileTransferUI::local_delete("/tmp/x\x00y")->{error}, 'bad_path',
+       'delete: control chars -> bad_path');
+
+    SKIP: {
+        skip "symlinks not supported here$sym_note", 4 unless $have_symlinks;
+        # a symlink to a DIR removes the LINK only - the target dir stays
+        ok(PACFileTransferUI::local_delete(
+               File::Spec->catfile($tmp, 'link_sub'))->{ok},
+           'delete: a symlink to a dir is removed');
+        ok(!-l File::Spec->catfile($tmp, 'link_sub'),
+           'delete: the link is gone');
+        ok(-d $sub2, 'delete: the symlink TARGET dir was not touched');
+        # a dangling symlink unlinks like a file
+        my $broken = File::Spec->catfile($tmp, 'broken2');
+        symlink('/definitely/not/here', $broken) or die "broken symlink: $!";
+        ok(PACFileTransferUI::local_delete($broken)->{ok},
+           'delete: a dangling symlink is removed');
+        ok(!-l $broken, 'delete: the dangling link is gone');
+    }
 };
 
 subtest 'plan_requests' => sub {
