@@ -71,6 +71,7 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use File::Spec;
 use Data::Dumper;
+use Time::HiRes ();    # fully-qualified sleep()/time(): the freeze-fix tests
 
 use PACFileTransfer qw(
     evaluate_gate
@@ -102,6 +103,8 @@ sub FakeSession::new {
         put_error       => $opts{put_error}  // {},   # remote path => raw put failure line
         get_error       => $opts{get_error}  // {},   # remote path => raw get failure line
         script          => $opts{script}     // [],   # queued expect() outcomes
+        exp_timeouts    => [],                      # every timeout passed to expect()
+        block           => $opts{block} ? 1 : 0,    # 1: expect() really sleeps its timeout
         trace           => [],                      # ['log_stdout',n] / ['send',s] / ['hard_close']
         sends           => [],                      # every string passed to send()
         accum           => '',
@@ -139,6 +142,7 @@ sub FakeSession::hard_close {
 # outcome is fully described by the script (or by "data arrived => prompt").
 sub FakeSession::expect {
     my ($self, $timeout, @patterns) = @_;
+    push @{ $self->{exp_timeouts} }, $timeout;
 
     if (@{ $self->{script} }) {
         my $step = shift @{ $self->{script} };
@@ -162,6 +166,7 @@ sub FakeSession::expect {
         }
         if ($kind eq 'timeout') {
             # accum is NOT cleared on a timeout (TODO.md F4 Expect notes).
+            Time::HiRes::sleep($timeout) if $self->{block};
             return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
         }
         if ($kind eq 'eof') {
@@ -201,6 +206,7 @@ sub FakeSession::expect {
         my $pos    = index($self->{accum}, $prompt);
         if ($pos < 0) {
             # Data without a prompt: nothing finished - keep waiting.
+            Time::HiRes::sleep($timeout) if $self->{block};
             return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
         }
         my $before = substr($self->{accum}, 0, $pos);
@@ -208,6 +214,7 @@ sub FakeSession::expect {
         $self->{accum} = $after;
         return (1, undef, $prompt, $before, $after, $self);
     }
+    Time::HiRes::sleep($timeout) if $self->{block};
     return (undef, '1:TIMEOUT', undef, $self->{accum}, undef, undef);
 }
 
@@ -1678,6 +1685,129 @@ subtest 'manager: 1:TIMEOUT ticks are not fatal; the connect deadline is' => sub
     is($fatal->{code}, 'connect_timeout', 'connect_timeout fatal');
     is_deeply($fatal->{args}, [ 20 ], 'grace carried in args');
     is($fs->{hard_close_calls} + 0, 1, 'hard_close exactly once');
+};
+
+subtest 'manager: the default tick is a short slice, not a full pump interval' => sub {
+    # The UI pumps from a 50 ms Glib timeout and passes NO tick option, so
+    # the core default is what the window actually lives on: a silent
+    # expect() wait as long as the pump interval leaves the GTK main loop
+    # no idle time to repaint (the window-freeze bug).  Built WITHOUT a
+    # tick option - make_transfer pins 0.01 for the scripted tests.
+    my $fs = FakeSession->new(script => [ [ 'timeout' ] ]);
+    my $mgr = PACFileTransfer->new_transfer(
+        auth     => mgr_auth(password => $SECRET),
+        spawn_cb => sub { return $fs; },
+        now_cb   => sub { 0 },
+    );
+    $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                  local_root => $MGR_TREE);
+    $mgr->pump;    # _start_connect: spawn + log_stdout only, no expect
+    $mgr->pump;    # _pump_connect: the session's first expect()
+    is(scalar @{ $fs->{exp_timeouts} }, 1, 'the connect phase reached expect once');
+    my $t = $fs->{exp_timeouts}[0];
+    ok(defined $t && $t > 0, 'the expect() timeout is defined');
+    ok($t <= 0.0125,
+        'the default tick leaves at least 75% of a 50 ms interval to the main loop');
+
+    # An explicit tick option still overrides the default (test harnesses
+    # and tools may need a different slice), and tick => 0 is not a slice:
+    # it falls back to the default.
+    my $fs2 = FakeSession->new(script => [ [ 'timeout' ] ]);
+    my $mgr2 = PACFileTransfer->new_transfer(
+        auth     => mgr_auth(password => $SECRET),
+        spawn_cb => sub { return $fs2; },
+        now_cb   => sub { 0 },
+        tick     => 0.02,
+    );
+    $mgr2->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    $mgr2->pump;
+    $mgr2->pump;
+    is(scalar @{ $fs2->{exp_timeouts} }, 1, 'override: one expect() call');
+    cmp_ok($fs2->{exp_timeouts}[0], '==', 0.02,
+        'the explicit tick reaches expect()');
+
+    my $fs3 = FakeSession->new(script => [ [ 'timeout' ] ]);
+    my $mgr3 = PACFileTransfer->new_transfer(
+        auth     => mgr_auth(password => $SECRET),
+        spawn_cb => sub { return $fs3; },
+        now_cb   => sub { 0 },
+        tick     => 0,
+    );
+    $mgr3->enqueue(direction => 'upload', remote_base => '/remote/base',
+                   local_root => $MGR_TREE);
+    $mgr3->pump;
+    $mgr3->pump;
+    my $t3 = $fs3->{exp_timeouts}[0];
+    ok(defined $t3 && $t3 > 0 && $t3 <= 0.0125,
+        'tick => 0 falls back to the short default slice');
+};
+
+subtest 'manager: a silent wait under a 50 ms Glib timeout does not starve the main loop' => sub {
+    # End-to-end shape of the freeze: a blocking session (expect() really
+    # sleeps its timeout) under the UI's real 50 ms Glib timer.  Run the
+    # SAME shape twice - once on the short default tick (the fix) and once
+    # on a tick as long as the interval (the bug) - and compare how many
+    # times a 5 ms heartbeat still fires in 300 ms.  A RATIO, not an
+    # absolute count, so the pin survives loaded/CI machines: the fix must
+    # leave the main loop free to tick, the bug must not.  Glib alone needs
+    # no display, so this stays headless.
+    #
+    # Glib::Timeout / Glib::MainLoop are packages declared INSIDE Glib.pm -
+    # there is no Glib/Timeout.pm file to `require` - so probe the methods,
+    # not the files (reviewer MAJOR-1: a `require` guard skips everywhere,
+    # even where Glib works, leaving the freeze invariant unpinned).
+    my $have_glib = eval {
+        require Glib;
+        Glib::Timeout->can('add') && Glib::MainLoop->can('new')
+            && Glib::Source->can('remove');
+    };
+    plan skip_all => 'Glib not available' unless $have_glib;
+
+    my $beats_in = sub {
+        my ($tick) = @_;    # undef = the core default (the fix)
+        my $fs = FakeSession->new(
+            script => [ map { [ 'timeout' ] } 1 .. 200 ],
+            block  => 1,
+        );
+        my %opts = (
+            auth     => mgr_auth(password => $SECRET),
+            spawn_cb => sub { return $fs; },
+            now_cb   => sub { 0 },
+        );
+        $opts{tick} = $tick if defined $tick;
+        my $mgr = PACFileTransfer->new_transfer(%opts);
+        $mgr->enqueue(direction => 'upload', remote_base => '/remote/base',
+                      local_root => $MGR_TREE);
+        $mgr->pump;    # _start_connect
+        $mgr->pump;    # _pump_connect: now on a blocking wait
+
+        my $loop = Glib::MainLoop->new;
+        my $beats = 0;
+        my $t0 = Time::HiRes::time();
+        # The pump source lives in the default main context; remove it when
+        # done so it cannot leak into a later main-loop subtest (reviewer
+        # MINOR-2).  The heartbeat removes itself by returning 0.
+        my $pump_id = Glib::Timeout->add(50, sub { $mgr->pump; 1 });
+        Glib::Timeout->add(5, sub {
+            $beats++;
+            if (Time::HiRes::time() - $t0 >= 0.3) {
+                $loop->quit;
+                return 0;
+            }
+            return 1;
+        });
+        $loop->run;
+        Glib::Source->remove($pump_id);
+        return $beats;
+    };
+
+    my $fast = $beats_in->(undef);    # default tick: the fix
+    my $slow = $beats_in->(0.05);     # tick == interval: the freeze
+    cmp_ok($fast, '>=', 15,
+        'the default tick leaves the main loop free to tick');
+    cmp_ok($fast, '>=', 2 * $slow,
+        'a tick as long as the interval starves the main loop (ratio pin)');
 };
 
 subtest 'manager: a connect-phase Connection timed out match waits for the deadline' => sub {

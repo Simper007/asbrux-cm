@@ -708,7 +708,12 @@ sub _build_auth {
     }
 
     $self->{manager} = PACFileTransfer->new_transfer(auth => $auth);
-    # 50 ms pump: one core expect() per tick keeps the UI responsive.
+    # 50 ms pump timer.  Each tick blocks at most the manager's expect()
+    # slice (PACFileTransfer's default tick, 5 ms), so most of the
+    # interval stays with the GTK main loop for painting and input.
+    # Never pair this interval with a tick of the same size: a callback
+    # that overruns its interval is re-dispatched immediately and
+    # starves idle-priority redraws - the window looks frozen.
     $self->{pump_source} = Glib::Timeout->add(50, sub { $self->_tick; 1 });
 
     # Connection header: name + user@host:port (never secrets).  An

@@ -101,6 +101,12 @@ use constant _CONNECT_GRACE => 20;
 # against a UI that never drains (drop-oldest, never unbounded growth).
 use constant _MAX_EVENTS => 5000;
 
+# Per-tick expect() wait of the state machine.  MUST stay far below the
+# driver's timer interval (PACFileTransferUI pumps from a 50 ms
+# Glib::Timeout): a tick costs one blocked wait, and a wait as long as the
+# interval leaves the GTK main loop no idle time to repaint (window freezes).
+use constant _PUMP_TICK => 0.005;
+
 # sftp prompt: "sftp> " at the start of a line (or start of buffer).  The
 # leading anchor keeps filenames or listings that merely contain "sftp>"
 # from ending a command wait early.
@@ -1414,10 +1420,12 @@ sub _drive_scanner {
 #
 # The UI (PACFileTransferUI) creates one manager per window and drives it
 # from a Glib::Timeout: every tick calls L</pump>, which performs at most
-# ONE expect() wait, so the UI never blocks and L</cancel> is honoured
-# between ticks.  The remote side is observed through the same resumable
-# scanner the synchronous plan builders use (one 'ls' per step); file ops
-# are plain sftp commands ('mkdir'/'put'/'get') on the persistent session.
+# ONE expect() wait of at most C<tick> seconds (default 5 ms), so a UI
+# timer callback returns with most of its interval left for painting and
+# input, and L</cancel> is honoured between ticks.  The remote side is
+# observed through the same resumable scanner the synchronous plan
+# builders use (one 'ls' per step); file ops are plain sftp commands
+# ('mkdir'/'put'/'get') on the persistent session.
 ###############################################################################
 
 =head2 new_transfer(%opts)
@@ -1427,8 +1435,9 @@ C<%opts>: C<auth> (the C<\%auth> hash from
 L</resolve_auth>), C<spawn_cb> (optional C<$cb->(\@argv)> returning a
 session object - defaults to the system C<sftp> under Expect, see
 L</_default_spawn>), C<now_cb> (optional clock coderef for the connect
-deadline, defaults to Time::HiRes C<time>), C<tick> (optional seconds per
-expect wait, default 0.05).
+deadline, defaults to Time::HiRes C<time>), C<tick> (optional seconds of
+the single expect() wait per pump, default 0.005 - it must stay well
+below the driver's timer interval, see L</pump>).
 
 The session object must support C<send>, C<expect>, C<clear_accum>,
 C<log_stdout> and C<hard_close> - the public Expect API.  Secrets travel
@@ -1443,7 +1452,7 @@ sub new_transfer {
         auth             => $opts{auth},
         spawn_cb         => $opts{spawn_cb} // \&_default_spawn,
         now_cb           => $opts{now_cb} // sub { time() },
-        tick             => (defined $opts{tick} && $opts{tick} > 0) ? $opts{tick} + 0 : 0.05,
+        tick             => (defined $opts{tick} && $opts{tick} > 0) ? $opts{tick} + 0 : _PUMP_TICK,
         phase            => 'init',
         queue            => [],          # FIFO of pending requests
         session          => undef,
@@ -1523,10 +1532,11 @@ sub phase { return $_[0]{phase} }
 =head2 pump()
 
 Advances the state machine by one step.  Performs at most ONE expect()
-wait per call (deterministic local work is unbounded), so a UI timer
-callback stays responsive.  Safe to call in every phase; after
-C<failed>/C<cancelled> it reconnects when the queue is non-empty, and it
-is a no-op after L</shutdown>.
+wait per call, bounded by C<tick> (deterministic local work is
+unbounded), so a UI timer callback stays responsive as long as C<tick>
+stays well below the driver's timer interval.  Safe to call in every
+phase; after C<failed>/C<cancelled> it reconnects when the queue is
+non-empty, and it is a no-op after L</shutdown>.
 
 =cut
 

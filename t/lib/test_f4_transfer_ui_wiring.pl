@@ -3,7 +3,9 @@
 # Source-inspection guards for the F4 file-transfer window wiring:
 #   - lib/PACFileTransferUI.pm: the GTK layer - module shape (Gtk3 WITHOUT
 #     -init), the B9 dialog rules (no own ->run(), no Gtk3::MessageDialog, no
-#     events_pending busy loops), the Glib::Timeout pump, all 14 manager
+#     events_pending busy loops), the Glib::Timeout pump with its tick/wait
+#     ratio pin (a per-tick expect wait as long as the interval starves
+#     idle-priority repaints - the window-freeze bug), all 14 manager
 #     event branches, the event_text mapper (literal msgids + placeholder
 #     arity), secret safety, the prepare_auth chain, the remote browser,
 #     the C21 keyboard access (mnemonic action row, Escape/F5 accelerators,
@@ -52,6 +54,7 @@ sub extract_sub {
 }
 
 my $ui   = slurp(File::Spec->catfile($lib, 'PACFileTransferUI.pm'), 'PACFileTransferUI.pm');
+my $core = slurp(File::Spec->catfile($lib, 'PACFileTransfer.pm'), 'PACFileTransfer.pm');
 my $main = slurp(File::Spec->catfile($lib, 'PACMain.pm'), 'PACMain.pm');
 my $rpm  = slurp(File::Spec->catfile($root, 'dist', 'rpm', 'asbru.spec'), 'dist/rpm/asbru.spec');
 my $alt  = slurp(File::Spec->catfile($root, 'dist', 'alt', 'asbru.spec'), 'dist/alt/asbru.spec');
@@ -75,9 +78,28 @@ like($ui, qr/_wConfirm\(/, 'confirmation goes through _wConfirm');
 
 # --- 3. the pump ----------------------------------------------------------------
 like($ui, qr/Glib::Timeout->add\(50,/, 'the pump is a 50 ms Glib timeout');
+# Freeze invariant: the per-tick expect() wait must stay far below the
+# timer interval - a callback that blocks for its whole interval is
+# re-dispatched immediately and starves idle-priority repaints.  The core
+# constant is the single source of the number; the UI must NOT override it.
+# [^;] (not [^;\n]) so the guard also sees a tick => sitting on its own line
+# inside a reformatted multiline call (reviewer MINOR-3).
+unlike($ui, qr/new_transfer\([^;]*tick\s*=>/,
+    'the UI relies on the core default tick (single source of the number)');
+my ($pump_tick) = $core =~ /use constant _PUMP_TICK\s*=>\s*([0-9.]+)/;
+ok(defined $pump_tick, 'the core defines the _PUMP_TICK constant');
+ok(defined $pump_tick && $pump_tick > 0 && $pump_tick <= 50 / 1000 / 4,
+    'the per-tick expect wait is at most a quarter of the 50 ms pump interval');
+like($core, qr/tick\s*=>\s*\(defined \$opts\{tick\}[^\n]*_PUMP_TICK/,
+    'new_transfer defaults tick to _PUMP_TICK');
 my $tick = extract_sub($ui, '_tick');
 ok(defined $tick, '_tick body extracted');
 like($tick, qr/->pump\(\)/, '_tick drives the core pump');
+# The freeze invariant needs BOTH factors: the slice (pinned above) AND one
+# slice per tick.  A loop calling pump() several times per tick would multiply
+# the blocked time while keeping every value pin green (reviewer NIT-3).
+my $pump_calls = () = $tick =~ /->pump\(\)/g;
+is($pump_calls, 1, 'each tick drives the core pump exactly once');
 like($tick, qr/->drain_events\(\)/, '_tick drains the event queue');
 like($tick, qr/Glib::Source->remove/, 'a failed pump removes its timeout source');
 like($tick, qr/return 1 if \$self->\{paused\};/, '_tick honours the paused flag');
